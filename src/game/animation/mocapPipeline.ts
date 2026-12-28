@@ -263,7 +263,6 @@ function solveTwoBoneElbow(end: Vec3, upperLength: number, lowerLength: number, 
   const maximum = upperLength + lowerLength - 0.0001;
   const minimum = Math.abs(upperLength - lowerLength);
   const clampedDistance = THREE.MathUtils.clamp(distance, minimum, maximum);
-  const clampedEnd = mul3(direction, clampedDistance);
   const along = (upperLength * upperLength - lowerLength * lowerLength + clampedDistance * clampedDistance) / (2 * clampedDistance);
   const perpendicularLength = Math.sqrt(Math.max(0, upperLength * upperLength - along * along));
   let bend = projectPerpendicular(pole, direction);
@@ -278,7 +277,6 @@ function decodeWaveArm(
   frame: Frame3,
   key: Style100WaveKey,
   side: 'L' | 'R',
-  sourceRest: Style100Rest
 ): { upper: THREE.Quaternion; forearm: THREE.Quaternion } {
   const sign: -1 | 1 = side === 'L' ? -1 : 1;
   const data = side === 'L' ? key.armL : key.armR;
@@ -318,7 +316,6 @@ function buildWaveTorso(
   key: Style100WaveKey,
   data: Style100Rest
 ): {
-  neck: Vec3;
   shoulderOffsets: Record<'L' | 'R', Vec3>;
 } {
   const hips = mul3(key.hips.map((value) => value) as Vec3, data.H0 / 100);
@@ -331,7 +328,6 @@ function buildWaveTorso(
     const segmentRotation = pelvisQuaternion.clone().slerp(chestQuaternion, data.spineW[i] ?? 1);
     spine.push(add3(spine[i]!, rotateSourceVector(segmentRotation, data.spine[i]!)));
   }
-  const neck = spine[4]!;
   const shoulderOffsets = {} as Record<'L' | 'R', Vec3>;
   for (const side of ['L', 'R'] as const) {
     const sign = side === 'L' ? -1 : 1;
@@ -350,7 +346,7 @@ function buildWaveTorso(
   }
   // Hold the game rig reference here so malformed calls fail early rather than silently using a different body.
   if (!rig.root) throw new Error('100STYLE waving retarget requires a live humanoid rig.');
-  return { neck, shoulderOffsets };
+  return { shoulderOffsets };
 }
 
 export function retarget100StyleWavingClip(jsonText: string, rig: ArticulatedHuman): RetargetedMocapClip {
@@ -397,8 +393,8 @@ export function retarget100StyleWavingClip(jsonText: string, rig: ArticulatedHum
     const chestFrame = composeSourceFrames(pelvisFrame, sourceFrameFromEuler(key.chest));
     const headFrame = sourceFrameFromEuler(key.head);
     const pose = buildWaveTorso(rig, key, data.rest);
-    const { upper: leftUpper, forearm: leftLower } = decodeWaveArm(rig, chestFrame, key, 'L', data.rest);
-    const { upper: rightUpper, forearm: rightLower } = decodeWaveArm(rig, chestFrame, key, 'R', data.rest);
+    const { upper: leftUpper, forearm: leftLower } = decodeWaveArm(rig, chestFrame, key, 'L');
+    const { upper: rightUpper, forearm: rightLower } = decodeWaveArm(rig, chestFrame, key, 'R');
     const leftShoulderDelta = sourceVectorToGame(sub3(pose.shoulderOffsets.L, baselineTorso.shoulderOffsets.L))
       .multiplyScalar(shoulderScale);
     const rightShoulderDelta = sourceVectorToGame(sub3(pose.shoulderOffsets.R, baselineTorso.shoulderOffsets.R))
