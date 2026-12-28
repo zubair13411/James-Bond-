@@ -1,29 +1,28 @@
-name = "project-atlas"
+name = "james-bond"
 main = "workers/api/index.ts"
 compatibility_date = "2026-10-01"
 compatibility_flags = ["nodejs_compat"]
 
-# Cloudflare Workers Static Assets (preferred over separate Pages deployment)
+# Cloudflare Workers Static Assets
 [assets]
 directory = "./dist"
 binding = "ASSETS"
 not_found_handling = "single-page-application"
 run_worker_first = ["/api/*"]
 
-# Cloudflare D1 Relational Database — replace placeholder database_id after `wrangler d1 create project-atlas-db`
+# Existing Cloudflare D1 database
 [[d1_databases]]
 binding = "ATLAS_DB"
-database_name = "project-atlas-db"
-database_id = "PROVISION_REQUIRED_REPLACE_WITH_D1_ID"
+database_name = "james-bond-game-db"
+database_id = "ba9f624e-7ded-4fcb-9137-4cdd661211fb"
 migrations_dir = "migrations"
 
-# Cloudflare R2 Object Storage — create with `wrangler r2 bucket create project-atlas-world`
-[[r2_buckets]]
-binding = "ATLAS_WORLD_BUCKET"
-bucket_name = "project-atlas-world"
+# R2 is intentionally not bound until the account has R2 enabled
+# and the project bucket has been created. The Worker handles a missing
+# ATLAS_WORLD_BUCKET binding and keeps local/sample world fallback available.
 
 [vars]
-ENVIRONMENT = "development"
+ENVIRONMENT = "production"
 WORLD_MANIFEST_VERSION = "2026-12-26"
 OSM_ATTRIBUTION = "© OpenStreetMap contributors"
 # Optional comma-separated allowlist for cross-origin authenticated requests:
