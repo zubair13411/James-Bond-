@@ -697,6 +697,7 @@ export class AtlasEngine {
     if (!grp) return false;
     this.exteriorGroup.remove(grp);
     this.disposeGroupChildren(grp);
+    this.streetVisualBatches = this.streetVisualBatches.filter((batch) => batch.chunkGroup !== grp);
     this.loadedChunkGroups.delete(chunkId);
     this.loadedChunkIds.delete(chunkId);
     this.streamedBuildingsByChunk.delete(chunkId);
@@ -931,6 +932,7 @@ export class AtlasEngine {
     this.activeChunk = chunk;
     this.worldOrigin = { lat: chunk.origin.lat, lon: chunk.origin.lon };
     this.disposeGroupChildren(this.exteriorGroup);
+    this.streetVisualBatches = [];
     this.clearAllVehicleRigs();
     this.vehicleRegistry.clear();
     this.exteriorNpcs = [];
@@ -1751,6 +1753,9 @@ export class AtlasEngine {
       'character-realistic-man',
       'character-realistic-woman',
       'vehicle-realistic-modern-sedan',
+      'interior-hotel-room',
+      'street-victorian-lamp',
+      'street-park-bench',
     ] as const;
 
     const results = await Promise.all(
@@ -1784,10 +1789,18 @@ export class AtlasEngine {
         this.highDetailCharacterTemplates.push(result.object);
       } else if (result.id === 'vehicle-realistic-modern-sedan') {
         this.highDetailVehicleTemplate = result.object;
+      } else if (result.id === 'interior-hotel-room') {
+        this.highDetailHotelRoomTemplate = result.object;
+      } else if (result.id === 'street-victorian-lamp') {
+        this.highDetailStreetLampTemplate = result.object;
+      } else if (result.id === 'street-park-bench') {
+        this.highDetailParkBenchTemplate = result.object;
       }
     }
 
     this.attachPhotorealisticNpcVisuals();
+    this.attachPhotorealisticStreetAssets();
+    this.attachPhotorealisticHotelRoom();
     for (const vehicle of this.vehicleRegistry.getAllVehicles()) {
       this.ensureFarVehicleVisual(vehicle);
     }
