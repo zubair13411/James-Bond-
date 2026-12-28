@@ -40,7 +40,7 @@ import {
 import { generateInteriorLayout, type InteriorLayout } from '../interiors/templates';
 import { createWorldMaterialLibrary, type WorldMaterialLibrary } from '../world/materials';
 import { createSkyDome, type SkyDomeController } from '../world/skyAtmosphere';
-import { buildBuildingsForChunk } from '../world/buildingGenerator';
+import { buildBuildingsForChunk, type BuildingVisualRecord } from '../world/buildingGenerator';
 import { buildStreetEnvironmentForChunk } from '../world/streetEnvironment';
 import { computeAtmosphereState, resolveEffectiveGraphics } from '../world/graphicsConfig';
 import { AssetPipeline } from '../assets/assetPipeline';
@@ -182,6 +182,24 @@ export class AtlasEngine {
   private sharedGeometries = new Set<THREE.BufferGeometry>();
   private highDetailCharacterTemplates: THREE.Object3D[] = [];
   private highDetailVehicleTemplate: THREE.Object3D | null = null;
+  private highDetailBuildingTemplate: THREE.Object3D | null = null;
+  private highDetailHotelRoomTemplate: THREE.Object3D | null = null;
+  private highDetailStreetLampTemplate: THREE.Object3D | null = null;
+  private highDetailParkBenchTemplate: THREE.Object3D | null = null;
+  private activeInteriorHotelVisual: THREE.Group | null = null;
+  private streetVisualBatches: Array<{
+    chunkGroup: THREE.Group;
+    streetGroup: THREE.Group;
+    lamps: Array<{ x: number; z: number; yaw: number }>;
+    benches: Array<{ x: number; z: number; yaw: number }>;
+    lampsAttached: boolean;
+    benchesAttached: boolean;
+  }> = [];
+  private buildingVisualBatches: Array<{
+    chunkGroup: THREE.Group;
+    entries: Array<{ record: BuildingVisualRecord; visual: THREE.Group | null }>;
+  }> = [];
+  private buildingLodAccum = 0;
   private farVehicleVisuals = new Map<string, THREE.Group>();
   private skyDome: SkyDomeController;
   private assetPipeline: AssetPipeline;
@@ -685,6 +703,8 @@ export class AtlasEngine {
     if (!grp) return false;
     this.exteriorGroup.remove(grp);
     this.disposeGroupChildren(grp);
+    this.streetVisualBatches = this.streetVisualBatches.filter((batch) => batch.chunkGroup !== grp);
+    this.buildingVisualBatches = this.buildingVisualBatches.filter((batch) => batch.chunkGroup !== grp);
     this.loadedChunkGroups.delete(chunkId);
     this.loadedChunkIds.delete(chunkId);
     this.streamedBuildingsByChunk.delete(chunkId);
@@ -875,6 +895,15 @@ export class AtlasEngine {
       spawnLampLights,
     });
     targetGroup.add(streets.group);
+    this.streetVisualBatches.push({
+      chunkGroup: targetGroup,
+      streetGroup: streets.group,
+      lamps: streets.lampPlacements,
+      benches: streets.benchPlacements,
+      lampsAttached: false,
+      benchesAttached: false,
+    });
+    this.attachPhotorealisticStreetAssets();
     this.detailObjects.push(...streets.detailObjects);
     if (spawnLampLights) {
       for (const [lx, lz] of streets.lampLightPositions) {
@@ -900,6 +929,13 @@ export class AtlasEngine {
       !this.isSoftwareGl && this.settings.shadowQuality !== 'off'
     );
     targetGroup.add(built.group);
+    if (built.visualRecords.length > 0) {
+      this.buildingVisualBatches.push({
+        chunkGroup: targetGroup,
+        entries: built.visualRecords.slice(0, 6).map((record) => ({ record, visual: null })),
+      });
+      this.attachPhotorealisticBuildingAssets();
+    }
     this.detailObjects.push(...built.detailObjects);
     this.entranceMarkers.push(...built.entranceMarkers);
   }
@@ -910,6 +946,9 @@ export class AtlasEngine {
     this.activeChunk = chunk;
     this.worldOrigin = { lat: chunk.origin.lat, lon: chunk.origin.lon };
     this.disposeGroupChildren(this.exteriorGroup);
+    this.streetVisualBatches = [];
+    this.buildingVisualBatches = [];
+    this.buildingLodAccum = 0;
     this.clearAllVehicleRigs();
     this.vehicleRegistry.clear();
     this.exteriorNpcs = [];
@@ -1365,6 +1404,7 @@ export class AtlasEngine {
 
     this.disposeGroupChildren(this.interiorGroup);
     this.interiorNpcs = [];
+    this.activeInteriorHotelVisual = null;
 
     const hw = layout.width * 0.5;
     const hd = layout.depth * 0.5;
@@ -1432,6 +1472,9 @@ export class AtlasEngine {
         metalness: prop.kind === 'pillar' ? 0.15 : 0.08,
       });
       const mesh = new THREE.Mesh(new THREE.BoxGeometry(prop.w, prop.h, prop.d), mat);
+      if (layout.templateId === 'residential' && prop.kind === 'bed') {
+        mesh.name = 'procedural-residential-bed-placeholder';
+      }
       mesh.position.set(prop.x, prop.h * 0.5, prop.z);
       mesh.castShadow = !this.isSoftwareGl;
       mesh.receiveShadow = true;
@@ -1478,6 +1521,7 @@ export class AtlasEngine {
     });
 
     this.activeInterior = { building, layout, returnX, returnZ };
+    this.attachPhotorealisticHotelRoom();
     this.exteriorGroup.visible = false;
     this.vehicleLayerGroup.visible = false;
     this.interiorGroup.visible = true;
@@ -1510,6 +1554,7 @@ export class AtlasEngine {
     const { building, returnX, returnZ } = this.activeInterior;
     const safe = resolveBuildingExitPoint(building, returnX, returnZ, this.allStreamedBuildings);
     this.activeInterior = null;
+    this.activeInteriorHotelVisual = null;
     this.interiorGroup.visible = false;
     this.exteriorGroup.visible = true;
     this.vehicleLayerGroup.visible = true;
@@ -1730,6 +1775,10 @@ export class AtlasEngine {
       'character-realistic-man',
       'character-realistic-woman',
       'vehicle-realistic-modern-sedan',
+      'building-realistic-city',
+      'interior-hotel-room',
+      'street-victorian-lamp',
+      'street-park-bench',
     ] as const;
 
     const results = await Promise.all(
@@ -1763,10 +1812,21 @@ export class AtlasEngine {
         this.highDetailCharacterTemplates.push(result.object);
       } else if (result.id === 'vehicle-realistic-modern-sedan') {
         this.highDetailVehicleTemplate = result.object;
+      } else if (result.id === 'building-realistic-city') {
+        this.highDetailBuildingTemplate = result.object;
+      } else if (result.id === 'interior-hotel-room') {
+        this.highDetailHotelRoomTemplate = result.object;
+      } else if (result.id === 'street-victorian-lamp') {
+        this.highDetailStreetLampTemplate = result.object;
+      } else if (result.id === 'street-park-bench') {
+        this.highDetailParkBenchTemplate = result.object;
       }
     }
 
     this.attachPhotorealisticNpcVisuals();
+    this.attachPhotorealisticBuildingAssets();
+    this.attachPhotorealisticStreetAssets();
+    this.attachPhotorealisticHotelRoom();
     for (const vehicle of this.vehicleRegistry.getAllVehicles()) {
       this.ensureFarVehicleVisual(vehicle);
     }
@@ -1815,6 +1875,149 @@ export class AtlasEngine {
       npc.visualRoot = visual;
       this.exteriorGroup.add(visual);
     });
+  }
+
+  private attachPhotorealisticBuildingAssets(): void {
+    if (!this.highDetailBuildingTemplate) return;
+
+    for (const batch of this.buildingVisualBatches) {
+      for (const entry of batch.entries) {
+        if (entry.visual) continue;
+
+        const visual = this.createNormalizedAssetVisual(this.highDetailBuildingTemplate, entry.record.height);
+        if (visual.children.length === 0) continue;
+
+        visual.name = `building-high-detail-lod-${entry.record.osmId}`;
+        visual.visible = false;
+        visual.position.set(entry.record.center[0], 0, entry.record.center[1]);
+        visual.rotation.y = entry.record.yaw;
+        visual.traverse((node) => {
+          const mesh = node as THREE.Mesh;
+          if (!mesh.isMesh) return;
+          mesh.castShadow = !this.isSoftwareGl && this.settings.shadowQuality !== 'off';
+          mesh.receiveShadow = true;
+        });
+
+        entry.record.sourceObjects.forEach((source) => {
+          source.userData.photorealisticLodLinked = true;
+        });
+        entry.visual = visual;
+        batch.chunkGroup.add(visual);
+      }
+    }
+
+    this.updatePhotorealisticBuildingLod();
+  }
+
+  private updatePhotorealisticBuildingLod(): void {
+    const showDetails = this.settings.environmentDetail !== 'low';
+
+    for (const batch of this.buildingVisualBatches) {
+      for (const entry of batch.entries) {
+        const visual = entry.visual;
+        if (!visual) continue;
+
+        const distance = Math.hypot(
+          entry.record.center[0] - this.player.x,
+          entry.record.center[1] - this.player.z
+        );
+        const useHighDetailVisual = !this.activeInterior && showDetails && distance > 90;
+        visual.visible = useHighDetailVisual;
+
+        for (const source of entry.record.sourceObjects) {
+          const decorative = Boolean(source.userData.photorealisticDetailObject);
+          source.visible = !useHighDetailVisual && (!decorative || showDetails);
+        }
+      }
+    }
+  }
+
+  private attachPhotorealisticStreetAssets(): void {
+    for (const batch of this.streetVisualBatches) {
+      if (this.highDetailStreetLampTemplate && !batch.lampsAttached) {
+        batch.lampsAttached = true;
+        const stride = Math.max(1, Math.ceil(batch.lamps.length / 4));
+        const placements = batch.lamps.filter((_, index) => index % stride === 0).slice(0, 4);
+        const group = new THREE.Group();
+        group.name = 'high-detail-victorian-street-lamps';
+
+        for (const placement of placements) {
+          const visual = this.createNormalizedAssetVisual(this.highDetailStreetLampTemplate, 4.8);
+          if (visual.children.length === 0) continue;
+          visual.position.set(placement.x, 0, placement.z);
+          visual.rotation.y = placement.yaw;
+          visual.traverse((node) => {
+            const mesh = node as THREE.Mesh;
+            if (!mesh.isMesh) return;
+            mesh.castShadow = !this.isSoftwareGl && this.settings.shadowQuality !== 'off';
+            mesh.receiveShadow = true;
+          });
+          group.add(visual);
+        }
+
+        if (group.children.length > 0) {
+          for (const name of ['lamps-base', 'lamps-pole', 'lamps-glass', 'lamps-cap']) {
+            const fallback = batch.streetGroup.getObjectByName(name);
+            if (fallback) fallback.visible = false;
+          }
+          batch.streetGroup.add(group);
+        }
+      }
+
+      if (this.highDetailParkBenchTemplate && !batch.benchesAttached) {
+        batch.benchesAttached = true;
+        const stride = Math.max(1, Math.ceil(batch.benches.length / 4));
+        const placements = batch.benches.filter((_, index) => index % stride === 0).slice(0, 4);
+        const group = new THREE.Group();
+        group.name = 'high-detail-park-benches';
+
+        for (const placement of placements) {
+          const visual = this.createNormalizedAssetVisual(this.highDetailParkBenchTemplate, 1.9, true);
+          if (visual.children.length === 0) continue;
+          visual.position.set(placement.x, 0, placement.z);
+          visual.rotation.y = placement.yaw;
+          visual.traverse((node) => {
+            const mesh = node as THREE.Mesh;
+            if (!mesh.isMesh) return;
+            mesh.castShadow = !this.isSoftwareGl && this.settings.shadowQuality !== 'off';
+            mesh.receiveShadow = true;
+          });
+          group.add(visual);
+        }
+
+        if (group.children.length > 0) {
+          for (const name of ['benches-seat', 'benches-back']) {
+            const fallback = batch.streetGroup.getObjectByName(name);
+            if (fallback) fallback.visible = false;
+          }
+          batch.streetGroup.add(group);
+        }
+      }
+    }
+  }
+
+  private attachPhotorealisticHotelRoom(): void {
+    if (!this.activeInterior || this.activeInterior.layout.templateId !== 'residential') return;
+    if (!this.highDetailHotelRoomTemplate || this.activeInteriorHotelVisual) return;
+
+    const bed = this.activeInterior.layout.props.find((prop) => prop.kind === 'bed');
+    if (!bed) return;
+
+    const visual = this.createNormalizedAssetVisual(this.highDetailHotelRoomTemplate, 1.55);
+    if (visual.children.length === 0) return;
+    visual.name = 'high-detail-hotel-bedroom-set';
+    visual.position.set(bed.x, 0, bed.z);
+    visual.traverse((node) => {
+      const mesh = node as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      mesh.castShadow = !this.isSoftwareGl && this.settings.shadowQuality !== 'off';
+      mesh.receiveShadow = true;
+    });
+
+    const placeholder = this.interiorGroup.getObjectByName('procedural-residential-bed-placeholder');
+    if (placeholder) placeholder.visible = false;
+    this.activeInteriorHotelVisual = visual;
+    this.interiorGroup.add(visual);
   }
 
   private ensureFarVehicleVisual(vehicle: VehicleEntityState): THREE.Group | null {
@@ -2050,8 +2253,10 @@ export class AtlasEngine {
     // Apply environment detail visibility to architectural trim & street furniture
     const showDetails = resolved.environmentDetail !== 'low';
     for (const obj of this.detailObjects) {
+      if (obj.userData.photorealisticLodLinked) continue;
       obj.visible = showDetails;
     }
+    this.updatePhotorealisticBuildingLod();
 
     this.camera.far = Math.max(240, Math.min(900, resolved.viewDistance));
     this.camera.updateProjectionMatrix();
@@ -2107,7 +2312,7 @@ export class AtlasEngine {
     this.rimLight.color.setHex(atmo.rimHex);
     this.rimLight.intensity = atmo.rimIntensity;
     this.scene.environmentIntensity =
-      (0.06 + atmo.dayFactor * 0.26) * (1 - atmo.cloudDarkness * 0.28);
+      (0.06 + atmo.dayFactor * 0.26) * (1 - atmo.cloudDarkness * 0.28) * (1 + atmo.wetness * 0.7);
     this.renderer.toneMappingExposure = atmo.exposure;
 
     this.currentWetness = atmo.wetness;
@@ -2271,6 +2476,11 @@ export class AtlasEngine {
 
   private updateSimulation(dt: number): void {
     this.elapsedSec += dt;
+    this.buildingLodAccum += dt;
+    if (this.buildingLodAccum >= 0.35) {
+      this.buildingLodAccum = 0;
+      this.updatePhotorealisticBuildingLod();
+    }
 
     // Animate water surface ripples & sky dome clouds
     if (!this.activeInterior) {

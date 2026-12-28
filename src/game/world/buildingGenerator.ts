@@ -37,10 +37,21 @@ export interface BuildingArchitectureSpec {
   } | null;
 }
 
+export interface BuildingVisualRecord {
+  osmId: number;
+  center: [number, number];
+  width: number;
+  depth: number;
+  height: number;
+  yaw: number;
+  sourceObjects: THREE.Object3D[];
+}
+
 export interface BuiltBuildingsResult {
   group: THREE.Group;
   detailObjects: THREE.Object3D[];
   entranceMarkers: THREE.Mesh[];
+  visualRecords: BuildingVisualRecord[];
   validCount: number;
   skippedCount: number;
 }
@@ -245,6 +256,85 @@ function applyBoxWorldUvScale(geo: THREE.BufferGeometry, scaleU: number, scaleV:
   uv.needsUpdate = true;
 }
 
+interface OrientedFootprintBounds {
+  center: [number, number];
+  width: number;
+  depth: number;
+  yaw: number;
+  rectangularity: number;
+}
+
+function computeOrientedFootprintBounds(footprint: Array<[number, number]>): OrientedFootprintBounds | null {
+  if (footprint.length < 3) return null;
+  let polygonArea2 = 0;
+  for (let i = 0; i < footprint.length; i++) {
+    const a = footprint[i];
+    const b = footprint[(i + 1) % footprint.length];
+    polygonArea2 += a[0] * b[1] - b[0] * a[1];
+  }
+  const polygonArea = Math.abs(polygonArea2) * 0.5;
+  if (polygonArea < 1) return null;
+
+  let best: {
+    area: number;
+    minU: number;
+    maxU: number;
+    minV: number;
+    maxV: number;
+    cos: number;
+    sin: number;
+  } | null = null;
+
+  for (let i = 0; i < footprint.length; i++) {
+    const a = footprint[i];
+    const b = footprint[(i + 1) % footprint.length];
+    const dx = b[0] - a[0];
+    const dz = b[1] - a[1];
+    const length = Math.hypot(dx, dz);
+    if (length < 0.5) continue;
+    const cos = dx / length;
+    const sin = dz / length;
+    let minU = Infinity;
+    let maxU = -Infinity;
+    let minV = Infinity;
+    let maxV = -Infinity;
+    for (const [x, z] of footprint) {
+      const u = x * cos + z * sin;
+      const v = -x * sin + z * cos;
+      minU = Math.min(minU, u);
+      maxU = Math.max(maxU, u);
+      minV = Math.min(minV, v);
+      maxV = Math.max(maxV, v);
+    }
+    const area = (maxU - minU) * (maxV - minV);
+    if (area > 0 && (!best || area < best.area)) {
+      best = { area, minU, maxU, minV, maxV, cos, sin };
+    }
+  }
+
+  if (!best) return null;
+  let width = best.maxU - best.minU;
+  let depth = best.maxV - best.minV;
+  const midU = (best.minU + best.maxU) * 0.5;
+  const midV = (best.minV + best.maxV) * 0.5;
+  const centerX = midU * best.cos - midV * best.sin;
+  const centerZ = midU * best.sin + midV * best.cos;
+  let yaw = -Math.atan2(best.sin, best.cos);
+  if (depth > width) {
+    const oldWidth = width;
+    width = depth;
+    depth = oldWidth;
+    yaw -= Math.PI * 0.5;
+  }
+  return {
+    center: [centerX, centerZ],
+    width,
+    depth,
+    yaw,
+    rectangularity: polygonArea / best.area,
+  };
+}
+
 export function buildBuildingsForChunk(
   buildings: OsmBuilding[],
   regionId: RegionId,
@@ -255,6 +345,7 @@ export function buildBuildingsForChunk(
   group.name = 'chunk-buildings';
   const detailObjects: THREE.Object3D[] = [];
   const entranceMarkers: THREE.Mesh[] = [];
+  const visualRecords: BuildingVisualRecord[] = [];
   let validCount = 0;
   let skippedCount = 0;
 
@@ -312,6 +403,7 @@ export function buildBuildingsForChunk(
     baseMesh.castShadow = castShadows;
     baseMesh.receiveShadow = true;
     group.add(baseMesh);
+    const replacementSourceObjects: THREE.Object3D[] = [baseMesh];
 
     // 2. Upper facade volume with varied architectural materials
     const upperGeo = new THREE.ExtrudeGeometry(shape, {
@@ -330,6 +422,7 @@ export function buildBuildingsForChunk(
     upperMesh.castShadow = castShadows;
     upperMesh.receiveShadow = true;
     group.add(upperMesh);
+    replacementSourceObjects.push(upperMesh);
 
     // 3. Cornice / parapet crown rim (subtle stepped roof silhouette)
     if (spec.hasCornice) {
@@ -349,7 +442,9 @@ export function buildBuildingsForChunk(
       capMesh.position.y = spec.height + (spec.hasCornice && spec.materialStyle !== 'modern-glass' ? 0.12 : 0);
       capMesh.receiveShadow = true;
       group.add(capMesh);
+      capMesh.userData.photorealisticDetailObject = true;
       detailObjects.push(capMesh);
+      replacementSourceObjects.push(capMesh);
     }
 
     // 4. Rooftop mechanical units / chimney stacks batched via InstancedMesh
@@ -381,7 +476,9 @@ export function buildBuildingsForChunk(
         canopy.position.set(e.mx + e.nx * 0.6, 3.05, e.mz + e.nz * 0.6);
         canopy.rotation.y = e.yaw;
         group.add(canopy);
+        canopy.userData.photorealisticDetailObject = true;
         detailObjects.push(canopy);
+        replacementSourceObjects.push(canopy);
 
         const marker = new THREE.Mesh(markerGeo, materials.doorGlow);
         marker.position.set(e.mx + e.nx * 0.58, 0.14, e.mz + e.nz * 0.58);
@@ -397,7 +494,50 @@ export function buildBuildingsForChunk(
         awning.rotation.y = e.yaw;
         awning.rotation.x = 0.22;
         group.add(awning);
+        awning.userData.photorealisticDetailObject = true;
         detailObjects.push(awning);
+        replacementSourceObjects.push(awning);
+      }
+    }
+
+    // A realistic four-storey CC0 city asset is used only for clean, compatible office/commercial footprints.
+    // OSM geometry remains the source of truth for ground-level collision, entrances, and world placement.
+    if (!spec.hasRooftopUnits &&
+        (b.category === 'office' || b.category === 'commercial' || b.category === 'retail' || b.category === 'hotel')) {
+      const bounds = computeOrientedFootprintBounds(spec.footprint);
+      if (bounds) {
+        const predictedScale = spec.height / 1.88;
+        const predictedWidth = 1.29 * predictedScale;
+        const predictedDepth = 1.15 * predictedScale;
+        const widthFit = bounds.width / predictedWidth;
+        const depthFit = bounds.depth / predictedDepth;
+        const compatible =
+          bounds.rectangularity >= 0.82 &&
+          spec.height >= 9.5 &&
+          spec.height <= 34 &&
+          bounds.width >= 7 &&
+          bounds.width <= 22 &&
+          bounds.depth >= 6 &&
+          bounds.depth <= 19 &&
+          widthFit >= 0.72 &&
+          widthFit <= 1.35 &&
+          depthFit >= 0.72 &&
+          depthFit <= 1.35;
+
+        if (compatible) {
+          replacementSourceObjects.forEach((obj) => {
+            obj.userData.photorealisticLodSource = true;
+          });
+          visualRecords.push({
+            osmId: spec.osmId,
+            center: bounds.center,
+            width: bounds.width,
+            depth: bounds.depth,
+            height: spec.height,
+            yaw: bounds.yaw,
+            sourceObjects: replacementSourceObjects,
+          });
+        }
       }
     }
   }
@@ -426,5 +566,5 @@ export function buildBuildingsForChunk(
     chimneyGeo.dispose();
   }
 
-  return { group, detailObjects, entranceMarkers, validCount, skippedCount };
+  return { group, detailObjects, entranceMarkers, visualRecords, validCount, skippedCount };
 }
