@@ -2,7 +2,6 @@ import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
-import { SSAOPass } from 'three/addons/postprocessing/SSAOPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 
@@ -13,7 +12,6 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
  */
 export class CinematicPostProcessing {
   private readonly composer: EffectComposer;
-  private readonly ssaoPass: SSAOPass;
   private readonly bloomPass: UnrealBloomPass;
   private readonly vignettePass: ShaderPass;
 
@@ -27,17 +25,6 @@ export class CinematicPostProcessing {
     this.composer = new EffectComposer(renderer);
     this.composer.addPass(new RenderPass(scene, camera));
 
-    this.ssaoPass = new SSAOPass(
-      scene,
-      camera,
-      Math.max(1, width),
-      Math.max(1, height)
-    );
-    this.ssaoPass.kernelRadius = 9;
-    this.ssaoPass.minDistance = 0.001;
-    this.ssaoPass.maxDistance = 0.12;
-    this.ssaoPass.enabled = false;
-    this.composer.addPass(this.ssaoPass);
 
     this.bloomPass = new UnrealBloomPass(
       new THREE.Vector2(Math.max(1, width), Math.max(1, height)),
@@ -106,8 +93,6 @@ export class CinematicPostProcessing {
 
   setQuality(preset: 'LOW' | 'MEDIUM' | 'HIGH' | 'ULTRA'): void {
     const uniforms = this.vignettePass.uniforms;
-    this.ssaoPass.enabled = preset === 'HIGH' || preset === 'ULTRA';
-
     if (preset === 'LOW') {
       this.bloomPass.enabled = false;
       uniforms.uIntensity.value = 0.1;
@@ -131,7 +116,6 @@ export class CinematicPostProcessing {
     this.bloomPass.strength = preset === 'ULTRA' ? 0.25 : 0.18;
     this.bloomPass.radius = preset === 'ULTRA' ? 0.36 : 0.26;
     this.bloomPass.threshold = 0.9;
-    this.ssaoPass.kernelRadius = preset === 'ULTRA' ? 11 : 8;
     uniforms.uIntensity.value = preset === 'ULTRA' ? 0.19 : 0.16;
     uniforms.uGrain.value = preset === 'ULTRA' ? 0.0045 : 0.0035;
     uniforms.uContrast.value = preset === 'ULTRA' ? 1.065 : 1.05;
@@ -144,10 +128,7 @@ export class CinematicPostProcessing {
   }
 
   setSize(width: number, height: number): void {
-    const safeWidth = Math.max(1, width);
-    const safeHeight = Math.max(1, height);
-    this.composer.setSize(safeWidth, safeHeight);
-    this.ssaoPass.setSize(safeWidth, safeHeight);
+    this.composer.setSize(Math.max(1, width), Math.max(1, height));
   }
 
   render(deltaSeconds: number): void {
@@ -156,7 +137,6 @@ export class CinematicPostProcessing {
   }
 
   dispose(): void {
-    this.ssaoPass.dispose();
     this.bloomPass.dispose();
     (this.vignettePass.material as THREE.Material).dispose();
     this.composer.dispose();
