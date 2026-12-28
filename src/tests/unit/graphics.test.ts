@@ -1,4 +1,6 @@
 import test from 'node:test';
+import { readFileSync } from 'node:fs';
+import { bindMocapClipsToHumanRig, retarget100StyleBvhClip } from '../../game/animation/mocapPipeline';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 
@@ -297,6 +299,40 @@ test('AssetPipeline validates manifest, deduplicates loads, retries failures, fa
   pipeline.dispose();
   assert.equal(pipeline.getStats().disposed, true);
   assert.equal(pipeline.getStats().cachedGltfCount, 0);
+});
+
+test('100STYLE BVH mocap retargets real neutral walk and idle recordings onto the production humanoid rig', () => {
+  const walkText = readFileSync(new URL('../../../public/mocap/100style/neutral-forward-walk.bvh', import.meta.url), 'utf8');
+  const idleText = readFileSync(new URL('../../../public/mocap/100style/neutral-idle.bvh', import.meta.url), 'utf8');
+  const rig = createHumanRig({ coatColor: 0x26313a, trouserColor: 0x17191e });
+
+  try {
+    const walk = retarget100StyleBvhClip(walkText, rig, 'test-100style-walk', 30);
+    const idle = retarget100StyleBvhClip(idleText, rig, 'test-100style-idle', 30);
+    assert.equal(walk.sourceFrameRate, 60);
+    assert.equal(idle.sourceFrameRate, 60);
+    assert.equal(walk.mappedJointCount, 12);
+    assert.equal(idle.mappedJointCount, 12);
+    assert.equal(walk.sourceJointCount, 28);
+    assert.equal(idle.sourceJointCount, 28);
+    assert.ok(walk.durationSeconds > 39 && walk.durationSeconds < 41);
+    assert.ok(idle.durationSeconds > 14 && idle.durationSeconds < 16);
+    assert.ok(walk.clip.tracks.some((track) => track.name.includes('bones[spine]')));
+    assert.ok(walk.clip.tracks.some((track) => track.name.includes('bones[leftLeg]')));
+    assert.ok(walk.clip.tracks.some((track) => track.name.includes('bones[rightCalf]')));
+    assert.ok(idle.clip.tracks.length > 0);
+
+    bindMocapClipsToHumanRig(rig, { walk: walk.clip, idle: idle.clip });
+    assert.equal(rig.animationActions.walk.getClip().name, 'test-100style-walk');
+    assert.equal(rig.animationActions.idle.getClip().name, 'test-100style-idle');
+
+    rig.animationActions.walk.reset().play();
+    rig.mixer.update(0.35);
+    assert.ok(rig.animationActions.walk.isRunning(), 'retargeted walk action must play on the bound character skeleton');
+    assert.ok(rig.skinnedMeshes[0].skeleton.bones.some((bone) => !bone.quaternion.equals(new THREE.Quaternion())));
+  } finally {
+    disposeHumanRig(rig);
+  }
 });
 
 test('dialogue text maps to distinct timed facial viseme shapes', () => {
