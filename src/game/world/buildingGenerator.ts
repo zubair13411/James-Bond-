@@ -220,6 +220,99 @@ export function computeBuildingArchitectureSpec(
   };
 }
 
+function addDetailedFacadeWindows(
+  spec: BuildingArchitectureSpec,
+  materials: WorldMaterialLibrary,
+  castShadows: boolean
+): THREE.Object3D[] {
+  if (spec.footprint.length < 3 || spec.upperHeight < 2.8) return [];
+
+  const centroid = spec.footprint.reduce(
+    (acc, point) => [acc[0] + point[0] / spec.footprint.length, acc[1] + point[1] / spec.footprint.length] as [number, number],
+    [0, 0] as [number, number]
+  );
+  const edges = spec.footprint.map((a, index) => {
+    const b = spec.footprint[(index + 1) % spec.footprint.length];
+    const dx = b[0] - a[0];
+    const dz = b[1] - a[1];
+    return { a, dx, dz, length: Math.hypot(dx, dz) };
+  }).filter((edge) => edge.length >= 6).sort((a, b) => b.length - a.length).slice(0, 4);
+  if (edges.length === 0) return [];
+
+  const frameMatrices: THREE.Matrix4[] = [];
+  const glassMatrices: THREE.Matrix4[] = [];
+  const sillMatrices: THREE.Matrix4[] = [];
+  const up = new THREE.Vector3(0, 1, 0);
+  const position = new THREE.Vector3();
+  const quaternion = new THREE.Quaternion();
+  const scale = new THREE.Vector3();
+  const matrix = new THREE.Matrix4();
+
+  for (const edge of edges) {
+    const nx0 = -edge.dz / edge.length;
+    const nz0 = edge.dx / edge.length;
+    const midX = edge.a[0] + edge.dx * 0.5;
+    const midZ = edge.a[1] + edge.dz * 0.5;
+    const pointsOutward = (midX - centroid[0]) * nx0 + (midZ - centroid[1]) * nz0;
+    const nx = pointsOutward >= 0 ? nx0 : -nx0;
+    const nz = pointsOutward >= 0 ? nz0 : -nz0;
+    const yaw = Math.atan2(nx, nz);
+    const count = Math.min(7, Math.max(1, Math.floor((edge.length - 1.8) / 2.8)));
+    const floorCount = Math.max(1, Math.min(5, Math.floor(spec.upperHeight / 3.05)));
+    const windowHeight = Math.min(1.52, (spec.upperHeight / floorCount) * 0.58);
+    const windowWidth = Math.min(1.16, (edge.length - 1.4) / (count * 1.7));
+
+    for (let floor = 0; floor < floorCount; floor++) {
+      const y = spec.baseHeight + ((floor + 0.5) / floorCount) * spec.upperHeight;
+      if (y + windowHeight * 0.56 > spec.height - 0.28) continue;
+      for (let index = 0; index < count; index++) {
+        const t = (index + 1) / (count + 1);
+        const x = edge.a[0] + edge.dx * t + nx * 0.12;
+        const z = edge.a[1] + edge.dz * t + nz * 0.12;
+        const scaleX = windowWidth * (0.9 + ((spec.seed + index + floor) % 3) * 0.06);
+        const scaleY = windowHeight * (0.92 + ((spec.seed + floor) % 2) * 0.04);
+
+        position.set(x, y, z);
+        quaternion.setFromAxisAngle(up, yaw);
+        scale.set(scaleX, scaleY, 0.14);
+        matrix.compose(position, quaternion, scale);
+        frameMatrices.push(matrix.clone());
+
+        position.set(x + nx * 0.085, y, z + nz * 0.085);
+        scale.set(scaleX * 0.76, scaleY * 0.78, 0.045);
+        matrix.compose(position, quaternion, scale);
+        glassMatrices.push(matrix.clone());
+
+        position.set(x + nx * 0.12, y - scaleY * 0.55, z + nz * 0.12);
+        scale.set(scaleX * 1.2, 0.075, 0.24);
+        matrix.compose(position, quaternion, scale);
+        sillMatrices.push(matrix.clone());
+      }
+    }
+  }
+
+  if (frameMatrices.length === 0) return [];
+  const frameGeo = new THREE.BoxGeometry(1, 1, 1);
+  const glassGeo = new THREE.BoxGeometry(1, 1, 1);
+  const sillGeo = new THREE.BoxGeometry(1, 1, 1);
+  const frames = new THREE.InstancedMesh(frameGeo, materials.corniceTrim, frameMatrices.length);
+  const glazing = new THREE.InstancedMesh(glassGeo, materials.modernGlass, glassMatrices.length);
+  const sills = new THREE.InstancedMesh(sillGeo, materials.plinthStone, sillMatrices.length);
+  frames.name = `facade-window-frames-${spec.id}`;
+  glazing.name = `facade-glazing-${spec.id}`;
+  sills.name = `facade-window-sills-${spec.id}`;
+  frameMatrices.forEach((entry, index) => frames.setMatrixAt(index, entry));
+  glassMatrices.forEach((entry, index) => glazing.setMatrixAt(index, entry));
+  sillMatrices.forEach((entry, index) => sills.setMatrixAt(index, entry));
+  for (const mesh of [frames, glazing, sills]) {
+    mesh.instanceMatrix.needsUpdate = true;
+    mesh.castShadow = castShadows;
+    mesh.receiveShadow = true;
+    mesh.userData.photorealisticDetailObject = true;
+  }
+  return [frames, glazing, sills];
+}
+
 function makeShapeFromFootprint(
   fp: Array<[number, number]>,
   holes?: Array<Array<[number, number]>>
@@ -423,6 +516,15 @@ export function buildBuildingsForChunk(
     upperMesh.receiveShadow = true;
     group.add(upperMesh);
     replacementSourceObjects.push(upperMesh);
+
+    // Instanced sash windows, projecting stone sills and reflective glazing add
+    // a consistent architectural scale cue without creating one draw call per pane.
+    const facadeWindows = addDetailedFacadeWindows(spec, materials, castShadows);
+    facadeWindows.forEach((mesh) => {
+      group.add(mesh);
+      replacementSourceObjects.push(mesh);
+      detailObjects.push(mesh);
+    });
 
     // 3. Cornice / parapet crown rim (subtle stepped roof silhouette)
     if (spec.hasCornice) {

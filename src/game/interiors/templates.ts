@@ -163,6 +163,35 @@ export function generateInteriorLayout(building: OsmBuilding): InteriorLayout {
     );
   }
 
+  // Category-aware ambient dressing rounds out each room with believable
+  // secondary props instead of leaving broad empty corners in the procedural shell.
+  if (templateId !== 'museum') {
+    props.push({
+      id: `${building.id}-ambient-plant`,
+      kind: 'plant',
+      x: -hw + 1.25,
+      z: hd - 1.35,
+      w: 0.82,
+      d: 0.82,
+      h: 1.55,
+      color: 0x3d5741,
+      collidable: false,
+    });
+  }
+  if (templateId === 'hotel' || templateId === 'residential' || templateId === 'office') {
+    props.push({
+      id: `${building.id}-ambient-floor-lamp`,
+      kind: 'lamp',
+      x: hw - 1.25,
+      z: -hd + 1.35,
+      w: 0.42,
+      d: 0.42,
+      h: 1.62,
+      color: 0x242529,
+      collidable: false,
+    });
+  }
+
   return {
     buildingId: building.id,
     buildingName,
