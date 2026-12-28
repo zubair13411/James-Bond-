@@ -534,10 +534,6 @@ export function updateHumanRigAnimation(rig: ArticulatedHuman, sample: HumanAnim
   const time = sample.time;
   const blinkPhase = (time + rig.blinkOffset) % 4.6;
   const blinkEnvelope = blinkPhase < 0.14 ? Math.sin((blinkPhase / 0.14) * Math.PI) : 0;
-  for (const eye of rig.eyeMeshes) {
-    const openScaleY = eye.userData.openScaleY as number;
-    eye.scale.y = openScaleY * (1 - blinkEnvelope * 0.94);
-  }
 
   const gazeYaw = THREE.MathUtils.clamp(sample.gazeYaw ?? 0, -0.42, 0.42);
   const gazePitch = THREE.MathUtils.clamp(sample.gazePitch ?? 0, -0.24, 0.24);
