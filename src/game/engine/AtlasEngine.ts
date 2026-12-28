@@ -1707,7 +1707,12 @@ export class AtlasEngine {
     this.interiorGroup.add(featureWindow, ...featureWindowFrames);
 
     // Category-aware soft floor dressing makes residential and hospitality rooms feel occupied.
-    if (['cafe', 'restaurant', 'hotel', 'residential'].includes(layout.templateId)) {
+    if (
+      layout.templateId === 'cafe' ||
+      layout.templateId === 'restaurant' ||
+      layout.templateId === 'hotel' ||
+      layout.templateId === 'residential'
+    ) {
       const rugWidth = Math.min(layout.width * 0.66, 7.4);
       const rugDepth = Math.min(layout.depth * 0.52, 5.4);
       const rugMaterial = new THREE.MeshStandardMaterial({
