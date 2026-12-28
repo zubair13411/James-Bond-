@@ -241,6 +241,7 @@ export class AtlasEngine {
   private trafficController = new VehicleTrafficController(8);
   private vehicleRigs = new Map<string, ArticulatedVehicleRig>();
   private indicatorBlinkAccum = 0;
+  private playerBlinkAccum = 0;
 
   private activeChunk: WorldChunkData;
   private worldOrigin: { lat: number; lon: number };
@@ -2785,6 +2786,14 @@ export class AtlasEngine {
 
   private updateSimulation(dt: number): void {
     this.elapsedSec += dt;
+    this.playerBlinkAccum = (this.playerBlinkAccum + dt) % 4.8;
+    const blinkCycle = (this.playerBlinkAccum + 2.4) % 4.8;
+    const blinkEnvelope =
+      blinkCycle < 0.16 ? Math.sin((blinkCycle / 0.16) * Math.PI) : 0;
+    for (const eye of this.playerRig.eyeMeshes) {
+      const openScaleY = eye.userData.openScaleY as number;
+      eye.scale.y = openScaleY * (1 - blinkEnvelope * 0.92);
+    }
     this.buildingLodAccum += dt;
     if (this.buildingLodAccum >= 0.35) {
       this.buildingLodAccum = 0;
