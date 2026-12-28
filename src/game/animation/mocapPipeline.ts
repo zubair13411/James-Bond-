@@ -193,15 +193,6 @@ function composeSourceFrames(parent: Frame3, child: Frame3): Frame3 {
   return [localToWorld(parent, child[0]), localToWorld(parent, child[1]), localToWorld(parent, child[2])];
 }
 
-function quaternionFromRawSourceFrame(frame: Frame3): THREE.Quaternion {
-  const source = new THREE.Matrix4().makeBasis(
-    new THREE.Vector3(...frame[0]),
-    new THREE.Vector3(...frame[1]),
-    new THREE.Vector3(...frame[2])
-  );
-  return new THREE.Quaternion().setFromRotationMatrix(source).normalize();
-}
-
 function quaternionFromSourceFrame(frame: Frame3): THREE.Quaternion {
   // C maps the 100STYLE (forward, right, up) frame to this game's (right, up, backward)
   // frame. Conjugating by C handles the handedness change without creating a reflection quaternion.
@@ -222,11 +213,6 @@ function quaternionFromSourceFrame(frame: Frame3): THREE.Quaternion {
 
 function sourceVectorToGame(vector: Vec3): THREE.Vector3 {
   return new THREE.Vector3(vector[1], vector[2], -vector[0]);
-}
-
-function rotateSourceVector(quaternion: THREE.Quaternion, vector: Vec3): Vec3 {
-  const result = new THREE.Vector3(...vector).applyQuaternion(quaternion);
-  return [result.x, result.y, result.z];
 }
 
 function rotateAroundAxis(vector: Vec3, axis: Vec3, radians: number): Vec3 {
@@ -311,23 +297,10 @@ function decodeWaveArm(
   return { upper, forearm };
 }
 
-function buildWaveTorso(
-  rig: ArticulatedHuman,
+function buildWaveShoulderOffsets(
   key: Style100WaveKey,
   data: Style100Rest
-): {
-  shoulderOffsets: Record<'L' | 'R', Vec3>;
-} {
-  const hips = mul3(key.hips.map((value) => value) as Vec3, data.H0 / 100);
-  const pelvisFrame = sourceFrameFromEuler(key.body);
-  const chestFrame = composeSourceFrames(pelvisFrame, sourceFrameFromEuler(key.chest));
-  const pelvisQuaternion = quaternionFromRawSourceFrame(pelvisFrame);
-  const chestQuaternion = quaternionFromRawSourceFrame(chestFrame);
-  const spine = [hips];
-  for (let i = 0; i < 4; i++) {
-    const segmentRotation = pelvisQuaternion.clone().slerp(chestQuaternion, data.spineW[i] ?? 1);
-    spine.push(add3(spine[i]!, rotateSourceVector(segmentRotation, data.spine[i]!)));
-  }
+): Record<'L' | 'R', Vec3> {
   const shoulderOffsets = {} as Record<'L' | 'R', Vec3>;
   for (const side of ['L', 'R'] as const) {
     const sign = side === 'L' ? -1 : 1;
@@ -344,9 +317,7 @@ function buildWaveTorso(
     ];
     shoulderOffsets[side] = add3(data.clav[side], shoulderSwing);
   }
-  // Hold the game rig reference here so malformed calls fail early rather than silently using a different body.
-  if (!rig.root) throw new Error('100STYLE waving retarget requires a live humanoid rig.');
-  return { shoulderOffsets };
+  return shoulderOffsets;
 }
 
 export function retarget100StyleWavingClip(jsonText: string, rig: ArticulatedHuman): RetargetedMocapClip {
@@ -385,19 +356,19 @@ export function retarget100StyleWavingClip(jsonText: string, rig: ArticulatedHum
   const rightForearmValues: number[] = [];
   const leftArmPositionValues: number[] = [];
   const rightArmPositionValues: number[] = [];
-  const baselineTorso = buildWaveTorso(rig, keys[0]!, data.rest);
+  const baselineShoulders = buildWaveShoulderOffsets(keys[0]!, data.rest);
   const shoulderScale = rig.torso.position.y / data.rest.H0;
 
   for (const key of keys) {
     const pelvisFrame = sourceFrameFromEuler(key.body);
     const chestFrame = composeSourceFrames(pelvisFrame, sourceFrameFromEuler(key.chest));
     const headFrame = sourceFrameFromEuler(key.head);
-    const pose = buildWaveTorso(rig, key, data.rest);
+    const shoulderOffsets = buildWaveShoulderOffsets(key, data.rest);
     const { upper: leftUpper, forearm: leftLower } = decodeWaveArm(rig, chestFrame, key, 'L');
     const { upper: rightUpper, forearm: rightLower } = decodeWaveArm(rig, chestFrame, key, 'R');
-    const leftShoulderDelta = sourceVectorToGame(sub3(pose.shoulderOffsets.L, baselineTorso.shoulderOffsets.L))
+    const leftShoulderDelta = sourceVectorToGame(sub3(shoulderOffsets.L, baselineShoulders.L))
       .multiplyScalar(shoulderScale);
-    const rightShoulderDelta = sourceVectorToGame(sub3(pose.shoulderOffsets.R, baselineTorso.shoulderOffsets.R))
+    const rightShoulderDelta = sourceVectorToGame(sub3(shoulderOffsets.R, baselineShoulders.R))
       .multiplyScalar(shoulderScale);
     const leftArmPosition = rig.leftArm.position.clone().add(leftShoulderDelta);
     const rightArmPosition = rig.rightArm.position.clone().add(rightShoulderDelta);
