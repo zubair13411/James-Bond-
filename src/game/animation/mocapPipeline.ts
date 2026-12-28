@@ -44,6 +44,8 @@ export function retarget100StyleBvhClip(
     throw new Error('Humanoid rig has no bound SkinnedMesh for BVH retargeting.');
   }
 
+  const frameTime = Number(bvhText.match(/Frame Time:\\s*([0-9.]+)/)?.[1] ?? 0);
+  if (!Number.isFinite(frameTime) || frameTime <= 0) throw new Error('100STYLE BVH has an invalid frame time.');
   const parsed = new BVHLoader().parse(bvhText);
   const sourceBones = new Set(parsed.skeleton.bones.map((bone) => bone.name));
   const missingBones = Object.values(TARGET_TO_100STYLE_BONE).filter((name) => !sourceBones.has(name));
@@ -66,8 +68,6 @@ export function retarget100StyleBvhClip(
       hip: 'Hips',
       scale: 0.01,
       hipInfluence: new THREE.Vector3(0, 1, 0),
-      preserveBoneMatrix: true,
-      preserveBonePositions: true,
     }
   );
 
@@ -82,7 +82,7 @@ export function retarget100StyleBvhClip(
   return {
     clip,
     durationSeconds: clip.duration,
-    sourceFrameRate: 60,
+    sourceFrameRate: 1 / frameTime,
     sourceJointCount: parsed.skeleton.bones.length,
     mappedJointCount: Object.keys(TARGET_TO_100STYLE_BONE).length,
   };
