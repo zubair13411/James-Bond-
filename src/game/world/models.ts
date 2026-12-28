@@ -100,13 +100,74 @@ function bindBoneWeightedSkinnedMeshes(
     const center = geometry.boundingBox?.getCenter(new THREE.Vector3()) ?? new THREE.Vector3();
     geometry.translate(-center.x, -center.y, -center.z);
 
-    const vertexCount = geometry.attributes.position.count;
+    const position = geometry.getAttribute('position');
+    const vertexCount = position.count;
     const skinIndices = new Uint16Array(vertexCount * 4);
     const skinWeights = new Float32Array(vertexCount * 4);
-    for (let vertex = 0; vertex < vertexCount; vertex++) {
-      skinIndices[vertex * 4] = boneIndex;
-      skinWeights[vertex * 4] = 1;
+    const boundsSize = geometry.boundingBox?.getSize(new THREE.Vector3()) ?? new THREE.Vector3(0.12, 0.3, 0.12);
+    const blendRadius = THREE.MathUtils.clamp(Math.min(boundsSize.x, boundsSize.z) * 1.25, 0.07, 0.16);
+    const jointInfluences: Array<{ index: number; position: THREE.Vector3 }> = [];
+    const ownerJoint = owner.getWorldPosition(new THREE.Vector3()).applyMatrix4(rootInverse);
+    const parentBone = owner.parent;
+    if (parentBone && boneIndices.has(parentBone as THREE.Bone)) {
+      jointInfluences.push({
+        index: boneIndices.get(parentBone as THREE.Bone)!,
+        position: ownerJoint.clone(),
+      });
     }
+    for (const child of owner.children) {
+      if (!(child instanceof THREE.Bone)) continue;
+      const childIndex = boneIndices.get(child);
+      if (childIndex === undefined) continue;
+      jointInfluences.push({
+        index: childIndex,
+        position: child.getWorldPosition(new THREE.Vector3()).applyMatrix4(rootInverse),
+      });
+    }
+
+    let blendedVertexCount = 0;
+    for (let vertex = 0; vertex < vertexCount; vertex++) {
+      const vertexInRoot = new THREE.Vector3(
+        position.getX(vertex) + center.x,
+        position.getY(vertex) + center.y,
+        position.getZ(vertex) + center.z
+      );
+      const neighbours: Array<{ index: number; weight: number }> = [];
+      for (const joint of jointInfluences) {
+        const distance = vertexInRoot.distanceTo(joint.position);
+        if (distance >= blendRadius) continue;
+        const normalized = THREE.MathUtils.clamp(
+          (blendRadius - distance) / (blendRadius * 0.82),
+          0,
+          1
+        );
+        const eased = normalized * normalized * (3 - 2 * normalized);
+        const weight = 0.5 * eased;
+        if (weight > 0.0001) neighbours.push({ index: joint.index, weight });
+      }
+
+      // Keep at least 28% on the mesh's owning bone, even where two joints overlap.
+      const neighbourTotal = neighbours.reduce((sum, influence) => sum + influence.weight, 0);
+      const neighbourScale = neighbourTotal > 0.72 ? 0.72 / neighbourTotal : 1;
+      const influences = [
+        { index: boneIndex, weight: 1 - neighbourTotal * neighbourScale },
+        ...neighbours.map((influence) => ({
+          index: influence.index,
+          weight: influence.weight * neighbourScale,
+        })),
+      ]
+        .filter((influence) => influence.weight > 0.0001)
+        .sort((a, b) => b.weight - a.weight)
+        .slice(0, 4);
+      const totalWeight = influences.reduce((sum, influence) => sum + influence.weight, 0);
+      if (influences.length > 1) blendedVertexCount++;
+
+      influences.forEach((influence, slot) => {
+        skinIndices[vertex * 4 + slot] = influence.index;
+        skinWeights[vertex * 4 + slot] = influence.weight / totalWeight;
+      });
+    }
+
     geometry.setAttribute('skinIndex', new THREE.BufferAttribute(skinIndices, 4));
     geometry.setAttribute('skinWeight', new THREE.BufferAttribute(skinWeights, 4));
     geometry.computeBoundingBox();
@@ -118,7 +179,12 @@ function bindBoneWeightedSkinnedMeshes(
     skinned.castShadow = source.castShadow;
     skinned.receiveShadow = source.receiveShadow;
     skinned.frustumCulled = false;
-    skinned.userData = { ...source.userData, bindPosition: center.clone(), rigidBoneWeight: owner.name };
+    skinned.userData = {
+      ...source.userData,
+      bindPosition: center.clone(),
+      primaryBoneName: owner.name,
+      jointWeightedVertexCount: blendedVertexCount,
+    };
 
     const originalBasePosition = source.userData.basePosition;
     if (originalBasePosition instanceof THREE.Vector3) {
