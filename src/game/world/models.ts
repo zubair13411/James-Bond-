@@ -13,6 +13,7 @@ export interface ArticulatedHuman {
   leftArm: THREE.Object3D;
   rightArm: THREE.Object3D;
   torso: THREE.Object3D;
+  eyeMeshes: THREE.Mesh[];
 }
 
 export function createHumanRig(options: {
@@ -115,6 +116,7 @@ export function createHumanRig(options: {
 
   // Torso group
   const torso = new THREE.Group();
+  const eyeMeshes: THREE.Mesh[] = [];
   torso.position.y = 0.88;
 
   const coatSkirt = new THREE.Mesh(new THREE.CylinderGeometry(0.205, 0.235, 0.28, 20, 1), coatMat);
@@ -170,6 +172,8 @@ export function createHumanRig(options: {
       const eye = new THREE.Mesh(eyeGeo, eyeWhiteMat);
       eye.position.set(side * 0.044, 0.86, -0.105);
       eye.scale.set(1.0, 0.78, 0.55);
+      eye.userData.openScaleY = 0.78;
+      eyeMeshes.push(eye);
       torso.add(eye);
       const iris = new THREE.Mesh(irisGeo, irisMat);
       iris.position.set(side * 0.044, 0.86, -0.12);
@@ -300,7 +304,7 @@ export function createHumanRig(options: {
   torso.add(leftArm, rightArm);
 
   root.add(torso);
-  return { root, leftLeg, rightLeg, leftArm, rightArm, torso };
+  return { root, leftLeg, rightLeg, leftArm, rightArm, torso, eyeMeshes };
 }
 
 export function createStreetLamp(): THREE.Group {
