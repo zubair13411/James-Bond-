@@ -21,7 +21,7 @@ import {
 } from '../../game/assets/assetPipeline';
 import { DEFAULT_SETTINGS, loadLocalSettings, migrateSavePayload } from '../../game/state';
 import type { OsmBuilding } from '../../shared/types/atlas';
-import { createHumanRig, disposeHumanRig, updateHumanRigAnimation } from '../../game/world/models';
+import { createHumanRig, disposeHumanRig, sampleTextViseme, updateHumanRigAnimation } from '../../game/world/models';
 
 
 function makeBuilding(overrides: Partial<OsmBuilding> = {}): OsmBuilding {
@@ -297,6 +297,15 @@ test('AssetPipeline validates manifest, deduplicates loads, retries failures, fa
   pipeline.dispose();
   assert.equal(pipeline.getStats().disposed, true);
   assert.equal(pipeline.getStats().cachedGltfCount, 0);
+});
+
+test('dialogue text maps to distinct timed facial viseme shapes', () => {
+  assert.equal(sampleTextViseme('a', 0.05, 1), 'open');
+  assert.equal(sampleTextViseme('i', 0.05, 1), 'wide');
+  assert.equal(sampleTextViseme('you', 0.05, 1), 'round');
+  assert.equal(sampleTextViseme('me', 0.05, 1), 'closed');
+  assert.equal(sampleTextViseme('a', 1.1, 1), 'rest');
+  assert.equal(sampleTextViseme('', 0.2, 1), 'rest');
 });
 
 test('humanoid bone rig blends locomotion, conversational gestures, gaze and facial speech', () => {
