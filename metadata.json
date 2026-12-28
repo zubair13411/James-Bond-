@@ -1,0 +1,6 @@
+{
+  "name": "Project Atlas",
+  "description": "Cinematic 3D open-world spy-adventure foundation grounded in real OpenStreetMap data for England and Scotland, powered by MapLibre GL JS, Three.js, and Cloudflare-ready architecture.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

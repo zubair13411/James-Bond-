@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="JAMES BOND">
+  <rect width="64" height="64" rx="4" fill="#08090B" />
+  <rect x="4" y="4" width="56" height="56" rx="2" fill="none" stroke="#C6A667" stroke-width="1.5" stroke-opacity="0.7" />
+  <line x1="16" y1="18" x2="48" y2="18" stroke="#C6A667" stroke-width="1" stroke-opacity="0.45" />
+  <text x="32" y="39" text-anchor="middle" font-family="Georgia, serif" font-size="22" font-weight="600" letter-spacing="2" fill="#F1ECE2">JB</text>
+  <line x1="16" y1="46" x2="48" y2="46" stroke="#C6A667" stroke-width="1" stroke-opacity="0.45" />
+</svg>

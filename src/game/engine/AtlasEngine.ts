@@ -1,0 +1,2793 @@
+import * as THREE from 'three';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import type {
+  CameraMode,
+  ChunkLoadState,
+  EngineTelemetry,
+  GameSettings,
+  GraphicsPreset,
+  HudSnapshot,
+  InputDeviceStatus,
+  InteractionPrompt,
+  NpcLodTier,
+  NpcProfile,
+  OsmBuilding,
+  RendererCapabilitiesInfo,
+  StreamChunkState,
+  WeatherMode,
+  WorldChunkData,
+} from '../../shared/types/atlas';
+import {
+  findCollidingBuilding,
+  findCollidingBuildingIndexed,
+  findNearestEnterableBuilding,
+  latLonToLocal,
+  localToLatLon,
+  resolveBuildingExitPoint,
+  resolveOpenSpawnPoint,
+} from '../../geospatial/transforms';
+import {
+  deduplicateByOsmId,
+  findAdjacentChunks,
+  reprojectChunkToOrigin,
+} from '../../geospatial/streaming';
+import { polygonBounds2D, SpatialHashGrid } from '../../geospatial/spatialIndex';
+import { RoadNavigationGraph } from '../../geospatial/roadGraph';
+import {
+  ChunkStreamManager,
+  getPlatformStreamingBudget,
+} from '../../geospatial/chunkStreamManager';
+import { generateInteriorLayout, type InteriorLayout } from '../interiors/templates';
+import { createWorldMaterialLibrary, type WorldMaterialLibrary } from '../world/materials';
+import { createSkyDome, type SkyDomeController } from '../world/skyAtmosphere';
+import { buildBuildingsForChunk } from '../world/buildingGenerator';
+import { buildStreetEnvironmentForChunk } from '../world/streetEnvironment';
+import { computeAtmosphereState, resolveEffectiveGraphics } from '../world/graphicsConfig';
+import { AssetPipeline } from '../assets/assetPipeline';
+import {
+  type ArticulatedHuman,
+  createHumanRig,
+} from '../world/models';
+import {
+  PLAYER_PRIMARY_VEHICLE_ID,
+  VehicleRegistryManager,
+} from '../vehicle/vehicleManager';
+import {
+  applyCustomizationToRig,
+  type ArticulatedVehicleRig,
+  createArticulatedVehicleRig,
+  disposeVehicleRig,
+  syncVehicleRigVisuals,
+} from '../vehicle/vehicleModels';
+import { VehicleTrafficController } from '../vehicle/vehicleNavigation';
+import {
+  checkVehicleBuildingCollision,
+  stepVehiclePhysics,
+} from '../vehicle/vehiclePhysics';
+import type {
+  PersistedVehicleRecord,
+  VehicleCustomizationConfig,
+  VehicleEntityState,
+} from '../vehicle/vehicleTypes';
+import { AtlasAudioManager } from '../audio/audioManager';
+import { UnifiedInputManager } from '../input/inputManager';
+import { resolveScheduleBlock, type NpcScheduleBlock } from '../npc/scheduleTypes';
+import {
+  NpcSimulationController,
+  getRegionNpcGreeting,
+} from '../npc/npcBrain';
+import { NpcDestinationRegistry } from '../npc/npcDestinations';
+import {
+  NpcDialogueEngine,
+  type DialogueChoiceExecutionResult,
+} from '../npc/npcDialogue';
+import { NpcEventBus } from '../npc/npcEvents';
+import { NpcMemoryStore } from '../npc/npcMemory';
+import type {
+  NpcDialogueSessionView,
+  NpcEntityState,
+  NpcPersistedRecord,
+} from '../npc/npcTypes';
+import type { WorldDataProvider } from '../../geospatial/worldDataProvider';
+
+export interface NpcDensityConfig {
+  maxAmbientNpcsPerChunk: number;
+}
+
+const DEFAULT_NPC_DENSITY: NpcDensityConfig = {
+  maxAmbientNpcsPerChunk: 12,
+};
+
+interface ChunkOwnedOsmIds {
+  buildings: number[];
+  roads: number[];
+  railways: number[];
+  greenAreas: number[];
+  waterAreas: number[];
+}
+
+interface ActiveNpc {
+  id: string;
+  name: string;
+  role: string;
+  profileId?: string;
+  greeting: string;
+  rig: ArticulatedHuman;
+  x: number;
+  z: number;
+  yaw: number;
+  speed: number;
+  waypoints: Array<[number, number]>;
+  waypointIdx: number;
+  pose: 'walk' | 'stand' | 'sit';
+  lod: NpcLodTier;
+  walkPhase: number;
+}
+
+export interface AtlasEngineCallbacks {
+  onHudUpdate: (hud: HudSnapshot) => void;
+  onTelemetry: (t: EngineTelemetry) => void;
+  onEnterBuilding: (building: OsmBuilding, layout: InteriorLayout) => void;
+  onExitBuilding: () => void;
+  onTalkNpc: (payload: { npcId: string; name: string; role: string; greeting: string; profileId?: string }) => void;
+  onDialogueUpdate?: (view: NpcDialogueSessionView | null) => void;
+  onDialogueOutcome?: (result: DialogueChoiceExecutionResult, npcId: string, profileId?: string) => void;
+  onChunkChanged: (chunk: WorldChunkData) => void;
+  onPauseToggle: () => void;
+  onMapToggle: () => void;
+  onTimeSync: (minutes: number) => void;
+  onCameraModeSync?: (mode: CameraMode) => void;
+  onRendererError?: (message: string | null) => void;
+  onInputDeviceChange?: (status: InputDeviceStatus) => void;
+  onCapabilitiesDetected?: (info: RendererCapabilitiesInfo) => void;
+}
+
+export interface EngineSnapshotState {
+  chunkId: string;
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+  pitch: number;
+  cameraMode: CameraMode;
+  interiorBuildingId: string | null;
+  gameTimeMinutes: number;
+  weather: WeatherMode;
+}
+
+function detectSoftwareGl(): boolean {
+  try {
+    const gl = document.createElement('canvas').getContext('webgl2');
+    if (!gl) return true;
+    const ext = gl.getExtension('WEBGL_debug_renderer_info');
+    const param = ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER;
+    const gpu = String(gl.getParameter(param) ?? '');
+    gl.getExtension('WEBGL_lose_context')?.loseContext();
+    return /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(gpu);
+  } catch {
+    return true;
+  }
+}
+
+export class AtlasEngine {
+  private container: HTMLElement;
+  private renderer: THREE.WebGLRenderer;
+  private scene: THREE.Scene;
+  private camera: THREE.PerspectiveCamera;
+  private envRT: THREE.WebGLRenderTarget | null = null;
+  private materials: WorldMaterialLibrary;
+  private sharedMaterials = new Set<THREE.Material>();
+  private skyDome: SkyDomeController;
+  private assetPipeline: AssetPipeline;
+  private audio: AtlasAudioManager;
+  private input: UnifiedInputManager;
+  private callbacks: AtlasEngineCallbacks;
+  private readonly isSoftwareGl: boolean;
+  private capabilities: RendererCapabilitiesInfo;
+  private contextLost = false;
+
+  private sunLight: THREE.DirectionalLight;
+  private hemiLight: THREE.HemisphereLight;
+  private rimLight: THREE.DirectionalLight;
+  private interiorLightA: THREE.PointLight;
+  private interiorLightB: THREE.PointLight;
+  private fog: THREE.FogExp2;
+
+  private exteriorGroup = new THREE.Group();
+  private interiorGroup = new THREE.Group();
+  private weatherPoints: THREE.Points | null = null;
+  private rainLines: THREE.LineSegments | null = null;
+  private rainVelocities: Float32Array | null = null;
+  private streetLampLights: THREE.PointLight[] = [];
+  private detailObjects: THREE.Object3D[] = [];
+  private elapsedSec = 0;
+  private currentWetness = 0.25;
+  private currentLampLightIntensity = 18;
+  private lastRainMode: 'none' | 'rain' | 'mist' = 'none';
+
+  private playerRig: ArticulatedHuman;
+  private vehicleLayerGroup = new THREE.Group();
+  private vehicleRegistry = new VehicleRegistryManager();
+  private trafficController = new VehicleTrafficController(8);
+  private vehicleRigs = new Map<string, ArticulatedVehicleRig>();
+  private indicatorBlinkAccum = 0;
+
+  private activeChunk: WorldChunkData;
+  private worldOrigin: { lat: number; lon: number };
+  private streamingCandidates: WorldChunkData[] = [];
+  private worldDataProvider: WorldDataProvider | null = null;
+  private providerAbort: AbortController | null = null;
+  private npcDensity: NpcDensityConfig = { ...DEFAULT_NPC_DENSITY };
+  private chunkStates = new Map<string, ChunkLoadState>();
+  private loadedChunkIds = new Set<string>();
+  private loadedChunkGroups = new Map<string, THREE.Group>();
+  private streamedBuildingsByChunk = new Map<string, OsmBuilding[]>();
+  private ownedOsmIdsByChunk = new Map<string, ChunkOwnedOsmIds>();
+  private renderedBuildingOsmIds = new Set<number>();
+  private renderedRoadOsmIds = new Set<number>();
+  private renderedRailOsmIds = new Set<number>();
+  private renderedGreenOsmIds = new Set<number>();
+  private renderedWaterOsmIds = new Set<number>();
+  private allStreamedBuildings: OsmBuilding[] = [];
+  private buildingGrid = new SpatialHashGrid<OsmBuilding>(36);
+  private roadGraph = new RoadNavigationGraph();
+  private streamManager: ChunkStreamManager;
+  private streamCheckAccum = 0;
+  private npcMemoryStore = new NpcMemoryStore();
+  private npcEventBus = new NpcEventBus();
+  private npcDestinationRegistry = new NpcDestinationRegistry();
+  private npcDialogueEngine: NpcDialogueEngine;
+  private npcSim = new NpcSimulationController();
+  private npcPopCheckAccum = 0;
+  private activeDialogueNpcId: string | null = null;
+  private exteriorNpcs: ActiveNpc[] = [];
+  private interiorNpcs: ActiveNpc[] = [];
+  private activeInterior: { building: OsmBuilding; layout: InteriorLayout; returnX: number; returnZ: number } | null = null;
+  private entranceMarkers: THREE.Mesh[] = [];
+  private lastEmittedInteractKey = '';
+
+  private player = {
+    x: 0,
+    y: 0,
+    z: 0,
+    vx: 0,
+    vy: 0,
+    vz: 0,
+    grounded: true,
+    yaw: 0,
+    pitch: 0.14,
+    walkPhase: 0,
+    stepAccum: 0,
+    moving: false,
+  };
+
+  private camPos = new THREE.Vector3(0, 6, 12);
+  private camLook = new THREE.Vector3(0, 1.5, 0);
+  private mode: 'title' | 'playing' | 'paused' = 'title';
+  private settings: GameSettings;
+  private npcProfiles: NpcProfile[];
+
+  private disposed = false;
+  private frameId = 0;
+  private lastTimeMs = 0;
+  private hudAccum = 0;
+  private telemetryAccum = 0;
+  private titleTourTime = 0;
+  private frameCounter = 0;
+  private fpsAccum = 0;
+  private lastFps = 0;
+  private currentInteraction: InteractionPrompt | null = null;
+
+  // Scratch vectors to avoid GC inside loop
+  private readonly _vA = new THREE.Vector3();
+  private readonly _vB = new THREE.Vector3();
+  private readonly _fwd = new THREE.Vector3();
+  private readonly _right = new THREE.Vector3();
+  private readonly _bgColor = new THREE.Color();
+  private readonly _sunColor = new THREE.Color();
+  private readonly _hemiSky = new THREE.Color();
+  private readonly _hemiGround = new THREE.Color();
+
+  constructor(
+    container: HTMLElement,
+    initialChunk: WorldChunkData,
+    initialSettings: GameSettings,
+    npcProfiles: NpcProfile[],
+    callbacks: AtlasEngineCallbacks
+  ) {
+    this.container = container;
+    this.activeChunk = initialChunk;
+    this.worldOrigin = { lat: initialChunk.origin.lat, lon: initialChunk.origin.lon };
+    this.settings = initialSettings;
+    this.npcProfiles = npcProfiles;
+    this.callbacks = callbacks;
+    this.isSoftwareGl = detectSoftwareGl();
+    this.audio = new AtlasAudioManager();
+    this.npcDialogueEngine = new NpcDialogueEngine(this.npcMemoryStore);
+    this.npcSim.bindEvents(this.npcEventBus);
+    for (const p of npcProfiles) {
+      this.npcMemoryStore.ensureNpc(p.id, p.trustScore, p.encounters);
+    }
+    this.streamManager = new ChunkStreamManager(
+      getPlatformStreamingBudget('browser', initialSettings.viewDistance),
+      {
+        loadChunkAsync: async (chunkId, signal) => {
+          if (signal.aborted || this.disposed) return null;
+          if (this.worldDataProvider) {
+            const remote = await this.worldDataProvider.getChunkById(chunkId, signal).catch(() => null);
+            if (remote) return remote;
+          }
+          return this.streamingCandidates.find((c) => c.chunkId === chunkId) ?? null;
+        },
+        onChunkLoaded: (chunk) => {
+          if (this.disposed || this.loadedChunkIds.has(chunk.chunkId)) return;
+          this.loadAdjacentChunk(chunk);
+        },
+        onChunkUnload: (chunkId) => {
+          if (this.disposed) return;
+          this.unloadChunk(chunkId);
+        },
+        onActiveChunkChanged: (chunkId) => {
+          const next = this.streamingCandidates.find((c) => c.chunkId === chunkId);
+          if (!next) return;
+          this.activeChunk = next;
+          this.callbacks.onChunkChanged(next);
+          this.emitHudSnapshot();
+        },
+        onStateChange: (chunkId, state) => {
+          const mapped: ChunkLoadState =
+            state === 'ACTIVE' || state === 'LOADED'
+              ? 'loaded'
+              : state === 'LOADING' || state === 'QUEUED'
+                ? 'loading'
+                : state === 'FAILED'
+                  ? 'failed'
+                  : 'unloaded';
+          this.chunkStates.set(chunkId, mapped);
+        },
+      }
+    );
+
+    this.renderer = new THREE.WebGLRenderer({
+      antialias: !this.isSoftwareGl,
+      powerPreference: 'high-performance',
+    });
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.12;
+    this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2));
+    this.renderer.shadowMap.enabled = !this.isSoftwareGl;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.setSize(Math.max(1, container.clientWidth), Math.max(1, container.clientHeight));
+    container.appendChild(this.renderer.domElement);
+
+    this.capabilities = {
+      backend: 'webgl2',
+      webGpuSupported: false,
+      webGpuAdapterName: null,
+      isSoftwareGl: this.isSoftwareGl,
+      maxAnisotropy: this.renderer.capabilities.getMaxAnisotropy() || 1,
+      maxTextureSize: this.renderer.capabilities.maxTextureSize || 2048,
+      contextLost: false,
+    };
+    void this.probeWebGpuCapability();
+
+    this.scene = new THREE.Scene();
+    this.fog = new THREE.FogExp2(0x161b24, 0.0065);
+    this.scene.fog = this.fog;
+    this.scene.background = new THREE.Color(0x161b24);
+
+    // Mandatory studio environment map for metallic/glass PBR fidelity (tracked for disposal)
+    const pmrem = new THREE.PMREMGenerator(this.renderer);
+    this.envRT = pmrem.fromScene(new RoomEnvironment(), 0.04);
+    this.scene.environment = this.envRT.texture;
+    pmrem.dispose();
+
+    const aspect = Math.max(1, container.clientWidth) / Math.max(1, container.clientHeight);
+    this.camera = new THREE.PerspectiveCamera(60, aspect, 0.15, 650);
+
+    // Warm/cool 3-point lighting rig
+    this.hemiLight = new THREE.HemisphereLight(0x88a2c4, 0x2a241e, 0.78);
+    this.scene.add(this.hemiLight);
+
+    this.sunLight = new THREE.DirectionalLight(0xffcf96, 1.85);
+    this.sunLight.position.set(85, 95, 55);
+    this.sunLight.castShadow = !this.isSoftwareGl;
+    this.sunLight.shadow.mapSize.set(1024, 1024);
+    this.sunLight.shadow.camera.near = 10;
+    this.sunLight.shadow.camera.far = 260;
+    const d = 95;
+    this.sunLight.shadow.camera.left = -d;
+    this.sunLight.shadow.camera.right = d;
+    this.sunLight.shadow.camera.top = d;
+    this.sunLight.shadow.camera.bottom = -d;
+    this.sunLight.shadow.bias = -0.0005;
+    this.sunLight.shadow.normalBias = 0.03;
+    this.scene.add(this.sunLight);
+    this.scene.add(this.sunLight.target);
+
+    this.rimLight = new THREE.DirectionalLight(0x7c9dc7, 0.55);
+    this.rimLight.position.set(-70, 50, -80);
+    this.scene.add(this.rimLight);
+
+    this.interiorLightA = new THREE.PointLight(0xffdfab, 0, 26, 1.4);
+    this.interiorLightB = new THREE.PointLight(0xd9e4f5, 0, 24, 1.6);
+    this.scene.add(this.interiorLightA, this.interiorLightB);
+
+    this.materials = createWorldMaterialLibrary(this.renderer);
+    // Track shared library materials so chunk disposal never frees live reusable materials
+    for (const val of Object.values(this.materials)) {
+      if (val && typeof val === 'object' && (val as THREE.Material).isMaterial) {
+        this.sharedMaterials.add(val as THREE.Material);
+      }
+    }
+    this.assetPipeline = new AssetPipeline();
+
+    this.skyDome = createSkyDome();
+    this.scene.add(this.skyDome.mesh);
+
+    this.playerRig = createHumanRig({
+      coatColor: 0x1a1e24,
+      trouserColor: 0x111317,
+      accentColor: 0xc6a667,
+      hairColor: 0x241d17,
+      isProtagonist: true,
+      contactShadowTex: this.materials.contactShadow,
+    });
+    this.scene.add(this.playerRig.root);
+
+    this.scene.add(this.exteriorGroup);
+    this.scene.add(this.vehicleLayerGroup);
+    this.scene.add(this.interiorGroup);
+    this.interiorGroup.visible = false;
+
+    this.input = new UnifiedInputManager(
+      this.renderer.domElement,
+      {
+        keyBindings: initialSettings.keyBindings,
+        mouseSensitivity: initialSettings.mouseSensitivity,
+        gamepadSensitivity: initialSettings.gamepadSensitivity,
+        gamepadDeadzone: initialSettings.gamepadDeadzone,
+        invertY: initialSettings.invertY,
+      },
+      {
+        onInteract: () => this.triggerInteract(),
+        onCameraToggle: () => this.toggleCameraMode(),
+        onMapToggle: () => this.callbacks.onMapToggle(),
+        onPauseToggle: () => this.callbacks.onPauseToggle(),
+        onJump: () => this.triggerJump(),
+        onVehicleLights: () => this.togglePlayerVehicleLights(),
+        onVehicleHorn: () => this.triggerVehicleHorn(),
+        onVehicleIndicatorLeft: () => this.togglePlayerVehicleIndicator('left'),
+        onVehicleIndicatorRight: () => this.togglePlayerVehicleIndicator('right'),
+        onDeviceChange: (status) => this.callbacks.onInputDeviceChange?.(status),
+        onFirstUserGesture: () => this.audio.unlock(),
+      }
+    );
+
+    this.buildRainSystem();
+    this.loadChunk(initialChunk);
+    this.applyGraphicsSettings(initialSettings);
+    this.updateAtmosphere(initialSettings.gameTimeMinutes, initialSettings.weather);
+
+    this.bindEvents();
+
+    if (!this.isSoftwareGl) {
+      this.renderer.compile(this.scene, this.camera);
+    }
+
+    this.lastTimeMs = performance.now();
+    this.tick();
+  }
+
+  private async probeWebGpuCapability(): Promise<void> {
+    try {
+      const gpu = (navigator as Navigator & { gpu?: { requestAdapter: () => Promise<{ info?: { description?: string; device?: string } } | null> } }).gpu;
+      if (!gpu || typeof gpu.requestAdapter !== 'function') {
+        this.callbacks.onCapabilitiesDetected?.({ ...this.capabilities });
+        return;
+      }
+      const adapter = await gpu.requestAdapter();
+      if (this.disposed) return;
+      const adapterLabel = adapter?.info?.description || adapter?.info?.device || null;
+      this.capabilities = {
+        ...this.capabilities,
+        webGpuSupported: Boolean(adapter),
+        backend: adapter ? 'webgpu-available-webgl2-active' : 'webgl2',
+        webGpuAdapterName: adapterLabel || null,
+      };
+      this.callbacks.onCapabilitiesDetected?.({ ...this.capabilities });
+    } catch {
+      if (!this.disposed) {
+        this.callbacks.onCapabilitiesDetected?.({ ...this.capabilities });
+      }
+    }
+  }
+
+  public getRendererCapabilities(): RendererCapabilitiesInfo {
+    return { ...this.capabilities, contextLost: this.contextLost };
+  }
+
+  public getInputDeviceStatus(): InputDeviceStatus {
+    return this.input.getDeviceStatus();
+  }
+
+  public getChunkStates(): Record<string, ChunkLoadState> {
+    return Object.fromEntries(this.chunkStates.entries());
+  }
+
+  private buildRainSystem(): void {
+    const rainCount = 750;
+    const linePos = new Float32Array(rainCount * 6);
+    this.rainVelocities = new Float32Array(rainCount);
+    for (let i = 0; i < rainCount; i++) {
+      const x = (Math.random() - 0.5) * 76;
+      const y = Math.random() * 26;
+      const z = (Math.random() - 0.5) * 76;
+      const streak = 0.85 + Math.random() * 0.65;
+      const o = i * 6;
+      linePos[o] = x;
+      linePos[o + 1] = y;
+      linePos[o + 2] = z;
+      linePos[o + 3] = x - 0.14;
+      linePos[o + 4] = y - streak;
+      linePos[o + 5] = z;
+      this.rainVelocities[i] = 22 + Math.random() * 10;
+    }
+    const lineGeo = new THREE.BufferGeometry();
+    lineGeo.setAttribute('position', new THREE.BufferAttribute(linePos, 3));
+    const lineMat = new THREE.LineBasicMaterial({
+      color: 0xaec4de,
+      transparent: true,
+      opacity: 0.36,
+      depthWrite: false,
+    });
+    this.rainLines = new THREE.LineSegments(lineGeo, lineMat);
+    this.rainLines.visible = false;
+    this.rainLines.frustumCulled = false;
+    this.scene.add(this.rainLines);
+
+    // Separate soft drifting points used exclusively for mist mode
+    const mistCount = 320;
+    const mistPos = new Float32Array(mistCount * 3);
+    for (let i = 0; i < mistCount; i++) {
+      mistPos[i * 3] = (Math.random() - 0.5) * 80;
+      mistPos[i * 3 + 1] = Math.random() * 12;
+      mistPos[i * 3 + 2] = (Math.random() - 0.5) * 80;
+    }
+    const mistGeo = new THREE.BufferGeometry();
+    mistGeo.setAttribute('position', new THREE.BufferAttribute(mistPos, 3));
+    const mistMat = new THREE.PointsMaterial({
+      color: 0xcfd7e0,
+      size: 0.24,
+      transparent: true,
+      opacity: 0.22,
+      depthWrite: false,
+    });
+    this.weatherPoints = new THREE.Points(mistGeo, mistMat);
+    this.weatherPoints.visible = false;
+    this.scene.add(this.weatherPoints);
+  }
+
+  private disposeGroupChildren(group: THREE.Group, preserve?: THREE.Object3D): void {
+    const toRemove = [...group.children];
+    for (const child of toRemove) {
+      if (child === preserve) continue;
+      group.remove(child);
+      child.traverse((obj) => {
+        if ((obj as THREE.Mesh).isMesh) {
+          const mesh = obj as THREE.Mesh;
+          mesh.geometry?.dispose();
+          const mat = mesh.material;
+          if (Array.isArray(mat)) {
+            mat.forEach((m) => {
+              if (m && !this.sharedMaterials.has(m)) m.dispose();
+            });
+          } else if (mat && !this.sharedMaterials.has(mat)) {
+            mat.dispose();
+          }
+        }
+      });
+    }
+  }
+
+  public setWorldDataProvider(provider: WorldDataProvider): void {
+    this.worldDataProvider = provider;
+    this.streamAdjacentChunksFromProvider(this.activeChunk).catch(() => {
+      // Non-fatal: keep currently loaded chunks active
+    });
+  }
+
+  public setNpcDensity(config: Partial<NpcDensityConfig>): void {
+    if (typeof config.maxAmbientNpcsPerChunk === 'number' && config.maxAmbientNpcsPerChunk >= 0) {
+      this.npcDensity.maxAmbientNpcsPerChunk = Math.floor(config.maxAmbientNpcsPerChunk);
+    }
+  }
+
+  public async streamAdjacentChunksFromProvider(primary: WorldChunkData): Promise<number> {
+    if (!this.worldDataProvider) return 0;
+    this.providerAbort?.abort();
+    const controller = new AbortController();
+    this.providerAbort = controller;
+
+    const adj = await this.worldDataProvider.getAdjacentChunks(primary, controller.signal);
+    if (controller.signal.aborted || this.disposed || primary.chunkId !== this.activeChunk.chunkId) {
+      return 0;
+    }
+
+    let added = 0;
+    for (const candidate of adj) {
+      if (!this.loadedChunkIds.has(candidate.chunkId)) {
+        const res = this.loadAdjacentChunk(candidate);
+        if (res.buildingsAdded > 0 || this.loadedChunkIds.has(candidate.chunkId)) added++;
+      }
+    }
+    return added;
+  }
+
+  public setStreamingCandidates(chunks: WorldChunkData[]): void {
+    this.streamingCandidates = chunks;
+    this.streamManager.setCatalog(chunks);
+    // Automatically attach any overlapping chunks adjacent to the currently active district
+    const adj = findAdjacentChunks(this.activeChunk, this.streamingCandidates);
+    for (const c of adj) {
+      if (!this.loadedChunkIds.has(c.chunkId)) {
+        this.loadAdjacentChunk(c);
+      }
+    }
+    this.emitHudSnapshot();
+  }
+
+  public getLoadedChunkIds(): string[] {
+    return Array.from(this.loadedChunkIds);
+  }
+
+  public getStreamStates(): Record<string, StreamChunkState> {
+    return this.streamManager.getAllStates();
+  }
+
+  public getRoadGraph(): RoadNavigationGraph {
+    return this.roadGraph;
+  }
+
+  private rebuildStreamedBuildingPool(): void {
+    const merged: OsmBuilding[] = [];
+    this.buildingGrid.clear();
+    for (const list of this.streamedBuildingsByChunk.values()) {
+      for (const b of list) {
+        merged.push(b);
+        if (b.footprint && b.footprint.length >= 3) {
+          this.buildingGrid.insert(b, polygonBounds2D(b.footprint, 2));
+        }
+      }
+    }
+    this.allStreamedBuildings = merged;
+  }
+
+  public unloadChunk(chunkId: string): boolean {
+    if (chunkId === this.activeChunk.chunkId) return false;
+    const grp = this.loadedChunkGroups.get(chunkId);
+    if (!grp) return false;
+    this.exteriorGroup.remove(grp);
+    this.disposeGroupChildren(grp);
+    this.loadedChunkGroups.delete(chunkId);
+    this.loadedChunkIds.delete(chunkId);
+    this.streamedBuildingsByChunk.delete(chunkId);
+    this.roadGraph.removeChunk(chunkId);
+    this.npcDestinationRegistry.removeChunk(chunkId);
+    const removedVehicleIds = this.vehicleRegistry.unloadChunkVehicles(chunkId);
+    for (const vid of removedVehicleIds) {
+      const rig = this.vehicleRigs.get(vid);
+      if (rig) {
+        this.vehicleLayerGroup.remove(rig.root);
+        disposeVehicleRig(rig);
+        this.vehicleRigs.delete(vid);
+      }
+    }
+
+    // Release ONLY osmIds owned by this unloaded chunk so future reloads succeed cleanly
+    const owned = this.ownedOsmIdsByChunk.get(chunkId);
+    if (owned) {
+      owned.buildings.forEach((id) => this.renderedBuildingOsmIds.delete(id));
+      owned.roads.forEach((id) => this.renderedRoadOsmIds.delete(id));
+      owned.railways.forEach((id) => this.renderedRailOsmIds.delete(id));
+      owned.greenAreas.forEach((id) => this.renderedGreenOsmIds.delete(id));
+      owned.waterAreas.forEach((id) => this.renderedWaterOsmIds.delete(id));
+      this.ownedOsmIdsByChunk.delete(chunkId);
+    }
+
+    this.rebuildStreamedBuildingPool();
+    this.chunkStates.set(chunkId, 'unloaded');
+    this.emitHudSnapshot();
+    return true;
+  }
+
+  public loadAdjacentChunk(chunk: WorldChunkData): { buildingsAdded: number; duplicatesSkipped: number } {
+    if (this.loadedChunkIds.has(chunk.chunkId)) {
+      return { buildingsAdded: 0, duplicatesSkipped: 0 };
+    }
+    this.chunkStates.set(chunk.chunkId, 'loading');
+    try {
+    const reprojected = reprojectChunkToOrigin(chunk, this.worldOrigin.lat, this.worldOrigin.lon);
+    const bDedup = deduplicateByOsmId(reprojected.buildings, this.renderedBuildingOsmIds);
+    const rDedup = deduplicateByOsmId(reprojected.roads, this.renderedRoadOsmIds);
+    const rlDedup = deduplicateByOsmId(reprojected.railways, this.renderedRailOsmIds);
+    const gDedup = deduplicateByOsmId(reprojected.greenAreas, this.renderedGreenOsmIds);
+    const wDedup = deduplicateByOsmId(reprojected.waterAreas, this.renderedWaterOsmIds);
+
+    bDedup.unique.forEach((b) => this.renderedBuildingOsmIds.add(b.osmId));
+    rDedup.unique.forEach((r) => this.renderedRoadOsmIds.add(r.osmId));
+    rlDedup.unique.forEach((rl) => this.renderedRailOsmIds.add(rl.osmId));
+    gDedup.unique.forEach((g) => this.renderedGreenOsmIds.add(g.osmId));
+    wDedup.unique.forEach((w) => this.renderedWaterOsmIds.add(w.osmId));
+
+    this.ownedOsmIdsByChunk.set(chunk.chunkId, {
+      buildings: bDedup.unique.map((b) => b.osmId),
+      roads: rDedup.unique.map((r) => r.osmId),
+      railways: rlDedup.unique.map((rl) => rl.osmId),
+      greenAreas: gDedup.unique.map((g) => g.osmId),
+      waterAreas: wDedup.unique.map((w) => w.osmId),
+    });
+
+    const chunkGroup = new THREE.Group();
+    chunkGroup.name = `stream-chunk-${chunk.chunkId}`;
+    this.populateChunkGeometry(
+      chunkGroup,
+      chunk.regionId,
+      bDedup.unique,
+      rDedup.unique,
+      rlDedup.unique,
+      gDedup.unique,
+      wDedup.unique,
+      false
+    );
+    this.exteriorGroup.add(chunkGroup);
+    this.loadedChunkGroups.set(chunk.chunkId, chunkGroup);
+    this.loadedChunkIds.add(chunk.chunkId);
+    this.chunkStates.set(chunk.chunkId, 'loaded');
+    this.streamManager.markLoaded(chunk.chunkId, false);
+    this.streamedBuildingsByChunk.set(chunk.chunkId, bDedup.unique);
+    this.roadGraph.addRoads(rDedup.unique, chunk.chunkId);
+    this.npcDestinationRegistry.registerChunk({
+      ...chunk,
+      buildings: bDedup.unique,
+      roads: rDedup.unique,
+      railways: rlDedup.unique,
+      greenAreas: gDedup.unique,
+      waterAreas: wDedup.unique,
+      pois: reprojected.pois,
+    });
+    this.rebuildStreamedBuildingPool();
+    this.emitHudSnapshot();
+
+    return {
+      buildingsAdded: bDedup.unique.length,
+      duplicatesSkipped: bDedup.duplicatesRemoved,
+    };
+    } catch {
+      this.chunkStates.set(chunk.chunkId, 'failed');
+      return { buildingsAdded: 0, duplicatesSkipped: 0 };
+    }
+  }
+
+  private populateChunkGeometry(
+    targetGroup: THREE.Group,
+    regionId: WorldChunkData['regionId'],
+    buildings: OsmBuilding[],
+    roads: WorldChunkData['roads'],
+    railways: WorldChunkData['railways'],
+    greenAreas: WorldChunkData['greenAreas'],
+    waterAreas: WorldChunkData['waterAreas'],
+    spawnLampLights: boolean
+  ): void {
+    // Green parks from real OSM polygons
+    for (const area of greenAreas) {
+      if (!area.footprint || area.footprint.length < 3) continue;
+      const shape = new THREE.Shape();
+      area.footprint.forEach(([x, z], idx) => {
+        if (idx === 0) shape.moveTo(x, -z);
+        else shape.lineTo(x, -z);
+      });
+      shape.closePath();
+      const geo = new THREE.ShapeGeometry(shape);
+      geo.rotateX(-Math.PI / 2);
+      const uv = geo.attributes.uv;
+      if (uv) {
+        for (let i = 0; i < uv.count; i++) {
+          uv.setXY(i, uv.getX(i) * 0.04, uv.getY(i) * 0.04);
+        }
+        uv.needsUpdate = true;
+      }
+      const mesh = new THREE.Mesh(geo, this.materials.grass);
+      mesh.position.y = 0.025;
+      mesh.receiveShadow = true;
+      targetGroup.add(mesh);
+    }
+
+    // Water areas (rivers / ponds / lakes) from real OSM data (polygon or waterway ribbon)
+    for (const w of waterAreas) {
+      if (w.footprint && w.footprint.length >= 3) {
+        const wShape = new THREE.Shape();
+        w.footprint.forEach(([x, z], idx) => {
+          if (idx === 0) wShape.moveTo(x, -z);
+          else wShape.lineTo(x, -z);
+        });
+        wShape.closePath();
+        if (w.holes) {
+          for (const hole of w.holes) {
+            if (hole.length < 3) continue;
+            const hp = new THREE.Path();
+            hole.forEach(([x, z], idx) => {
+              if (idx === 0) hp.moveTo(x, -z);
+              else hp.lineTo(x, -z);
+            });
+            hp.closePath();
+            wShape.holes.push(hp);
+          }
+        }
+        const geo = new THREE.ShapeGeometry(wShape);
+        geo.rotateX(-Math.PI / 2);
+        const wUv = geo.attributes.uv;
+        if (wUv) {
+          for (let i = 0; i < wUv.count; i++) {
+            wUv.setXY(i, wUv.getX(i) * 0.05, wUv.getY(i) * 0.05);
+          }
+          wUv.needsUpdate = true;
+        }
+        const wMesh = new THREE.Mesh(geo, this.materials.water);
+        wMesh.position.y = 0.032;
+        wMesh.receiveShadow = true;
+        targetGroup.add(wMesh);
+        continue;
+      }
+      if (!w.points || w.points.length < 2) continue;
+      const ribbon = this.buildRibbonGeometry(w.points, w.kind === 'river' ? 16 : 6, 0.032);
+      if (ribbon) {
+        const wMesh = new THREE.Mesh(ribbon, this.materials.water);
+        wMesh.receiveShadow = true;
+        targetGroup.add(wMesh);
+      }
+    }
+
+    // Real OSM classified roads, kerbs, lane markings, crosswalks, instanced lamps/bollards/benches/trees
+    const streets = buildStreetEnvironmentForChunk(roads, buildings, greenAreas, this.materials, {
+      castShadows: !this.isSoftwareGl && this.settings.shadowQuality !== 'off',
+      spawnLampLights,
+    });
+    targetGroup.add(streets.group);
+    this.detailObjects.push(...streets.detailObjects);
+    if (spawnLampLights) {
+      for (const [lx, lz] of streets.lampLightPositions) {
+        const warmPool = new THREE.PointLight(0xffb866, this.currentLampLightIntensity, 28, 1.5);
+        warmPool.position.set(lx, 4.6, lz);
+        targetGroup.add(warmPool);
+        this.streetLampLights.push(warmPool);
+      }
+    }
+
+    // Real OSM railways
+    for (const rail of railways) {
+      if (rail.points.length < 2) continue;
+      const geo = this.buildRibbonGeometry(rail.points, 1.5, 0.072);
+      if (geo) targetGroup.add(new THREE.Mesh(geo, this.materials.railSteel));
+    }
+
+    // Deterministic multi-part PBR architectural buildings preserving exact OSM footprints & IDs
+    const built = buildBuildingsForChunk(
+      buildings,
+      regionId,
+      this.materials,
+      !this.isSoftwareGl && this.settings.shadowQuality !== 'off'
+    );
+    targetGroup.add(built.group);
+    this.detailObjects.push(...built.detailObjects);
+    this.entranceMarkers.push(...built.entranceMarkers);
+  }
+
+  public loadChunk(chunk: WorldChunkData): void {
+    this.endDialogue();
+    this.exitBuildingImmediate();
+    this.activeChunk = chunk;
+    this.worldOrigin = { lat: chunk.origin.lat, lon: chunk.origin.lon };
+    this.disposeGroupChildren(this.exteriorGroup);
+    this.clearAllVehicleRigs();
+    this.vehicleRegistry.clear();
+    this.exteriorNpcs = [];
+    this.entranceMarkers = [];
+    this.streetLampLights = [];
+    this.detailObjects = [];
+    this.loadedChunkIds.clear();
+    this.loadedChunkGroups.clear();
+    this.streamedBuildingsByChunk.clear();
+    this.ownedOsmIdsByChunk.clear();
+    this.renderedBuildingOsmIds.clear();
+    this.renderedRoadOsmIds.clear();
+    this.renderedRailOsmIds.clear();
+    this.renderedGreenOsmIds.clear();
+    this.renderedWaterOsmIds.clear();
+    this.roadGraph.clear();
+    this.streamManager.reset();
+    this.chunkStates.set(chunk.chunkId, 'loading');
+
+    // Ground plane using wet-reactive flagstone pavement PBR material with real-world UV tiling
+    const groundGeo = new THREE.PlaneGeometry(1400, 1400);
+    const gUv = groundGeo.attributes.uv;
+    if (gUv) {
+      for (let i = 0; i < gUv.count; i++) {
+        gUv.setXY(i, gUv.getX(i) * 180, gUv.getY(i) * 180);
+      }
+      gUv.needsUpdate = true;
+    }
+    const ground = new THREE.Mesh(groundGeo, this.materials.pavement);
+    ground.rotation.x = -Math.PI / 2;
+    ground.receiveShadow = true;
+    this.exteriorGroup.add(ground);
+
+    // Distant horizon silhouette ring (subtle Thames/Highland ridge backdrop)
+    const hillMat = new THREE.MeshStandardMaterial({
+      color: chunk.regionId === 'scotland' ? 0x242c26 : 0x1d232a,
+      roughness: 0.98,
+    });
+    const ridgeGeo = new THREE.CylinderGeometry(670, 720, chunk.regionId === 'scotland' ? 54 : 24, 36, 1, true);
+    const ridge = new THREE.Mesh(ridgeGeo, hillMat);
+    ridge.material.side = THREE.BackSide;
+    ridge.position.y = chunk.regionId === 'scotland' ? 22 : 8;
+    this.exteriorGroup.add(ridge);
+
+    // Populate primary chunk geometry via deduplicated streaming pipeline
+    const bDedup = deduplicateByOsmId(chunk.buildings);
+    const rDedup = deduplicateByOsmId(chunk.roads);
+    const rlDedup = deduplicateByOsmId(chunk.railways);
+    const gDedup = deduplicateByOsmId(chunk.greenAreas);
+    const wDedup = deduplicateByOsmId(chunk.waterAreas);
+
+    bDedup.unique.forEach((b) => this.renderedBuildingOsmIds.add(b.osmId));
+    rDedup.unique.forEach((r) => this.renderedRoadOsmIds.add(r.osmId));
+    rlDedup.unique.forEach((rl) => this.renderedRailOsmIds.add(rl.osmId));
+    gDedup.unique.forEach((g) => this.renderedGreenOsmIds.add(g.osmId));
+    wDedup.unique.forEach((w) => this.renderedWaterOsmIds.add(w.osmId));
+
+    const primaryGroup = new THREE.Group();
+    primaryGroup.name = `stream-chunk-${chunk.chunkId}`;
+    this.populateChunkGeometry(
+      primaryGroup,
+      chunk.regionId,
+      bDedup.unique,
+      rDedup.unique,
+      rlDedup.unique,
+      gDedup.unique,
+      wDedup.unique,
+      true
+    );
+    this.exteriorGroup.add(primaryGroup);
+    this.loadedChunkGroups.set(chunk.chunkId, primaryGroup);
+    this.loadedChunkIds.add(chunk.chunkId);
+    this.chunkStates.set(chunk.chunkId, 'loaded');
+    this.streamManager.markLoaded(chunk.chunkId, true);
+    this.streamedBuildingsByChunk.set(chunk.chunkId, bDedup.unique);
+    this.roadGraph.addRoads(rDedup.unique, chunk.chunkId);
+    this.npcDestinationRegistry.clear();
+    this.npcDestinationRegistry.registerChunk(chunk);
+    this.npcDestinationRegistry.updateAvailability(this.settings.gameTimeMinutes, this.settings.weather);
+    this.rebuildStreamedBuildingPool();
+
+    // Automatically attach overlapping adjacent chunks (e.g., Trafalgar Square next to Whitehall)
+    const adj = findAdjacentChunks(chunk, this.streamingCandidates);
+    for (const c of adj) {
+      this.loadAdjacentChunk(c);
+    }
+    this.streamAdjacentChunksFromProvider(chunk).catch(() => {
+      // Non-fatal fallback
+    });
+
+    // Spawn player on verified open street facing landmark
+    const spawn = resolveOpenSpawnPoint(chunk);
+    this.player.x = spawn.x;
+    this.player.z = spawn.z;
+    this.player.y = 0;
+    this.player.vx = 0;
+    this.player.vy = 0;
+    this.player.vz = 0;
+    this.player.grounded = true;
+    this.player.yaw = spawn.yaw;
+    this.player.pitch = 0.12;
+    this.playerRig.root.position.set(spawn.x, 0, spawn.z);
+    this.playerRig.root.rotation.y = spawn.yaw;
+
+    // Place primary player sedan nearby on clear open street edge (off buildings)
+    const carCandX = spawn.x - Math.cos(spawn.yaw) * 3.0 - Math.sin(spawn.yaw) * 4.5;
+    const carCandZ = spawn.z + Math.sin(spawn.yaw) * 3.0 - Math.cos(spawn.yaw) * 4.5;
+    const carBlocked = checkVehicleBuildingCollision(carCandX, carCandZ, spawn.yaw, 0.98, 2.32, this.buildingGrid);
+    const carX = carBlocked ? spawn.x + 3.2 : carCandX;
+    const carZ = carBlocked ? spawn.z - 4.2 : carCandZ;
+    const headlightsNeeded =
+      this.settings.gameTimeMinutes >= 1020 ||
+      this.settings.gameTimeMinutes < 390 ||
+      this.settings.weather === 'rain' ||
+      this.settings.weather === 'fog';
+    const playerSedan = this.vehicleRegistry.ensurePlayerSedan(
+      chunk.chunkId,
+      carX,
+      carZ,
+      spawn.yaw,
+      headlightsNeeded
+    );
+    this.ensureVehicleRig(playerSedan);
+
+    // Spawn bounded NPC vehicle traffic following real connected road edges
+    const trafficCars = this.trafficController.createTrafficVehiclesForChunk(
+      chunk,
+      this.roadGraph,
+      this.buildingGrid,
+      spawn.x,
+      spawn.z,
+      this.settings.gameTimeMinutes,
+      this.settings.weather
+    );
+    for (const tv of trafficCars) {
+      this.vehicleRegistry.registerVehicle(tv);
+      this.ensureVehicleRig(tv);
+    }
+
+    // Spawn living NPCs along real OSM streets & story profiles
+    this.spawnExteriorNpcs(chunk, spawn);
+
+    // Snap camera immediately behind spawn
+    this.camPos.set(spawn.x + Math.sin(spawn.yaw) * 6.5, 3.2, spawn.z + Math.cos(spawn.yaw) * 6.5);
+    this.camLook.set(spawn.x - Math.sin(spawn.yaw) * 10, 1.8, spawn.z - Math.cos(spawn.yaw) * 10);
+
+    this.callbacks.onChunkChanged(chunk);
+    this.emitHudSnapshot();
+  }
+
+  private spawnExteriorNpcs(chunk: WorldChunkData, spawn: { x: number; z: number; yaw: number }): void {
+    // Clean up prior chunk NPC simulation entries cleanly (keeps persistent memories inside npcMemoryStore!)
+    for (const existing of this.exteriorNpcs) {
+      this.npcSim.removeEntity(existing.id);
+    }
+    this.exteriorNpcs = [];
+
+    const chunkProfiles = this.npcProfiles.filter((p) => p.chunkId === chunk.chunkId);
+    const roadNodes = this.roadGraph.getAllNodes();
+    const roadPool = chunk.roads.filter(
+      (r) => r.points.length >= 2 && Math.abs(r.points[0][0]) < 160 && Math.abs(r.points[0][1]) < 160
+    );
+
+    // Named important NPCs with stable identity, daily schedules, memories, and branching dialogue
+    chunkProfiles.forEach((profile, idx) => {
+      const dist = 10 + idx * 8.5;
+      const side = idx % 2 === 0 ? 3.2 : -3.2;
+      const cx = spawn.x - Math.sin(spawn.yaw) * dist + Math.cos(spawn.yaw) * side;
+      const cz = spawn.z - Math.cos(spawn.yaw) * dist - Math.sin(spawn.yaw) * side;
+      const blocked = findCollidingBuildingIndexed(cx, cz, 0.8, this.buildingGrid);
+      const safeX = blocked ? spawn.x + side : cx;
+      const safeZ = blocked ? spawn.z - 6 - idx * 4 : cz;
+
+      const coatColor = idx === 0 ? 0x6e2f2b : idx === 1 ? 0x2c3645 : 0x3b4238;
+      const hairColor = idx % 2 === 0 ? 0x38281c : 0x1c1816;
+      const rig = createHumanRig({
+        coatColor,
+        trouserColor: 0x181a1e,
+        accentColor: 0xc6a667,
+        hairColor,
+        contactShadowTex: this.materials.contactShadow,
+      });
+      rig.root.position.set(safeX, 0, safeZ);
+      this.exteriorGroup.add(rig.root);
+
+      const entity: NpcEntityState = {
+        id: profile.id,
+        profileId: profile.id,
+        name: profile.name,
+        role: profile.role,
+        category: profile.category,
+        isImportant: true,
+        chunkId: chunk.chunkId,
+        appearance: { coatColor, trouserColor: 0x181a1e, skinColor: 0xd8b499, hairColor, accentColor: 0xc6a667 },
+        x: safeX,
+        z: safeZ,
+        yaw: spawn.yaw + Math.PI,
+        targetYaw: spawn.yaw + Math.PI,
+        baseSpeed: 1.5 + (idx % 2) * 0.15,
+        speed: 0,
+        lifecycle: 'NOT_INITIALIZED',
+        behaviour: 'daily_routine',
+        previousBehaviour: null,
+        animation: 'idle',
+        animationBlend: 0,
+        walkPhase: idx * 1.1,
+        lod: 'NEAR',
+        interactable: true,
+        activityLabel: 'District Rounds',
+        destinationId: null,
+        previousDestinationId: null,
+        path: [],
+        pathIdx: 0,
+        pathFailedCount: 0,
+        decisionCooldown: idx === 0 ? 4.0 : 1.5 + idx * 0.9,
+        stateTimer: 0,
+        waitTimer: idx === 0 ? 3.0 : 0,
+        conversationPartnerId: null,
+        conversationCooldown: 6,
+        greetingTimer: 0,
+        animAccum: 0,
+        decisionAccum: 0,
+        environment: {
+          chunkId: chunk.chunkId,
+          regionId: chunk.regionId,
+          gameTimeMinutes: this.settings.gameTimeMinutes,
+          weather: this.settings.weather,
+          sheltered: false,
+          insideBuildingId: null,
+        },
+        flags: {},
+        error: null,
+      };
+      this.npcMemoryStore.ensureNpc(profile.id, profile.trustScore, profile.encounters);
+      this.npcSim.registerEntity(entity, undefined, idx);
+
+      this.exteriorNpcs.push({
+        id: profile.id,
+        profileId: profile.id,
+        name: profile.name,
+        role: profile.role,
+        greeting: profile.greeting,
+        rig,
+        x: safeX,
+        z: safeZ,
+        yaw: spawn.yaw + Math.PI,
+        speed: 0,
+        waypoints: [[safeX, safeZ]],
+        waypointIdx: 0,
+        pose: 'stand',
+        lod: 'NEAR',
+        walkPhase: idx * 1.1,
+      });
+    });
+
+    // Diverse ambient civilian population distributed along real OSM road graph nodes & segments
+    const coatPalette = [0x2a2f38, 0x3f372e, 0x26322f, 0x4b4640, 0x332c35, 0x1f262e, 0x4a3d33, 0x2d3540];
+    const hairPalette = [0x1c1816, 0x38281c, 0x4e3c28, 0x26211e, 0x5c5346];
+    const maxCivilians = Math.min(this.npcDensity.maxAmbientNpcsPerChunk, Math.max(roadPool.length, 4));
+
+    for (let i = 0; i < maxCivilians; i++) {
+      let sx = spawn.x + Math.cos(i * 1.4) * 20;
+      let sz = spawn.z + Math.sin(i * 1.4) * 20;
+      if (roadPool.length > 0) {
+        const road = roadPool[(i * 5) % roadPool.length];
+        sx = road.points[0][0];
+        sz = road.points[0][1];
+      } else if (roadNodes.length > 0) {
+        const node = roadNodes[(i * 7) % roadNodes.length];
+        sx = node.x;
+        sz = node.z;
+      }
+
+      // Guarantee spawn is strictly outside building footprints
+      if (findCollidingBuildingIndexed(sx, sz, 0.9, this.buildingGrid)) {
+        const alt = roadNodes.find((n) => !findCollidingBuildingIndexed(n.x, n.z, 0.9, this.buildingGrid));
+        if (alt) {
+          sx = alt.x;
+          sz = alt.z;
+        }
+      }
+
+      const roleSpec = this.npcSim.pickRoleForSpawn(chunk, i);
+      const coatColor = coatPalette[i % coatPalette.length];
+      const hairColor = hairPalette[i % hairPalette.length];
+      const rig = createHumanRig({
+        coatColor,
+        trouserColor: 0x17181b,
+        hairColor,
+        contactShadowTex: this.materials.contactShadow,
+      });
+      rig.root.position.set(sx, 0, sz);
+      this.exteriorGroup.add(rig.root);
+
+      const civId = `civ-${chunk.chunkId}-${i}`;
+      const entity: NpcEntityState = {
+        id: civId,
+        name:
+          roleSpec.category === 'office'
+            ? 'Civil Servant'
+            : roleSpec.category === 'commercial'
+              ? 'Local Trader'
+              : roleSpec.category === 'service'
+                ? 'Night Watchman'
+                : chunk.regionId === 'scotland'
+                  ? 'Edinburgh Resident'
+                  : 'London Pedestrian',
+        role: roleSpec.role,
+        category: roleSpec.category,
+        isImportant: false,
+        chunkId: chunk.chunkId,
+        appearance: { coatColor, trouserColor: 0x17181b, skinColor: 0xd8b499, hairColor },
+        x: sx,
+        z: sz,
+        yaw: 0,
+        targetYaw: 0,
+        baseSpeed: 1.32 + (i % 5) * 0.16,
+        speed: 0,
+        lifecycle: 'NOT_INITIALIZED',
+        behaviour: 'daily_routine',
+        previousBehaviour: null,
+        animation: 'idle',
+        animationBlend: 0,
+        walkPhase: i * 0.7,
+        lod: 'MID',
+        interactable: true,
+        activityLabel: 'Walking in district',
+        destinationId: null,
+        previousDestinationId: null,
+        path: [],
+        pathIdx: 0,
+        pathFailedCount: 0,
+        decisionCooldown: 0.4 + (i % 6) * 0.45,
+        stateTimer: 0,
+        waitTimer: 0,
+        conversationPartnerId: null,
+        conversationCooldown: 3 + (i % 5) * 2,
+        greetingTimer: 0,
+        animAccum: 0,
+        decisionAccum: 0,
+        environment: {
+          chunkId: chunk.chunkId,
+          regionId: chunk.regionId,
+          gameTimeMinutes: this.settings.gameTimeMinutes,
+          weather: this.settings.weather,
+          sheltered: false,
+          insideBuildingId: null,
+        },
+        flags: {},
+        error: null,
+      };
+      this.npcSim.registerEntity(entity, undefined, i);
+
+      this.exteriorNpcs.push({
+        id: civId,
+        name: entity.name,
+        role: entity.role,
+        greeting: getRegionNpcGreeting(chunk.regionId, roleSpec.role),
+        rig,
+        x: sx,
+        z: sz,
+        yaw: 0,
+        speed: entity.baseSpeed,
+        waypoints: [[sx, sz]],
+        waypointIdx: 0,
+        pose: 'walk',
+        lod: 'MID',
+        walkPhase: i * 0.7,
+      });
+    }
+    this.syncAmbientPopulationVisibility();
+  }
+
+  private syncAmbientPopulationVisibility(): void {
+    const desired = this.npcSim.getDesiredAmbientCount(
+      this.activeChunk,
+      this.settings.gameTimeMinutes,
+      this.settings.weather,
+      this.npcDensity.maxAmbientNpcsPerChunk
+    );
+    const hour = ((this.settings.gameTimeMinutes % 1440) + 1440) % 1440;
+    const isNight = hour < 360 || hour >= 1320;
+    let ambientShown = 0;
+
+    for (const npc of this.exteriorNpcs) {
+      if (npc.profileId) {
+        npc.rig.root.visible = true;
+        continue;
+      }
+      const entity = this.npcSim.getEntity(npc.id);
+      const isNightWorker = entity?.category === 'service';
+      const allow = isNightWorker || (!isNight && ambientShown < desired) || (isNight && ambientShown < Math.max(2, desired));
+      npc.rig.root.visible = allow;
+      if (allow) ambientShown++;
+    }
+  }
+
+  private buildRibbonGeometry(points: Array<[number, number]>, width: number, y: number): THREE.BufferGeometry | null {
+    const positions: number[] = [];
+    const uvs: number[] = [];
+    const indices: number[] = [];
+    const half = width * 0.5;
+    let dist = 0;
+
+    for (let i = 0; i < points.length; i++) {
+      const [px, pz] = points[i];
+      let dx = 0;
+      let dz = 0;
+      if (i < points.length - 1) {
+        dx += points[i + 1][0] - px;
+        dz += points[i + 1][1] - pz;
+      }
+      if (i > 0) {
+        dx += px - points[i - 1][0];
+        dz += pz - points[i - 1][1];
+        dist += Math.hypot(px - points[i - 1][0], pz - points[i - 1][1]);
+      }
+      const len = Math.hypot(dx, dz) || 1;
+      const nx = -dz / len;
+      const nz = dx / len;
+
+      positions.push(px + nx * half, y, pz + nz * half);
+      positions.push(px - nx * half, y, pz - nz * half);
+      uvs.push(0, dist * 0.08);
+      uvs.push(1, dist * 0.08);
+
+      if (i > 0) {
+        const base = (i - 1) * 2;
+        indices.push(base, base + 2, base + 1);
+        indices.push(base + 1, base + 2, base + 3);
+      }
+    }
+
+    if (indices.length === 0) return null;
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+    geo.setIndex(indices);
+    geo.computeVertexNormals();
+    return geo;
+  }
+
+  public enterBuilding(building: OsmBuilding): void {
+    const layout = generateInteriorLayout(building);
+    const returnX = this.player.x;
+    const returnZ = this.player.z;
+
+    this.disposeGroupChildren(this.interiorGroup);
+    this.interiorNpcs = [];
+
+    const hw = layout.width * 0.5;
+    const hd = layout.depth * 0.5;
+    const h = layout.ceilingHeight;
+
+    const floorMat = new THREE.MeshStandardMaterial({
+      map: this.materials.wood.map,
+      normalMap: this.materials.wood.normalMap,
+      color: layout.floorColor,
+      roughness: 0.62,
+      metalness: 0.08,
+    });
+    const wallMat = new THREE.MeshStandardMaterial({
+      color: layout.wallColor,
+      roughness: 0.88,
+      metalness: 0.04,
+      normalMap: this.materials.rock.normalMap,
+      normalScale: new THREE.Vector2(0.25, 0.25),
+    });
+    const ceilMat = new THREE.MeshStandardMaterial({ color: 0x1a1b1e, roughness: 0.94 });
+
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(layout.width, layout.depth), floorMat);
+    floor.rotation.x = -Math.PI / 2;
+    floor.receiveShadow = true;
+    const ceil = new THREE.Mesh(new THREE.PlaneGeometry(layout.width, layout.depth), ceilMat);
+    ceil.rotation.x = Math.PI / 2;
+    ceil.position.y = h;
+    this.interiorGroup.add(floor, ceil);
+
+    // 4 walls
+    const wallN = new THREE.Mesh(new THREE.BoxGeometry(layout.width, h, 0.35), wallMat);
+    wallN.position.set(0, h / 2, -hd);
+    const wallS = new THREE.Mesh(new THREE.BoxGeometry(layout.width, h, 0.35), wallMat);
+    wallS.position.set(0, h / 2, hd);
+    const wallW = new THREE.Mesh(new THREE.BoxGeometry(0.35, h, layout.depth), wallMat);
+    wallW.position.set(-hw, h / 2, 0);
+    const wallE = new THREE.Mesh(new THREE.BoxGeometry(0.35, h, layout.depth), wallMat);
+    wallE.position.set(hw, h / 2, 0);
+    this.interiorGroup.add(wallN, wallS, wallW, wallE);
+
+    // Framed exit doorway with brass trim
+    const doorMat = new THREE.MeshStandardMaterial({ color: 0x261d17, roughness: 0.6 });
+    const frameMat = new THREE.MeshStandardMaterial({ color: layout.accentColor, metalness: 0.72, roughness: 0.32 });
+    const door = new THREE.Mesh(new THREE.BoxGeometry(layout.exitDoor.w, 2.5, 0.14), doorMat);
+    door.position.set(layout.exitDoor.x, 1.25, hd - 0.19);
+    const lintel = new THREE.Mesh(new THREE.BoxGeometry(layout.exitDoor.w + 0.35, 0.18, 0.24), frameMat);
+    lintel.position.set(layout.exitDoor.x, 2.55, hd - 0.2);
+    this.interiorGroup.add(door, lintel);
+
+    // Brass ceiling pendant lamp fixtures
+    for (const lz of [-hd * 0.4, hd * 0.3]) {
+      const shade = new THREE.Mesh(
+        new THREE.ConeGeometry(0.45, 0.28, 12),
+        new THREE.MeshStandardMaterial({ color: 0xdfc389, emissive: 0xc6a667, emissiveIntensity: 1.4, roughness: 0.2 })
+      );
+      shade.position.set(0, h - 0.55, lz);
+      this.interiorGroup.add(shade);
+    }
+
+    // Procedural furniture props
+    for (const prop of layout.props) {
+      const mat = new THREE.MeshStandardMaterial({
+        color: prop.color,
+        roughness: prop.kind === 'counter' || prop.kind === 'reception' ? 0.45 : 0.78,
+        metalness: prop.kind === 'pillar' ? 0.15 : 0.08,
+      });
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(prop.w, prop.h, prop.d), mat);
+      mesh.position.set(prop.x, prop.h * 0.5, prop.z);
+      mesh.castShadow = !this.isSoftwareGl;
+      mesh.receiveShadow = true;
+      this.interiorGroup.add(mesh);
+
+      if (prop.kind === 'reception' || prop.kind === 'counter') {
+        const trim = new THREE.Mesh(new THREE.BoxGeometry(prop.w + 0.08, 0.06, prop.d + 0.08), frameMat);
+        trim.position.set(prop.x, prop.h + 0.03, prop.z);
+        this.interiorGroup.add(trim);
+      }
+    }
+
+    // Interior NPCs
+    layout.npcs.forEach((slot, idx) => {
+      const rig = createHumanRig({
+        coatColor: idx === 0 ? 0x3b2f26 : 0x2a333f,
+        trouserColor: 0x151618,
+        accentColor: layout.accentColor,
+        contactShadowTex: this.materials.contactShadow,
+      });
+      rig.root.position.set(slot.x, slot.pose === 'sit' ? -0.35 : 0, slot.z);
+      rig.root.rotation.y = slot.yaw;
+      if (slot.pose === 'sit') {
+        rig.leftLeg.rotation.x = Math.PI * 0.45;
+        rig.rightLeg.rotation.x = Math.PI * 0.45;
+      }
+      this.interiorGroup.add(rig.root);
+      this.interiorNpcs.push({
+        id: slot.id,
+        name: slot.name,
+        role: slot.role,
+        greeting: slot.greeting,
+        rig,
+        x: slot.x,
+        z: slot.z,
+        yaw: slot.yaw,
+        speed: 0,
+        waypoints: [[slot.x, slot.z]],
+        waypointIdx: 0,
+        pose: slot.pose,
+        lod: 'NEAR',
+        walkPhase: 0,
+      });
+    });
+
+    this.activeInterior = { building, layout, returnX, returnZ };
+    this.exteriorGroup.visible = false;
+    this.vehicleLayerGroup.visible = false;
+    this.interiorGroup.visible = true;
+    this.skyDome.mesh.visible = false;
+    this.scene.background = new THREE.Color(0x0c0d10);
+    this.fog.density = 0.015;
+    this.fog.color.set(0x0c0d10);
+    this.interiorLightA.position.set(0, h - 0.9, -hd * 0.35);
+    this.interiorLightA.intensity = 28;
+    this.interiorLightB.position.set(0, h - 0.9, hd * 0.35);
+    this.interiorLightB.intensity = 22;
+    this.sunLight.intensity = 0.15;
+    this.hemiLight.intensity = 0.42;
+
+    this.player.x = layout.spawn.x;
+    this.player.z = layout.spawn.z;
+    this.player.yaw = layout.spawn.yaw;
+    this.player.pitch = 0.08;
+    this.playerRig.root.position.set(this.player.x, 0, this.player.z);
+    this.playerRig.root.rotation.y = this.player.yaw;
+
+    this.audio.playDoorTransition();
+    this.audio.updateAmbience(this.settings.weather, true);
+    this.callbacks.onEnterBuilding(building, layout);
+    this.emitHudSnapshot();
+  }
+
+  public exitBuilding(): void {
+    if (!this.activeInterior) return;
+    const { building, returnX, returnZ } = this.activeInterior;
+    const safe = resolveBuildingExitPoint(building, returnX, returnZ, this.allStreamedBuildings);
+    this.activeInterior = null;
+    this.interiorGroup.visible = false;
+    this.exteriorGroup.visible = true;
+    this.vehicleLayerGroup.visible = true;
+    this.skyDome.mesh.visible = true;
+    this.interiorLightA.intensity = 0;
+    this.interiorLightB.intensity = 0;
+    this.player.x = safe.x;
+    this.player.z = safe.z;
+    this.playerRig.root.position.set(safe.x, 0, safe.z);
+    this.updateAtmosphere(this.settings.gameTimeMinutes, this.settings.weather);
+    this.audio.playDoorTransition();
+    this.audio.updateAmbience(this.settings.weather, false);
+    this.callbacks.onExitBuilding();
+    this.emitHudSnapshot();
+  }
+
+  private exitBuildingImmediate(): void {
+    if (!this.activeInterior) return;
+    this.activeInterior = null;
+    this.interiorGroup.visible = false;
+    this.exteriorGroup.visible = true;
+    this.vehicleLayerGroup.visible = true;
+    this.skyDome.mesh.visible = true;
+    this.interiorLightA.intensity = 0;
+    this.interiorLightB.intensity = 0;
+  }
+
+  public setMode(mode: 'title' | 'playing' | 'paused'): void {
+    this.mode = mode;
+    this.input.setActive(mode === 'playing');
+    if (mode !== 'playing') {
+      this.audio.updateVehicleAudio(false, 0, 0, false);
+      this.player.vx = 0;
+      this.player.vz = 0;
+      document.exitPointerLock?.();
+    } else {
+      this.audio.updateAmbience(this.settings.weather, Boolean(this.activeInterior));
+    }
+  }
+
+  public updateSettings(next: GameSettings): void {
+    const graphicsChanged =
+      next.graphicsPreset !== this.settings.graphicsPreset ||
+      next.shadowQuality !== this.settings.shadowQuality ||
+      next.renderScale !== this.settings.renderScale ||
+      next.textureQuality !== this.settings.textureQuality ||
+      next.viewDistance !== this.settings.viewDistance ||
+      next.environmentDetail !== this.settings.environmentDetail ||
+      next.weatherEffectsEnabled !== this.settings.weatherEffectsEnabled ||
+      next.lightingQuality !== this.settings.lightingQuality;
+    this.settings = next;
+    this.input.updateConfig({
+      keyBindings: next.keyBindings,
+      mouseSensitivity: next.mouseSensitivity,
+      gamepadSensitivity: next.gamepadSensitivity,
+      gamepadDeadzone: next.gamepadDeadzone,
+      invertY: next.invertY,
+    });
+    this.audio.applySettings(next.audio);
+    this.audio.updateAmbience(next.weather, Boolean(this.activeInterior));
+    if (graphicsChanged) this.applyGraphicsSettings(next);
+    if (!this.activeInterior) {
+      this.updateAtmosphere(next.gameTimeMinutes, next.weather);
+    }
+    this.emitHudSnapshot();
+  }
+
+  public toggleCameraMode(): CameraMode {
+    if (this.vehicleRegistry.getActivePlayerVehicleId()) {
+      this.vehicleRegistry.cycleVehicleCameraMode();
+      this.emitHudSnapshot();
+      return this.settings.cameraMode;
+    }
+    const next: CameraMode = this.settings.cameraMode === 'third-person' ? 'first-person' : 'third-person';
+    this.settings = { ...this.settings, cameraMode: next };
+    this.playerRig.root.visible = next === 'third-person';
+    this.callbacks.onCameraModeSync?.(next);
+    this.emitHudSnapshot();
+    return next;
+  }
+
+  public setVirtualMove(dx: number, dz: number): void {
+    this.input.setVirtualMove(dx, dz);
+  }
+
+  public addLookDelta(dx: number, dy: number): void {
+    this.input.addLookDelta(dx, dy);
+  }
+
+  public triggerJump(): void {
+    if (this.mode !== 'playing' || this.vehicleRegistry.getActivePlayerVehicleId() || !this.player.grounded) return;
+    this.player.vy = 6.2;
+    this.player.grounded = false;
+  }
+
+  public togglePlayerVehicleLights(): void {
+    if (this.mode !== 'playing') return;
+    const active = this.vehicleRegistry.getActivePlayerVehicle();
+    if (!active) return;
+    this.vehicleRegistry.toggleHeadlights(active.id);
+    this.audio.playUiTick();
+    this.emitHudSnapshot();
+  }
+
+  public triggerVehicleHorn(): void {
+    if (this.mode !== 'playing' || !this.vehicleRegistry.getActivePlayerVehicleId()) return;
+    this.audio.unlock();
+    this.audio.playVehicleHorn();
+  }
+
+  public togglePlayerVehicleIndicator(side: 'left' | 'right'): void {
+    if (this.mode !== 'playing') return;
+    const active = this.vehicleRegistry.getActivePlayerVehicle();
+    if (!active) return;
+    const on = this.vehicleRegistry.toggleIndicator(side, active.id);
+    this.audio.playIndicatorClick(on);
+    this.emitHudSnapshot();
+  }
+
+  public customizePlayerVehicle(
+    patch: Partial<Pick<VehicleCustomizationConfig, 'paintId' | 'wheelFinishId' | 'trimFinishId' | 'spoilerEnabled'>>
+  ): VehicleCustomizationConfig | null {
+    const targetId = this.vehicleRegistry.getActivePlayerVehicleId() ?? PLAYER_PRIMARY_VEHICLE_ID;
+    const updated = this.vehicleRegistry.applyCustomization(targetId, patch);
+    if (!updated) return null;
+    const rig = this.vehicleRigs.get(targetId);
+    if (rig) applyCustomizationToRig(rig, updated);
+    this.emitHudSnapshot();
+    return updated;
+  }
+
+  public getPlayerVehicleCustomization(): VehicleCustomizationConfig | null {
+    const v =
+      this.vehicleRegistry.getActivePlayerVehicle() ??
+      this.vehicleRegistry.getVehicle(PLAYER_PRIMARY_VEHICLE_ID);
+    return v ? { ...v.customization } : null;
+  }
+
+  public exportVehicleRecords(): PersistedVehicleRecord[] {
+    return this.vehicleRegistry.exportPersistedVehicles(this.worldOrigin.lat, this.worldOrigin.lon);
+  }
+
+  public importVehicleRecords(records: PersistedVehicleRecord[] | undefined): void {
+    if (!records || records.length === 0) return;
+    this.vehicleRegistry.importPersistedVehicles(
+      records,
+      this.worldOrigin.lat,
+      this.worldOrigin.lon,
+      this.activeChunk.chunkId,
+      this.buildingGrid
+    );
+    for (const v of this.vehicleRegistry.getAllVehicles()) {
+      const rig = this.ensureVehicleRig(v);
+      applyCustomizationToRig(rig, v.customization);
+      syncVehicleRigVisuals(rig, v, false);
+    }
+    const active = this.vehicleRegistry.getActivePlayerVehicle();
+    if (active) {
+      this.playerRig.root.visible = false;
+      this.player.x = active.x;
+      this.player.z = active.z;
+      this.player.yaw = active.yaw;
+    }
+    this.emitHudSnapshot();
+  }
+
+  public triggerInteract(): void {
+    if (this.mode !== 'playing') return;
+    if (!this.currentInteraction) this.detectInteraction();
+    if (!this.currentInteraction) return;
+    this.audio.unlock();
+    const act = this.currentInteraction;
+    if (act.type === 'building-enter' && act.buildingId) {
+      const b = this.allStreamedBuildings.find((item) => item.id === act.buildingId);
+      if (b) this.enterBuilding(b);
+    } else if (act.type === 'building-exit') {
+      this.exitBuilding();
+    } else if (act.type === 'npc' && act.npcId) {
+      const pool = this.activeInterior ? this.interiorNpcs : this.exteriorNpcs;
+      const npc = pool.find((n) => n.id === act.npcId);
+      if (npc) {
+        this.audio.playUiTick();
+        this.startDialogueWithNpc(npc);
+      }
+    } else if (act.type === 'vehicle') {
+      const driving = this.vehicleRegistry.getActivePlayerVehicle();
+      if (driving) {
+        const res = this.vehicleRegistry.exitPlayerVehicle(this.buildingGrid);
+        if (res.exited) {
+          this.player.x = res.x;
+          this.player.z = res.z;
+          this.player.vx = 0;
+          this.player.vz = 0;
+          this.playerRig.root.position.set(res.x, 0, res.z);
+          this.playerRig.root.visible = this.settings.cameraMode === 'third-person';
+          this.audio.updateVehicleAudio(false, 0, 0, false);
+          this.audio.playDoorTransition();
+        }
+      } else {
+        const targetId = act.id || PLAYER_PRIMARY_VEHICLE_ID;
+        if (this.vehicleRegistry.enterVehicle(targetId, 'player')) {
+          const v = this.vehicleRegistry.getActivePlayerVehicle();
+          if (v) {
+            this.playerRig.root.visible = false;
+            this.player.x = v.x;
+            this.player.z = v.z;
+            this.player.yaw = v.yaw;
+            this.audio.playDoorTransition();
+          }
+        }
+      }
+      this.emitHudSnapshot();
+    }
+  }
+
+  private ensureVehicleRig(vehicle: VehicleEntityState): ArticulatedVehicleRig {
+    const existing = this.vehicleRigs.get(vehicle.id);
+    if (existing) return existing;
+    const rig = createArticulatedVehicleRig(vehicle, this.materials.contactShadow);
+    this.vehicleRigs.set(vehicle.id, rig);
+    this.vehicleLayerGroup.add(rig.root);
+    return rig;
+  }
+
+  private clearAllVehicleRigs(): void {
+    for (const rig of this.vehicleRigs.values()) {
+      this.vehicleLayerGroup.remove(rig.root);
+      disposeVehicleRig(rig);
+    }
+    this.vehicleRigs.clear();
+  }
+
+  private startDialogueWithNpc(npc: ActiveNpc): void {
+    const profile = npc.profileId ? this.npcProfiles.find((p) => p.id === npc.profileId) : undefined;
+    let entity = this.npcSim.getEntity(npc.id);
+    if (!entity) {
+      // Interior NPCs register lazily into the simulation controller for unified branching dialogue
+      entity = {
+        id: npc.id,
+        profileId: npc.profileId,
+        name: npc.name,
+        role: npc.role,
+        category: 'commercial',
+        isImportant: Boolean(npc.profileId),
+        chunkId: this.activeChunk.chunkId,
+        appearance: { coatColor: 0x3b2f26, trouserColor: 0x151618, skinColor: 0xd8b499, hairColor: 0x26211e },
+        x: npc.x,
+        z: npc.z,
+        yaw: npc.yaw,
+        targetYaw: npc.yaw,
+        baseSpeed: 0,
+        speed: 0,
+        lifecycle: 'ACTIVE',
+        behaviour: 'standing',
+        previousBehaviour: null,
+        animation: npc.pose === 'sit' ? 'sit' : 'idle',
+        animationBlend: 0,
+        walkPhase: 0,
+        lod: 'NEAR',
+        interactable: true,
+        activityLabel: this.activeInterior ? `Inside ${this.activeInterior.layout.buildingName}` : 'On duty',
+        destinationId: null,
+        previousDestinationId: null,
+        path: [],
+        pathIdx: 0,
+        pathFailedCount: 0,
+        decisionCooldown: 99,
+        stateTimer: 0,
+        waitTimer: 99,
+        conversationPartnerId: null,
+        conversationCooldown: 99,
+        greetingTimer: 0,
+        animAccum: 0,
+        decisionAccum: 0,
+        environment: {
+          chunkId: this.activeChunk.chunkId,
+          regionId: this.activeChunk.regionId,
+          gameTimeMinutes: this.settings.gameTimeMinutes,
+          weather: this.settings.weather,
+          sheltered: true,
+          insideBuildingId: this.activeInterior?.building.id ?? null,
+        },
+        flags: {},
+        error: null,
+      };
+      this.npcSim.registerEntity(entity);
+    }
+
+    this.npcSim.beginPlayerInteraction(entity.id, this.player.x, this.player.z);
+    this.activeDialogueNpcId = entity.id;
+    const view = this.npcDialogueEngine.startConversation(
+      entity,
+      npc.greeting,
+      profile?.followUp ?? 'Quiet stretch of the district today. Let me know if you need bearings.',
+      this.settings.gameTimeMinutes
+    );
+    this.callbacks.onTalkNpc({
+      npcId: npc.id,
+      name: npc.name,
+      role: npc.role,
+      greeting: view.text,
+      profileId: npc.profileId,
+    });
+    this.callbacks.onDialogueUpdate?.(view);
+    this.npcEventBus.emit({
+      type: 'player_interaction',
+      priority: 8,
+      chunkId: this.activeChunk.chunkId,
+      x: npc.x,
+      z: npc.z,
+      radiusMeters: 16,
+      gameTimeMinutes: this.settings.gameTimeMinutes,
+    });
+  }
+
+  public selectDialogueChoice(choiceId: string): DialogueChoiceExecutionResult | null {
+    if (!this.activeDialogueNpcId) return null;
+    const entity = this.npcSim.getEntity(this.activeDialogueNpcId);
+    if (!entity) return null;
+    const result = this.npcDialogueEngine.selectChoice(entity, choiceId, this.settings.gameTimeMinutes);
+    if (!result) return null;
+
+    this.audio.playUiTick();
+    this.callbacks.onDialogueOutcome?.(result, entity.id, entity.profileId);
+
+    if (result.ended) {
+      this.callbacks.onDialogueUpdate?.(result.view);
+      if (!result.view) {
+        this.endDialogue();
+      } else {
+        // Closing line displayed — release NPC movement so they smoothly return to routine
+        this.npcSim.endPlayerInteraction(entity.id);
+        this.activeDialogueNpcId = null;
+      }
+    } else {
+      this.callbacks.onDialogueUpdate?.(result.view);
+    }
+    return result;
+  }
+
+  public endDialogue(): void {
+    if (this.activeDialogueNpcId) {
+      this.npcSim.endPlayerInteraction(this.activeDialogueNpcId);
+      this.activeDialogueNpcId = null;
+    }
+    this.npcDialogueEngine.endConversation();
+    this.callbacks.onDialogueUpdate?.(null);
+  }
+
+  public exportNpcSimulationRecords(): Record<string, NpcPersistedRecord> {
+    return this.npcSim.exportImportantNpcRecords(this.npcMemoryStore);
+  }
+
+  public importNpcSimulationRecords(
+    records: Record<string, NpcPersistedRecord> | undefined,
+    legacyMemory?: Record<string, { encounters: number; trustScore: number; notes: string[] }>
+  ): void {
+    if (records && Object.keys(records).length > 0) {
+      this.npcSim.importImportantNpcRecords(records, this.npcMemoryStore);
+    } else if (legacyMemory) {
+      this.npcMemoryStore.importLegacyNpcMemoryMap(legacyMemory);
+    }
+  }
+
+  public getNpcDebugSnapshot() {
+    return {
+      destinationCount: this.npcDestinationRegistry.size,
+      totalEntities: this.npcSim.getActiveEntities().length,
+      entities: this.npcSim.getActiveEntities().map((e) => ({
+        id: e.id,
+        name: e.name,
+        role: e.role,
+        lifecycle: e.lifecycle,
+        behaviour: e.behaviour,
+        animation: e.animation,
+        lod: e.lod,
+        activityLabel: e.activityLabel,
+        x: Number(e.x.toFixed(2)),
+        z: Number(e.z.toFixed(2)),
+        destinationId: e.destinationId,
+      })),
+    };
+  }
+
+  public applyGraphicsPreset(preset: GraphicsPreset): void {
+    const resolved = resolveEffectiveGraphics(
+      { ...this.settings, graphicsPreset: preset },
+      {
+        isSoftwareGl: this.isSoftwareGl,
+        maxTextureSize: this.capabilities.maxTextureSize,
+        devicePixelRatio: window.devicePixelRatio || 1,
+        viewportWidth: this.container.clientWidth || 1280,
+        viewportHeight: this.container.clientHeight || 720,
+        observedFps: this.lastFps || undefined,
+      },
+      this.capabilities.maxAnisotropy || 1
+    );
+    this.applyGraphicsSettings({
+      ...this.settings,
+      graphicsPreset: preset,
+      shadowQuality: resolved.shadowQuality,
+      textureQuality: resolved.textureQuality,
+      renderScale: resolved.renderScale,
+      viewDistance: resolved.viewDistance,
+      environmentDetail: resolved.environmentDetail,
+      lightingQuality: resolved.lightingQuality,
+    });
+  }
+
+  public applyGraphicsSettings(settings: GameSettings): void {
+    const resolved = resolveEffectiveGraphics(
+      settings,
+      {
+        isSoftwareGl: this.isSoftwareGl,
+        maxTextureSize: this.capabilities.maxTextureSize,
+        devicePixelRatio: window.devicePixelRatio || 1,
+        viewportWidth: this.container.clientWidth || 1280,
+        viewportHeight: this.container.clientHeight || 720,
+        observedFps: this.lastFps || undefined,
+      },
+      this.capabilities.maxAnisotropy || 1
+    );
+
+    this.materials.setAnisotropy(resolved.anisotropyTarget);
+    this.renderer.toneMappingExposure = resolved.exposure;
+    this.rimLight.visible = resolved.lightingQuality !== 'low';
+
+    // Apply environment detail visibility to architectural trim & street furniture
+    const showDetails = resolved.environmentDetail !== 'low';
+    for (const obj of this.detailObjects) {
+      obj.visible = showDetails;
+    }
+
+    this.camera.far = Math.max(240, Math.min(900, resolved.viewDistance));
+    this.camera.updateProjectionMatrix();
+    this.streamManager.setBudget(getPlatformStreamingBudget('browser', resolved.viewDistance));
+
+    if (this.isSoftwareGl) {
+      this.renderer.setPixelRatio(Math.min(1, resolved.renderScale));
+      this.renderer.shadowMap.enabled = false;
+      this.sunLight.castShadow = false;
+      return;
+    }
+
+    const dpr = window.devicePixelRatio || 1;
+    this.renderer.setPixelRatio(Math.max(0.5, Math.min(dpr, resolved.pixelRatioCap) * resolved.renderScale));
+
+    const shadowEnabled = resolved.shadowQuality !== 'off';
+    const mapSize = resolved.shadowMapSize;
+    this.renderer.shadowMap.enabled = shadowEnabled;
+    this.sunLight.castShadow = shadowEnabled;
+    if (shadowEnabled && this.sunLight.shadow.mapSize.x !== mapSize) {
+      this.sunLight.shadow.mapSize.set(mapSize, mapSize);
+      this.sunLight.shadow.map?.dispose();
+      this.sunLight.shadow.map = null;
+    }
+    this.renderer.shadowMap.needsUpdate = true;
+  }
+
+  private updateAtmosphere(minutes: number, weather: WeatherMode): void {
+    if (this.activeInterior) return;
+    const atmo = computeAtmosphereState(minutes, weather);
+
+    this._bgColor.setHex(atmo.fogHex);
+    this._sunColor.setHex(atmo.sunHex);
+    this._hemiSky.setHex(atmo.hemiSkyHex);
+    this._hemiGround.setHex(atmo.hemiGroundHex);
+
+    this.scene.background = this._bgColor;
+    this.fog.color.copy(this._bgColor);
+    this.fog.density = atmo.fogDensity;
+
+    this.sunLight.color.copy(this._sunColor);
+    this.sunLight.intensity = atmo.sunIntensity;
+    this.sunLight.position.set(
+      atmo.sunAzimuth * 120,
+      Math.max(30, atmo.sunElevation * 120),
+      38
+    );
+
+    this.hemiLight.color.copy(this._hemiSky);
+    this.hemiLight.groundColor.copy(this._hemiGround);
+    this.hemiLight.intensity = atmo.hemiIntensity;
+
+    this.rimLight.color.setHex(atmo.rimHex);
+    this.rimLight.intensity = atmo.rimIntensity;
+    this.scene.environmentIntensity =
+      (0.06 + atmo.dayFactor * 0.26) * (1 - atmo.cloudDarkness * 0.28);
+    this.renderer.toneMappingExposure = atmo.exposure;
+
+    this.currentWetness = atmo.wetness;
+    this.currentLampLightIntensity =
+      this.settings.lightingQuality === 'low' ? atmo.lampLightIntensity * 0.45 : atmo.lampLightIntensity;
+
+    this.materials.applyAtmosphereState({
+      wetness: atmo.wetness,
+      windowEmissiveIntensity: atmo.windowEmissiveIntensity,
+      lampEmissiveIntensity: atmo.lampEmissiveIntensity,
+    });
+
+    for (const light of this.streetLampLights) {
+      light.intensity = this.currentLampLightIntensity;
+    }
+
+    this.skyDome.mesh.visible = true;
+    this.skyDome.update(atmo, this.elapsedSec, this.camera.position);
+
+    const precipEnabled = this.settings.weatherEffectsEnabled && atmo.precipKind !== 'none';
+    if (this.rainLines) {
+      this.rainLines.visible = precipEnabled && atmo.precipKind === 'rain';
+    }
+    if (this.weatherPoints) {
+      this.weatherPoints.visible = precipEnabled && atmo.precipKind === 'mist';
+    }
+    this.lastRainMode = precipEnabled ? atmo.precipKind : 'none';
+  }
+
+  public getSnapshotState(): EngineSnapshotState {
+    let x = this.player.x;
+    let z = this.player.z;
+    if (
+      !this.activeInterior &&
+      (Math.abs(this.activeChunk.origin.lat - this.worldOrigin.lat) > 1e-7 ||
+        Math.abs(this.activeChunk.origin.lon - this.worldOrigin.lon) > 1e-7)
+    ) {
+      const ll = localToLatLon(x, z, this.worldOrigin.lat, this.worldOrigin.lon);
+      const localInActive = latLonToLocal(
+        ll.lat,
+        ll.lon,
+        this.activeChunk.origin.lat,
+        this.activeChunk.origin.lon
+      );
+      x = localInActive.x;
+      z = localInActive.z;
+    }
+    return {
+      chunkId: this.activeChunk.chunkId,
+      x,
+      y: this.player.y,
+      z,
+      yaw: this.player.yaw,
+      pitch: this.player.pitch,
+      cameraMode: this.settings.cameraMode,
+      interiorBuildingId: this.activeInterior?.building.id ?? null,
+      gameTimeMinutes: this.settings.gameTimeMinutes,
+      weather: this.settings.weather,
+    };
+  }
+
+  public restoreSnapshotState(state: EngineSnapshotState): void {
+    const safePos =
+      Number.isFinite(state.x) &&
+      Number.isFinite(state.z) &&
+      !findCollidingBuildingIndexed(state.x, state.z, 0.5, this.buildingGrid)
+        ? { x: state.x, y: Number.isFinite(state.y) ? Math.max(0, state.y) : 0, z: state.z }
+        : { ...resolveOpenSpawnPoint(this.activeChunk), y: 0 };
+
+    this.player.x = safePos.x;
+    this.player.y = safePos.y;
+    this.player.z = safePos.z;
+    this.player.vx = 0;
+    this.player.vy = 0;
+    this.player.vz = 0;
+    this.player.grounded = safePos.y <= 0.01;
+    this.player.yaw = Number.isFinite(state.yaw) ? state.yaw : 0;
+    this.player.pitch = Number.isFinite(state.pitch) ? THREE.MathUtils.clamp(state.pitch, -0.55, 0.72) : 0.12;
+    this.settings = {
+      ...this.settings,
+      cameraMode: state.cameraMode,
+      gameTimeMinutes: state.gameTimeMinutes,
+      weather: state.weather,
+    };
+    this.playerRig.root.position.set(this.player.x, this.player.y, this.player.z);
+    this.playerRig.root.rotation.y = this.player.yaw;
+    this.playerRig.root.visible = state.cameraMode === 'third-person';
+    if (state.interiorBuildingId) {
+      const b = this.allStreamedBuildings.find((item) => item.id === state.interiorBuildingId);
+      if (b) this.enterBuilding(b);
+    } else {
+      this.exitBuildingImmediate();
+      this.updateAtmosphere(state.gameTimeMinutes, state.weather);
+    }
+    this.camPos.set(
+      this.player.x + Math.sin(this.player.yaw) * 5.6,
+      this.player.y + 2.35 + Math.sin(this.player.pitch) * 1.4,
+      this.player.z + Math.cos(this.player.yaw) * 5.6
+    );
+    this.camLook.set(
+      this.player.x - Math.sin(this.player.yaw) * 2.5,
+      this.player.y + 1.55,
+      this.player.z - Math.cos(this.player.yaw) * 2.5
+    );
+    this.emitHudSnapshot();
+  }
+
+  private bindEvents(): void {
+    window.addEventListener('resize', this.handleResize);
+    const canvas = this.renderer.domElement;
+    canvas.addEventListener('webglcontextlost', this.handleContextLost);
+    canvas.addEventListener('webglcontextrestored', this.handleContextRestored);
+  }
+
+  private handleResize = (): void => {
+    if (this.disposed) return;
+    const w = Math.max(1, this.container.clientWidth);
+    const h = Math.max(1, this.container.clientHeight);
+    this.camera.aspect = w / h;
+    this.camera.updateProjectionMatrix();
+    this.renderer.setSize(w, h);
+  };
+
+  private handleContextLost = (e: Event): void => {
+    e.preventDefault();
+    this.contextLost = true;
+    this.capabilities.contextLost = true;
+    this.callbacks.onRendererError?.('WebGL rendering context lost. Waiting for GPU recovery…');
+  };
+
+  private handleContextRestored = (): void => {
+    this.contextLost = false;
+    this.capabilities.contextLost = false;
+    this.callbacks.onRendererError?.(null);
+    this.applyGraphicsSettings(this.settings);
+    this.updateAtmosphere(this.settings.gameTimeMinutes, this.settings.weather);
+  };
+
+  private getNpcScheduleBlocks(profileId: string, chunkId: string): NpcScheduleBlock[] {
+    return [
+      { startMinute: 0, endMinute: 420, activity: 'resting', chunkId, interiorPreferred: true, label: 'Off Duty' },
+      { startMinute: 420, endMinute: 540, activity: 'commuting', chunkId, interiorPreferred: false, label: 'Morning Commute' },
+      { startMinute: 540, endMinute: 1080, activity: 'working', chunkId, interiorPreferred: false, label: 'On Assignment' },
+      { startMinute: 1080, endMinute: 1290, activity: 'socializing', chunkId, interiorPreferred: false, label: 'Evening Patrol' },
+      { startMinute: 1290, endMinute: 1440, activity: 'patrolling', chunkId, interiorPreferred: false, label: 'Night Watch' },
+    ];
+  }
+
+  private recoverInvalidPlayerPosition(): void {
+    if (!Number.isFinite(this.player.x) || !Number.isFinite(this.player.z) || !Number.isFinite(this.player.y)) {
+      const safe = resolveOpenSpawnPoint(this.activeChunk);
+      this.player.x = safe.x;
+      this.player.y = 0;
+      this.player.z = safe.z;
+      this.player.vx = 0;
+      this.player.vy = 0;
+      this.player.vz = 0;
+      this.player.grounded = true;
+    }
+  }
+
+  private updateSimulation(dt: number): void {
+    this.elapsedSec += dt;
+
+    // Animate water surface ripples & sky dome clouds
+    if (!this.activeInterior) {
+      this.materials.updateWater(this.elapsedSec);
+      const atmo = computeAtmosphereState(this.settings.gameTimeMinutes, this.settings.weather);
+      this.skyDome.update(atmo, this.elapsedSec, this.camera.position);
+    }
+
+    // Advance in-game clock gently when playing
+    if (this.mode === 'playing' && !this.settings.timePaused) {
+      const nextTime = (this.settings.gameTimeMinutes + dt * 0.6) % 1440;
+      if (Math.floor(nextTime) !== Math.floor(this.settings.gameTimeMinutes)) {
+        this.callbacks.onTimeSync(nextTime);
+      }
+      this.settings.gameTimeMinutes = nextTime;
+      if (!this.activeInterior) {
+        this.updateAtmosphere(nextTime, this.settings.weather);
+      }
+    }
+
+    // Animate rain streaks & drifting mist around player
+    if (this.rainLines && this.rainLines.visible && this.rainVelocities) {
+      const attr = this.rainLines.geometry.attributes.position as THREE.BufferAttribute;
+      for (let i = 0; i < this.rainVelocities.length; i++) {
+        const o = i * 2;
+        const dy = this.rainVelocities[i] * dt;
+        const streakLen = attr.getY(o) - attr.getY(o + 1);
+        let yTop = attr.getY(o) - dy;
+        let xTop = attr.getX(o) - dy * 0.12;
+        if (yTop < 0) {
+          yTop = 26;
+          xTop = (Math.random() - 0.5) * 76;
+        }
+        attr.setXY(o, xTop, yTop);
+        attr.setXY(o + 1, xTop - 0.14, yTop - streakLen);
+      }
+      attr.needsUpdate = true;
+      this.rainLines.position.set(this.player.x, 0, this.player.z);
+    }
+    if (this.weatherPoints && this.weatherPoints.visible) {
+      const attr = this.weatherPoints.geometry.attributes.position as THREE.BufferAttribute;
+      for (let i = 0; i < attr.count; i++) {
+        let py = attr.getY(i) - 1.1 * dt;
+        if (py < 0) py = 12;
+        attr.setY(i, py);
+      }
+      attr.needsUpdate = true;
+      this.weatherPoints.position.set(this.player.x, 0, this.player.z);
+    }
+
+    // Living-city NPC AI simulation + 3-tier LOD + smooth animation blending
+    if (!this.activeInterior) {
+      this.npcSim.step({
+        dt,
+        gameTimeMinutes: this.settings.gameTimeMinutes,
+        weather: this.settings.weather,
+        playerX: this.player.x,
+        playerZ: this.player.z,
+        roadGraph: this.roadGraph,
+        buildingGrid: this.buildingGrid,
+        destinationRegistry: this.npcDestinationRegistry,
+        eventBus: this.npcEventBus,
+        memoryStore: this.npcMemoryStore,
+        maxPathfindsPerTick: 2,
+      });
+
+      this.npcPopCheckAccum += dt;
+      if (this.npcPopCheckAccum >= 3.0) {
+        this.npcPopCheckAccum = 0;
+        this.syncAmbientPopulationVisibility();
+      }
+    }
+
+    const npcs = this.activeInterior ? this.interiorNpcs : this.exteriorNpcs;
+    const blendAlpha = 1 - Math.exp(-8 * dt);
+    for (const npc of npcs) {
+      if (!this.activeInterior) {
+        const entity = this.npcSim.getEntity(npc.id);
+        if (entity) {
+          npc.x = entity.x;
+          npc.z = entity.z;
+          npc.yaw = entity.yaw;
+          npc.speed = entity.speed;
+          npc.lod = entity.lod;
+          npc.walkPhase = entity.walkPhase;
+          npc.pose = entity.animation === 'sit' ? 'sit' : entity.animation === 'walk' || entity.animation === 'run' ? 'walk' : 'stand';
+
+          if (!npc.rig.root.visible) continue;
+          npc.rig.root.position.set(
+            npc.x,
+            entity.animation === 'sit' ? -0.35 : 0,
+            npc.z
+          );
+          npc.rig.root.rotation.y = npc.yaw;
+
+          if (entity.lod === 'FAR') continue;
+
+          // Smooth blended limb targets derived from actual behaviour/animation state
+          let tLeftLeg = 0;
+          let tRightLeg = 0;
+          let tLeftArm = 0;
+          let tRightArm = 0;
+          let tTorsoY = 0.88;
+
+          if (entity.animation === 'walk' || entity.animation === 'run') {
+            const amp = entity.animation === 'run' ? 0.62 : 0.46;
+            const s = Math.sin(entity.walkPhase) * amp;
+            tLeftLeg = s;
+            tRightLeg = -s;
+            tLeftArm = -s * 0.72;
+            tRightArm = s * 0.72;
+            tTorsoY = 0.88 + Math.abs(Math.sin(entity.walkPhase)) * 0.032;
+          } else if (entity.animation === 'sit') {
+            tLeftLeg = Math.PI * 0.44;
+            tRightLeg = Math.PI * 0.44;
+            tLeftArm = 0.25;
+            tRightArm = 0.25;
+          } else if (entity.animation === 'converse') {
+            const gesture = Math.sin(this.elapsedSec * 2.6 + npc.walkPhase) * 0.28;
+            tRightArm = -0.35 + gesture;
+            tLeftArm = -0.18 - gesture * 0.5;
+            tTorsoY = 0.88 + Math.sin(this.elapsedSec * 1.8 + npc.walkPhase) * 0.012;
+          } else if (entity.animation === 'greet') {
+            tRightArm = -2.2 + Math.sin(this.elapsedSec * 6.5) * 0.24;
+          } else {
+            npc.walkPhase += dt * 1.2;
+            tTorsoY = 0.88 + Math.sin(npc.walkPhase) * 0.012;
+          }
+
+          npc.rig.leftLeg.rotation.x += (tLeftLeg - npc.rig.leftLeg.rotation.x) * blendAlpha;
+          npc.rig.rightLeg.rotation.x += (tRightLeg - npc.rig.rightLeg.rotation.x) * blendAlpha;
+          npc.rig.leftArm.rotation.x += (tLeftArm - npc.rig.leftArm.rotation.x) * blendAlpha;
+          npc.rig.rightArm.rotation.x += (tRightArm - npc.rig.rightArm.rotation.x) * blendAlpha;
+          npc.rig.torso.position.y += (tTorsoY - npc.rig.torso.position.y) * blendAlpha;
+          continue;
+        }
+      }
+
+      // Interior fallback breathing / pose
+      const block = npc.profileId
+        ? resolveScheduleBlock(this.getNpcScheduleBlocks(npc.profileId, this.activeChunk.chunkId), this.settings.gameTimeMinutes)
+        : null;
+      const idleRate = block?.activity === 'resting' ? 0.9 : block?.activity === 'patrolling' ? 2.1 : 1.4;
+      npc.walkPhase += dt * idleRate;
+      npc.rig.torso.position.y = 0.88 + Math.sin(npc.walkPhase) * 0.012;
+    }
+
+    if (this.mode === 'title') {
+      // Smooth cinematic flyover tour over Whitehall / Royal Mile
+      this.titleTourTime += dt * 0.14;
+      const radius = 34;
+      const angle = this.titleTourTime;
+      this.camera.position.set(
+        this.player.x + Math.sin(angle) * radius,
+        14 + Math.sin(angle * 0.7) * 3,
+        this.player.z + Math.cos(angle) * radius
+      );
+      this.camera.lookAt(this.player.x, 6.5, this.player.z);
+      return;
+    }
+
+    if (this.mode !== 'playing') return;
+
+    this.recoverInvalidPlayerPosition();
+
+    // Poll unified input frame (keyboard + mouse + touch + gamepad)
+    const frame = this.input.pollFrame(dt);
+    this.player.yaw -= frame.lookDeltaX;
+    this.player.pitch = THREE.MathUtils.clamp(this.player.pitch - frame.lookDeltaY, -0.55, 0.72);
+    const inputForward = frame.moveForward;
+    const inputRight = frame.moveRight;
+
+    // Update ambient road traffic (always alive outdoors on streets)
+    this.indicatorBlinkAccum = (this.indicatorBlinkAccum + dt) % 0.85;
+    const blinkOn = this.indicatorBlinkAccum < 0.42;
+    const bound = this.loadedChunkIds.size > 1 ? 660 : 280;
+    const activeVehicle = this.vehicleRegistry.getActivePlayerVehicle();
+
+    if (!this.activeInterior) {
+      this.trafficController.stepTraffic({
+        dt,
+        gameTimeMinutes: this.settings.gameTimeMinutes,
+        weather: this.settings.weather,
+        playerX: this.player.x,
+        playerZ: this.player.z,
+        playerVehicleId: activeVehicle?.id ?? null,
+        allVehicles: this.vehicleRegistry.getAllVehicles(),
+        roadGraph: this.roadGraph,
+        buildingGrid: this.buildingGrid,
+      });
+    }
+
+    // Vehicle driving mode
+    if (activeVehicle && !this.activeInterior) {
+      const throttle = Math.max(0, inputForward);
+      const brake = Math.max(0, -inputForward);
+      const stepRes = stepVehiclePhysics(
+        activeVehicle,
+        {
+          throttle,
+          brake,
+          steer: inputRight,
+          handbrake: frame.handbrakeHeld,
+        },
+        this.buildingGrid,
+        this.vehicleRegistry.getAllVehicles(),
+        bound,
+        dt
+      );
+      this.player.x = activeVehicle.x;
+      this.player.y = 0;
+      this.player.z = activeVehicle.z;
+      this.player.vx = -Math.sin(activeVehicle.yaw) * activeVehicle.speedMps;
+      this.player.vz = -Math.cos(activeVehicle.yaw) * activeVehicle.speedMps;
+      this.player.yaw = activeVehicle.yaw;
+      this.audio.updateVehicleAudio(true, activeVehicle.speedMps, throttle, stepRes.brakingHard);
+    } else {
+      this.audio.updateVehicleAudio(false, 0, 0, false);
+      // On-foot character controller with smooth acceleration, gravity & jumping
+      const isRunning = frame.sprint;
+      const moveSpeed = isRunning ? 7.6 : 4.2;
+
+      this._fwd.set(-Math.sin(this.player.yaw), 0, -Math.cos(this.player.yaw));
+      this._right.set(Math.cos(this.player.yaw), 0, -Math.sin(this.player.yaw));
+
+      const moveLen = Math.hypot(inputForward, inputRight);
+      const targetVx = moveLen > 0.05 ? ((this._fwd.x * (inputForward / Math.max(1, moveLen)) + this._right.x * (inputRight / Math.max(1, moveLen))) * moveSpeed) : 0;
+      const targetVz = moveLen > 0.05 ? ((this._fwd.z * (inputForward / Math.max(1, moveLen)) + this._right.z * (inputRight / Math.max(1, moveLen))) * moveSpeed) : 0;
+      const accelK = 1 - Math.exp(-(moveLen > 0.05 ? 14 : 18) * dt);
+      this.player.vx += (targetVx - this.player.vx) * accelK;
+      this.player.vz += (targetVz - this.player.vz) * accelK;
+
+      const speedHoriz = Math.hypot(this.player.vx, this.player.vz);
+      this.player.moving = speedHoriz > 0.12;
+      if (this.player.moving) {
+        const dx = this.player.vx * dt;
+        const dz = this.player.vz * dt;
+
+        if (this.activeInterior) {
+          const hw = this.activeInterior.layout.width * 0.5 - 0.85;
+          const hd = this.activeInterior.layout.depth * 0.5 - 0.85;
+          const nx = THREE.MathUtils.clamp(this.player.x + dx, -hw, hw);
+          const nz = THREE.MathUtils.clamp(this.player.z + dz, -hd, hd);
+          const hitProp = this.activeInterior.layout.props.some(
+            (p) =>
+              p.collidable &&
+              Math.abs(nx - p.x) < p.w * 0.5 + 0.45 &&
+              Math.abs(nz - p.z) < p.d * 0.5 + 0.45
+          );
+          if (!hitProp) {
+            this.player.x = nx;
+            this.player.z = nz;
+          } else {
+            this.player.vx = 0;
+            this.player.vz = 0;
+          }
+        } else {
+          const candX = THREE.MathUtils.clamp(this.player.x + dx, -bound, bound);
+          const candZ = THREE.MathUtils.clamp(this.player.z + dz, -bound, bound);
+          if (!findCollidingBuildingIndexed(candX, this.player.z, 0.72, this.buildingGrid)) {
+            this.player.x = candX;
+          } else {
+            this.player.vx = 0;
+          }
+          if (!findCollidingBuildingIndexed(this.player.x, candZ, 0.72, this.buildingGrid)) {
+            this.player.z = candZ;
+          } else {
+            this.player.vz = 0;
+          }
+        }
+
+        if (this.player.grounded) {
+          const stepDist = Math.hypot(dx, dz);
+          this.player.walkPhase += stepDist * 3.1;
+          this.player.stepAccum += stepDist;
+          if (this.player.stepAccum > (isRunning ? 2.1 : 1.7)) {
+            this.player.stepAccum = 0;
+            this.audio.playFootstep(Boolean(this.activeInterior));
+          }
+        }
+
+        const swing = Math.sin(this.player.walkPhase) * (isRunning ? 0.65 : 0.42);
+        this.playerRig.leftLeg.rotation.x = swing;
+        this.playerRig.rightLeg.rotation.x = -swing;
+        this.playerRig.leftArm.rotation.x = -swing * 0.75;
+        this.playerRig.rightArm.rotation.x = swing * 0.75;
+        this.playerRig.torso.position.y = 0.88 + (this.player.grounded ? Math.abs(Math.sin(this.player.walkPhase)) * 0.04 : 0.02);
+      } else {
+        const damp = 1 - Math.exp(-10 * dt);
+        this.playerRig.leftLeg.rotation.x *= 1 - damp;
+        this.playerRig.rightLeg.rotation.x *= 1 - damp;
+        this.playerRig.leftArm.rotation.x *= 1 - damp;
+        this.playerRig.rightArm.rotation.x *= 1 - damp;
+      }
+
+      // Gravity and ground height detection (y = 0 street/floor plane)
+      if (!this.player.grounded || this.player.vy > 0) {
+        this.player.vy -= 18.5 * dt;
+        this.player.y += this.player.vy * dt;
+        if (this.player.y <= 0) {
+          this.player.y = 0;
+          this.player.vy = 0;
+          this.player.grounded = true;
+        }
+      }
+
+      this.playerRig.root.position.set(this.player.x, this.player.y, this.player.z);
+      this.playerRig.root.rotation.y = this.player.yaw;
+    }
+
+    // Synchronize all 3D vehicle rigs (wheels, steering, lights, suspension)
+    for (const v of this.vehicleRegistry.getAllVehicles()) {
+      const rig = this.ensureVehicleRig(v);
+      syncVehicleRigVisuals(rig, v, blinkOn);
+    }
+
+    // Player-centered streaming evaluation (throttled ~4Hz for zero frame jitter)
+    if (!this.activeInterior) {
+      this.streamCheckAccum += dt;
+      if (this.streamCheckAccum >= 0.25) {
+        this.streamCheckAccum = 0;
+        const ll = localToLatLon(this.player.x, this.player.z, this.worldOrigin.lat, this.worldOrigin.lon);
+        this.streamManager.update(ll.lat, ll.lon, -this.player.vz, this.player.vx);
+      }
+    }
+
+    // Update contextual interaction detection and flush HUD immediately if prompt changes
+    this.detectInteraction();
+    const interactKey = this.currentInteraction ? `${this.currentInteraction.type}:${this.currentInteraction.id}` : '';
+    if (interactKey !== this.lastEmittedInteractKey) {
+      this.lastEmittedInteractKey = interactKey;
+      this.emitHudSnapshot();
+    }
+
+    // Update camera (Vehicle Chase / Far Chase / Hood OR On-Foot 1P / 3P) with obstruction pull-in
+    const dampK = 1 - Math.exp(-12 * dt);
+    if (activeVehicle && !this.activeInterior) {
+      const vCamMode = this.vehicleRegistry.getVehicleCameraMode();
+      if (vCamMode === 'hood') {
+        const fwdX = -Math.sin(activeVehicle.yaw);
+        const fwdZ = -Math.cos(activeVehicle.yaw);
+        this._vA.set(activeVehicle.x + fwdX * 0.15, 1.42, activeVehicle.z + fwdZ * 0.15);
+        this._vB.set(
+          activeVehicle.x + fwdX * 14,
+          1.25 + Math.sin(this.player.pitch) * 3,
+          activeVehicle.z + fwdZ * 14
+        );
+        this.camera.position.copy(this._vA);
+        this.camera.lookAt(this._vB);
+      } else {
+        const targetDist = vCamMode === 'far-chase' ? 11.4 : 7.6;
+        const targetHeight = vCamMode === 'far-chase' ? 4.1 : 2.95;
+        let safeDist = targetDist;
+        const backX = Math.sin(activeVehicle.yaw);
+        const backZ = Math.cos(activeVehicle.yaw);
+        for (let step = 2.0; step <= targetDist; step += 0.85) {
+          const sx = activeVehicle.x + backX * step;
+          const sz = activeVehicle.z + backZ * step;
+          if (findCollidingBuildingIndexed(sx, sz, 0.45, this.buildingGrid)) {
+            safeDist = Math.max(2.6, step - 0.65);
+            break;
+          }
+        }
+        this._vA.set(
+          activeVehicle.x + backX * safeDist,
+          targetHeight + Math.sin(this.player.pitch) * 1.1,
+          activeVehicle.z + backZ * safeDist
+        );
+        this._vB.set(
+          activeVehicle.x - backX * 4.5,
+          1.25,
+          activeVehicle.z - backZ * 4.5
+        );
+        this.camPos.lerp(this._vA, 1 - Math.exp(-8.5 * dt));
+        this.camLook.lerp(this._vB, 1 - Math.exp(-11 * dt));
+        this.camera.position.copy(this.camPos);
+        this.camera.lookAt(this.camLook);
+      }
+    } else if (this.settings.cameraMode === 'first-person') {
+      this._vA.set(this.player.x, this.player.y + 1.66, this.player.z);
+      this._vB.set(
+        this.player.x - Math.sin(this.player.yaw) * Math.cos(this.player.pitch) * 8,
+        this.player.y + 1.66 + Math.sin(this.player.pitch) * 8,
+        this.player.z - Math.cos(this.player.yaw) * Math.cos(this.player.pitch) * 8
+      );
+      this.camera.position.copy(this._vA);
+      this.camera.lookAt(this._vB);
+    } else {
+      const baseDist = this.activeInterior ? 4.2 : 5.6;
+      const height = this.player.y + 2.35;
+      let safeDist = baseDist;
+
+      // Exterior obstruction check: pull camera forward before clipping inside building footprints
+      if (!this.activeInterior) {
+        const dirX = Math.sin(this.player.yaw);
+        const dirZ = Math.cos(this.player.yaw);
+        for (let step = 1.6; step <= baseDist; step += 0.8) {
+          const sx = this.player.x + dirX * step;
+          const sz = this.player.z + dirZ * step;
+          if (findCollidingBuildingIndexed(sx, sz, 0.35, this.buildingGrid)) {
+            safeDist = Math.max(1.5, step - 0.55);
+            break;
+          }
+        }
+      }
+
+      const desiredX = this.player.x + Math.sin(this.player.yaw) * safeDist;
+      const desiredZ = this.player.z + Math.cos(this.player.yaw) * safeDist;
+      const desiredY = height + Math.sin(this.player.pitch) * 1.4;
+
+      if (this.activeInterior) {
+        const hw = this.activeInterior.layout.width * 0.5 - 0.6;
+        const hd = this.activeInterior.layout.depth * 0.5 - 0.6;
+        this._vA.set(
+          THREE.MathUtils.clamp(desiredX, -hw, hw),
+          Math.min(desiredY, this.activeInterior.layout.ceilingHeight - 0.4),
+          THREE.MathUtils.clamp(desiredZ, -hd, hd)
+        );
+      } else {
+        this._vA.set(desiredX, desiredY, desiredZ);
+      }
+      this._vB.set(
+        this.player.x - Math.sin(this.player.yaw) * 2.5,
+        this.player.y + 1.55 + Math.sin(this.player.pitch) * 1.2,
+        this.player.z - Math.cos(this.player.yaw) * 2.5
+      );
+      this.camPos.lerp(this._vA, dampK);
+      this.camLook.lerp(this._vB, dampK);
+      this.camera.position.copy(this.camPos);
+      this.camera.lookAt(this.camLook);
+    }
+  }
+
+  private detectInteraction(): void {
+    let found: InteractionPrompt | null = null;
+
+    if (this.activeInterior) {
+      const exit = this.activeInterior.layout.exitDoor;
+      if (Math.hypot(this.player.x - exit.x, this.player.z - exit.z) < 3.4) {
+        found = {
+          id: 'exit-building',
+          type: 'building-exit',
+          label: `Exit ${this.activeInterior.layout.buildingName}`,
+          detail: 'Return to street',
+        };
+      } else {
+        for (const npc of this.interiorNpcs) {
+          if (Math.hypot(this.player.x - npc.x, this.player.z - npc.z) < 3.2) {
+            found = {
+              id: npc.id,
+              type: 'npc',
+              npcId: npc.id,
+              label: `Speak with ${npc.name}`,
+              detail: npc.role,
+            };
+            break;
+          }
+        }
+      }
+    } else {
+      const drivingNow = this.vehicleRegistry.getActivePlayerVehicle();
+      if (drivingNow) {
+        found = {
+          id: drivingNow.id,
+          type: 'vehicle',
+          label: `Exit ${drivingNow.displayName}`,
+          detail: Math.abs(drivingNow.speedMps) > 1.0 ? 'Slow down & step out safely' : 'Park & return to foot',
+        };
+      } else {
+        let bestNpcDist = 3.4;
+        let bestNpcPrompt: InteractionPrompt | null = null;
+        for (const npc of this.exteriorNpcs) {
+          if (!npc.rig.root.visible) continue;
+          const d = Math.hypot(this.player.x - npc.x, this.player.z - npc.z);
+          const maxDist = npc.profileId ? 3.5 : 2.8;
+          if (d < maxDist && d < bestNpcDist) {
+            bestNpcDist = d;
+            const entity = this.npcSim.getEntity(npc.id);
+            bestNpcPrompt = {
+              id: npc.id,
+              type: 'npc',
+              npcId: npc.id,
+              label: `Speak with ${npc.name}`,
+              detail: entity ? `${npc.role} · ${entity.activityLabel}` : npc.role,
+            };
+          }
+        }
+
+        const nearVeh = this.vehicleRegistry.findNearestAccessibleVehicle(this.player.x, this.player.z, 4.5);
+        const vehDist = nearVeh ? Math.hypot(this.player.x - nearVeh.x, this.player.z - nearVeh.z) : Infinity;
+
+        if (nearVeh && (!bestNpcPrompt || vehDist <= bestNpcDist + 0.6)) {
+          found = {
+            id: nearVeh.id,
+            type: 'vehicle',
+            label: `Enter ${nearVeh.displayName}`,
+            detail: 'WASD Drive · Space Brake · L Lights · V Cam',
+          };
+        } else if (bestNpcPrompt) {
+          found = bestNpcPrompt;
+        } else {
+          const nearB = findNearestEnterableBuilding(this.player.x, this.player.z, this.allStreamedBuildings, 7.2);
+          if (nearB && nearB.building.interiorTemplate) {
+            const b = nearB.building;
+            found = {
+              id: b.id,
+              type: 'building-enter',
+              buildingId: b.id,
+              templateId: b.interiorTemplate ?? undefined,
+              label: `Enter ${b.name ?? `${b.category} building`}`,
+              detail: `Procedural ${b.interiorTemplate} interior`,
+            };
+          }
+        }
+      }
+    }
+    this.currentInteraction = found;
+  }
+
+  private emitHudSnapshot(): void {
+    const ll = localToLatLon(this.player.x, this.player.z, this.worldOrigin.lat, this.worldOrigin.lon);
+    const npcs = this.activeInterior ? this.interiorNpcs : this.exteriorNpcs;
+    const nearNpcCount = npcs.filter((n) => n.lod === 'NEAR').length;
+    const heading = ((-this.player.yaw * 180) / Math.PI % 360 + 360) % 360;
+    const vehicleHud = this.vehicleRegistry.buildHudSnapshot();
+
+    this.callbacks.onHudUpdate({
+      chunkId: this.activeChunk.chunkId,
+      regionId: this.activeChunk.regionId,
+      city: this.activeChunk.city,
+      locationLabel: this.activeInterior ? this.activeInterior.layout.buildingName : this.activeChunk.displayName,
+      insideBuildingName: this.activeInterior ? this.activeInterior.layout.buildingName : null,
+      insideTemplate: this.activeInterior ? this.activeInterior.layout.templateId : null,
+      inVehicle: vehicleHud.active,
+      lat: ll.lat,
+      lon: ll.lon,
+      headingDeg: Math.round(heading),
+      playerX: Number(this.player.x.toFixed(1)),
+      playerZ: Number(this.player.z.toFixed(1)),
+      cameraMode: this.settings.cameraMode,
+      gameTimeMinutes: this.settings.gameTimeMinutes,
+      weather: this.settings.weather,
+      interaction: this.currentInteraction,
+      nearNpcCount,
+      totalNpcCount: npcs.length,
+      loadedChunkCount: Math.max(1, this.loadedChunkIds.size),
+      activeBuildingCount: this.allStreamedBuildings.length,
+      vehicle: vehicleHud,
+    });
+  }
+
+  private afterDraw(cb: () => void): void {
+    const gl = this.renderer.getContext() as WebGL2RenderingContext;
+    if (!gl || typeof gl.fenceSync !== 'function') {
+      this.frameId = window.setTimeout(cb, 80);
+      return;
+    }
+    const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+    gl.flush();
+    const poll = () => {
+      if (this.disposed) return;
+      const state = sync && gl.getSyncParameter(sync, gl.SYNC_STATUS);
+      if (state === gl.UNSIGNALED) {
+        this.frameId = window.setTimeout(poll, 5);
+      } else {
+        if (sync) gl.deleteSync(sync);
+        this.frameId = window.setTimeout(cb, 80);
+      }
+    };
+    this.frameId = window.setTimeout(poll, 5);
+  }
+
+  private tick = (): void => {
+    if (this.disposed) return;
+    const now = performance.now();
+    const rawDt = (now - this.lastTimeMs) / 1000;
+    this.lastTimeMs = now;
+    const maxStepDt = this.isSoftwareGl ? 0.12 : 0.05;
+    const dt = Math.min(Math.max(rawDt, 0.001), maxStepDt);
+
+    this.updateSimulation(dt);
+    this.renderer.render(this.scene, this.camera);
+
+    this.hudAccum += dt;
+    if (this.hudAccum >= 0.08) {
+      this.hudAccum = 0;
+      this.emitHudSnapshot();
+    }
+
+    this.frameCounter++;
+    this.fpsAccum += rawDt;
+    this.telemetryAccum += rawDt;
+    if (this.telemetryAccum >= 1.0) {
+      this.lastFps = Math.round(this.frameCounter / Math.max(0.01, this.fpsAccum));
+      this.callbacks.onTelemetry({
+        fps: this.lastFps,
+        frameTimeMs: Math.round((this.fpsAccum / Math.max(1, this.frameCounter)) * 1000),
+        drawCalls: this.renderer.info.render.calls,
+        visibleTriangles: this.renderer.info.render.triangles,
+        loadedChunks: Math.max(1, this.loadedChunkIds.size),
+        activeNpcs: (this.activeInterior ? this.interiorNpcs : this.exteriorNpcs).length,
+      });
+      this.frameCounter = 0;
+      this.fpsAccum = 0;
+      this.telemetryAccum = 0;
+    }
+
+    if (this.isSoftwareGl) {
+      this.afterDraw(this.tick);
+    } else {
+      this.frameId = requestAnimationFrame(this.tick);
+    }
+  };
+
+  public dispose(): void {
+    this.disposed = true;
+    this.providerAbort?.abort();
+    this.streamManager.cancelAll();
+    this.roadGraph.clear();
+    this.buildingGrid.clear();
+    this.npcSim.dispose();
+    this.npcEventBus.clear();
+    this.npcDestinationRegistry.clear();
+    cancelAnimationFrame(this.frameId);
+    clearTimeout(this.frameId);
+    window.removeEventListener('resize', this.handleResize);
+    this.input.dispose();
+    const canvas = this.renderer.domElement;
+    canvas.removeEventListener('webglcontextlost', this.handleContextLost);
+    canvas.removeEventListener('webglcontextrestored', this.handleContextRestored);
+    this.disposeGroupChildren(this.exteriorGroup);
+    this.clearAllVehicleRigs();
+    this.vehicleRegistry.clear();
+    this.disposeGroupChildren(this.interiorGroup);
+    if (this.rainLines) {
+      this.rainLines.geometry.dispose();
+      (this.rainLines.material as THREE.Material).dispose();
+      this.rainLines = null;
+    }
+    if (this.weatherPoints) {
+      this.weatherPoints.geometry.dispose();
+      (this.weatherPoints.material as THREE.Material).dispose();
+      this.weatherPoints = null;
+    }
+    this.skyDome.dispose();
+    this.assetPipeline.dispose();
+    this.envRT?.dispose();
+    this.envRT = null;
+    this.materials.dispose();
+    this.audio.dispose();
+    this.renderer.dispose();
+    if (canvas.parentElement === this.container) {
+      this.container.removeChild(canvas);
+    }
+  }
+}

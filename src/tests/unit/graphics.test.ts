@@ -1,0 +1,295 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import * as THREE from 'three';
+
+import {
+  computeAtmosphereState,
+  computeWetnessMaterialParams,
+  isValidWeatherMode,
+  resolveAutoGraphicsPreset,
+  resolveEffectiveGraphics,
+} from '../../game/world/graphicsConfig';
+import {
+  computeBuildingArchitectureSpec,
+  sanitizeFootprint,
+} from '../../game/world/buildingGenerator';
+import {
+  AssetPipeline,
+  DEFAULT_ASSET_MANIFEST,
+  validateAssetManifestEntry,
+  type AssetManifestEntry,
+} from '../../game/assets/assetPipeline';
+import { DEFAULT_SETTINGS, loadLocalSettings, migrateSavePayload } from '../../game/state';
+import type { OsmBuilding } from '../../shared/types/atlas';
+
+function makeBuilding(overrides: Partial<OsmBuilding> = {}): OsmBuilding {
+  return {
+    id: 'b-test-1',
+    osmId: 90123,
+    name: 'Test Building',
+    category: 'commercial',
+    osmBuildingTag: 'commercial',
+    height: 18,
+    levels: 5,
+    heightEstimated: false,
+    roofShape: 'flat',
+    material: 'stone',
+    address: null,
+    coordinates: [
+      [-0.126, 51.504],
+      [-0.1258, 51.504],
+      [-0.1258, 51.5042],
+      [-0.126, 51.5042],
+    ],
+    footprint: [
+      [0, 0],
+      [14, 0],
+      [14, 10],
+      [0, 10],
+    ],
+    center: [7, 5],
+    centerLatLon: [-0.1259, 51.5041],
+    interiorTemplate: 'office',
+    enterable: true,
+    source: 'test-osm',
+    ...overrides,
+  };
+}
+
+test('resolveAutoGraphicsPreset adapts cleanly to Software GL, GPU limits, and FPS', () => {
+  assert.equal(
+    resolveAutoGraphicsPreset({
+      isSoftwareGl: true,
+      maxTextureSize: 16384,
+      devicePixelRatio: 2,
+      viewportWidth: 1440,
+      viewportHeight: 900,
+    }),
+    'LOW'
+  );
+  assert.equal(
+    resolveAutoGraphicsPreset({
+      isSoftwareGl: false,
+      maxTextureSize: 8192,
+      devicePixelRatio: 1.5,
+      viewportWidth: 1920,
+      viewportHeight: 1080,
+      observedFps: 58,
+    }),
+    'HIGH'
+  );
+  assert.equal(
+    resolveAutoGraphicsPreset({
+      isSoftwareGl: false,
+      maxTextureSize: 8192,
+      devicePixelRatio: 1.5,
+      viewportWidth: 1920,
+      viewportHeight: 1080,
+      observedFps: 18,
+    }),
+    'LOW'
+  );
+  assert.equal(
+    resolveAutoGraphicsPreset({
+      isSoftwareGl: false,
+      maxTextureSize: 4096,
+      devicePixelRatio: 1,
+      viewportWidth: 1280,
+      viewportHeight: 720,
+      observedFps: 32,
+    }),
+    'MEDIUM'
+  );
+});
+
+test('resolveEffectiveGraphics enforces Software GL shadow safety and clamps ranges', () => {
+  const res = resolveEffectiveGraphics(
+    {
+      ...DEFAULT_SETTINGS,
+      graphicsPreset: 'ULTRA',
+      shadowQuality: 'high',
+      renderScale: 5.0,
+      viewDistance: 2000,
+    },
+    {
+      isSoftwareGl: true,
+      maxTextureSize: 4096,
+      devicePixelRatio: 2,
+      viewportWidth: 1440,
+      viewportHeight: 900,
+    },
+    8
+  );
+  assert.equal(res.shadowQuality, 'off');
+  assert.equal(res.pixelRatioCap, 1.0);
+  assert.equal(res.renderScale, 1.5);
+  assert.equal(res.viewDistance, 850);
+});
+
+test('computeAtmosphereState handles all 6 weather modes and time-of-day lighting curves', () => {
+  for (const w of ['clear', 'cloudy', 'overcast', 'rain', 'fog', 'mist'] as const) {
+    assert.equal(isValidWeatherMode(w), true);
+  }
+  assert.equal(isValidWeatherMode('blizzard'), false);
+
+  const noonClear = computeAtmosphereState(12 * 60, 'clear');
+  const nightClear = computeAtmosphereState(23 * 60, 'clear');
+  const sunsetFog = computeAtmosphereState(18 * 60, 'fog');
+  const dayRain = computeAtmosphereState(13 * 60, 'rain');
+  const dayMist = computeAtmosphereState(13 * 60, 'mist');
+  const dayCloudy = computeAtmosphereState(13 * 60, 'cloudy');
+
+  assert.ok(noonClear.dayFactor > 0.9);
+  assert.ok(nightClear.nightFactor > 0.9);
+  assert.ok(nightClear.windowEmissiveIntensity > noonClear.windowEmissiveIntensity * 5);
+  assert.ok(nightClear.lampLightIntensity > noonClear.lampLightIntensity);
+  assert.ok(sunsetFog.twilightFactor > 0.7);
+  assert.ok(dayRain.wetness > 0.85);
+  assert.equal(dayRain.precipKind, 'rain');
+  assert.equal(dayMist.precipKind, 'mist');
+  assert.ok(dayMist.wetness > dayCloudy.wetness);
+  assert.ok(dayCloudy.cloudCoverage > noonClear.cloudCoverage);
+});
+
+test('computeWetnessMaterialParams reduces roughness and increases clearcoat during rain', () => {
+  const dry = computeWetnessMaterialParams(0);
+  const wet = computeWetnessMaterialParams(1);
+
+  assert.ok(wet.asphaltRoughness < dry.asphaltRoughness);
+  assert.ok(wet.asphaltClearcoat > dry.asphaltClearcoat);
+  assert.ok(wet.pavementRoughness < dry.pavementRoughness);
+  assert.ok(wet.pavementClearcoat > dry.pavementClearcoat);
+});
+
+test('sanitizeFootprint rejects degenerate polygons and normalizes winding', () => {
+  assert.deepEqual(sanitizeFootprint([]), []);
+  assert.deepEqual(sanitizeFootprint([[0, 0], [5, 0], [10, 0]]), []); // collinear
+  assert.deepEqual(sanitizeFootprint([[0, 0], [NaN, 1], [2, 2]]), []);
+
+  const valid = sanitizeFootprint([
+    [0, 0],
+    [10, 0],
+    [10, 8],
+    [0, 8],
+  ]);
+  assert.equal(valid.length, 4);
+});
+
+test('computeBuildingArchitectureSpec preserves OSM IDs and produces deterministic details', () => {
+  const b = makeBuilding();
+  const s1 = computeBuildingArchitectureSpec(b, 'england');
+  const s2 = computeBuildingArchitectureSpec(b, 'england');
+  assert.equal(s1.valid, true);
+  assert.equal(s1.osmId, 90123);
+  assert.equal(s1.id, 'b-test-1');
+  assert.equal(s1.materialStyle, s2.materialStyle);
+  assert.equal(s1.roofVariation, s2.roofVariation);
+  assert.equal(s1.hasStorefront, true);
+  assert.ok(s1.entranceEdge !== null);
+
+  const scot = computeBuildingArchitectureSpec(makeBuilding({ category: 'residential' }), 'scotland');
+  assert.equal(scot.valid, true);
+  assert.ok(scot.materialStyle === 'edinburgh-sandstone' || scot.materialStyle === 'victorian-brick');
+
+  const invalid = computeBuildingArchitectureSpec(makeBuilding({ footprint: [[0, 0], [1, 0]] }), 'england');
+  assert.equal(invalid.valid, false);
+});
+
+test('AssetPipeline validates manifest, deduplicates loads, retries failures, falls back, and disposes', async () => {
+  for (const e of DEFAULT_ASSET_MANIFEST) {
+    assert.equal(validateAssetManifestEntry(e), true);
+  }
+  assert.equal(validateAssetManifestEntry({ id: '' }), false);
+
+  let callCount = 0;
+  const manifest: AssetManifestEntry[] = [
+    {
+      id: 'ext-lamp',
+      category: 'street-furniture',
+      url: '/virtual/lamp.glb',
+      fallbackKind: 'lamp',
+      provenance: {
+        source: 'Test virtual GLB',
+        author: 'Unit Test',
+        license: 'CC0-1.0',
+        verifiedOriginal: true,
+      },
+    },
+    {
+      id: 'ext-broken',
+      category: 'prop',
+      url: '/virtual/missing.glb',
+      fallbackKind: 'generic',
+      provenance: {
+        source: 'Missing asset test',
+        author: 'Unit Test',
+        license: 'CC0-1.0',
+        verifiedOriginal: true,
+      },
+    },
+  ];
+
+  const pipeline = new AssetPipeline(manifest, {
+    maxRetries: 2,
+    loaderFn: async (url) => {
+      callCount++;
+      if (url.includes('missing')) {
+        throw new Error('404 Not Found');
+      }
+      await new Promise((r) => setTimeout(r, 15));
+      const g = new THREE.Group();
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial());
+      g.add(mesh);
+      return g;
+    },
+  });
+
+  // Concurrent loads for the same asset deduplicate to 1 network fetch
+  const [r1, r2] = await Promise.all([pipeline.load('ext-lamp'), pipeline.load('ext-lamp')]);
+  assert.equal(r1.source, 'gltf');
+  assert.equal(r2.source, 'gltf');
+  assert.equal(callCount, 1);
+
+  // Subsequent load uses cache without re-fetching
+  const r3 = await pipeline.load('ext-lamp');
+  assert.equal(r3.source, 'gltf');
+  assert.equal(callCount, 1);
+
+  // Failed load retries maxRetries + 1 times (3) then falls back cleanly
+  const beforeFail = callCount;
+  const broken = await pipeline.load('ext-broken');
+  assert.equal(broken.source, 'procedural-fallback');
+  assert.equal(broken.attempts, 3);
+  assert.equal(callCount - beforeFail, 3);
+  assert.ok(broken.error?.includes('404'));
+
+  // Missing manifest entry falls back safely
+  const unknown = await pipeline.load('unknown-id');
+  assert.equal(unknown.source, 'procedural-fallback');
+
+  assert.equal(pipeline.getStats().cachedGltfCount, 1);
+  assert.equal(pipeline.getStats().failedCount, 1);
+
+  pipeline.dispose();
+  assert.equal(pipeline.getStats().disposed, true);
+  assert.equal(pipeline.getStats().cachedGltfCount, 0);
+});
+
+test('Settings clamping and save migration preserve AUTO, viewDistance, cloudy, and mist', () => {
+  const migrated = migrateSavePayload({
+    schemaVersion: '0.9.0',
+    slotNumber: 2,
+    regionId: 'england',
+    chunkId: 'england-london-whitehall',
+    position: { x: 1, y: 0, z: 2 },
+    gameTimeMinutes: 720,
+    weather: 'mist',
+  });
+  assert.ok(migrated);
+  assert.equal(migrated.weather, 'mist');
+
+  const s = loadLocalSettings();
+  assert.ok(s.viewDistance >= 240 && s.viewDistance <= 850);
+  assert.equal(typeof s.weatherEffectsEnabled, 'boolean');
+  assert.equal(typeof s.antialiasing, 'boolean');
+});

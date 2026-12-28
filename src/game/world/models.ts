@@ -1,0 +1,271 @@
+import * as THREE from 'three';
+
+/**
+ * Composite multi-part procedural THREE.Group builders (bottom-center pivot).
+ * Avoids bare single-primitive placeholders for characters, streetlamps, trees,
+ * and vehicles, while keeping triangle budgets lean for WebGL performance.
+ */
+
+export interface ArticulatedHuman {
+  root: THREE.Group;
+  leftLeg: THREE.Object3D;
+  rightLeg: THREE.Object3D;
+  leftArm: THREE.Object3D;
+  rightArm: THREE.Object3D;
+  torso: THREE.Object3D;
+}
+
+export function createHumanRig(options: {
+  coatColor: number;
+  trouserColor: number;
+  skinColor?: number;
+  hairColor?: number;
+  accentColor?: number;
+  isProtagonist?: boolean;
+  contactShadowTex?: THREE.Texture;
+}): ArticulatedHuman {
+  const root = new THREE.Group();
+
+  const coatMat = new THREE.MeshStandardMaterial({
+    color: options.coatColor,
+    roughness: 0.78,
+    metalness: 0.05,
+  });
+  const trouserMat = new THREE.MeshStandardMaterial({
+    color: options.trouserColor,
+    roughness: 0.85,
+    metalness: 0.04,
+  });
+  const skinMat = new THREE.MeshStandardMaterial({
+    color: options.skinColor ?? 0xd8b499,
+    roughness: 0.62,
+    metalness: 0.0,
+  });
+  const shoeMat = new THREE.MeshStandardMaterial({
+    color: 0x161618,
+    roughness: 0.38,
+    metalness: 0.15,
+  });
+  const hairMat = new THREE.MeshStandardMaterial({
+    color: options.hairColor ?? 0x26211e,
+    roughness: 0.9,
+  });
+  const trimMat = new THREE.MeshStandardMaterial({
+    color: options.isProtagonist ? 0x262a31 : 0x1e1c1a,
+    roughness: 0.72,
+    metalness: 0.08,
+  });
+
+  if (options.contactShadowTex) {
+    const shadowDisc = new THREE.Mesh(
+      new THREE.PlaneGeometry(1.15, 1.15),
+      new THREE.MeshBasicMaterial({
+        map: options.contactShadowTex,
+        transparent: true,
+        depthWrite: false,
+        opacity: 0.65,
+      })
+    );
+    shadowDisc.rotation.x = -Math.PI / 2;
+    shadowDisc.position.y = 0.04;
+    root.add(shadowDisc);
+  }
+
+  // Pelvis / legs pivot at hip height (y = 0.88)
+  const makeLeg = (offsetX: number) => {
+    const pivot = new THREE.Group();
+    pivot.position.set(offsetX, 0.88, 0);
+    const upper = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.78, 0.2), trouserMat);
+    upper.position.y = -0.39;
+    upper.castShadow = true;
+    const shoe = new THREE.Mesh(new THREE.BoxGeometry(0.19, 0.11, 0.29), shoeMat);
+    shoe.position.set(0, -0.825, -0.04);
+    shoe.castShadow = true;
+    pivot.add(upper, shoe);
+    return pivot;
+  };
+  const leftLeg = makeLeg(-0.12);
+  const rightLeg = makeLeg(0.12);
+  root.add(leftLeg, rightLeg);
+
+  // Torso group
+  const torso = new THREE.Group();
+  torso.position.y = 0.88;
+
+  const coatSkirt = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.28, 0.28), coatMat);
+  coatSkirt.position.y = 0.02;
+  coatSkirt.castShadow = true;
+  const chest = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.56, 0.26), coatMat);
+  chest.position.y = 0.34;
+  chest.castShadow = true;
+  const lapel = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.28, 0.03), trimMat);
+  lapel.position.set(0, 0.44, -0.138);
+  const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.15, 0.08, 12), coatMat);
+  collar.position.y = 0.65;
+  const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.075, 0.09, 10), skinMat);
+  neck.position.y = 0.7;
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.125, 14, 12), skinMat);
+  head.position.y = 0.84;
+  head.castShadow = true;
+  const hair = new THREE.Mesh(
+    new THREE.SphereGeometry(0.132, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.56),
+    hairMat
+  );
+  hair.position.set(0, 0.86, 0.015);
+  hair.rotation.x = 0.12;
+
+  torso.add(coatSkirt, chest, lapel, collar, neck, head, hair);
+
+  if (options.isProtagonist) {
+    // Subtle ivory collar shirt & shoulder strap silhouette read
+    const shirt = new THREE.Mesh(
+      new THREE.BoxGeometry(0.12, 0.18, 0.03),
+      new THREE.MeshStandardMaterial({ color: 0xeee8db, roughness: 0.7 })
+    );
+    shirt.position.set(0, 0.52, -0.142);
+    torso.add(shirt);
+  }
+
+  // Arms pivot at shoulder
+  const makeArm = (offsetX: number) => {
+    const pivot = new THREE.Group();
+    pivot.position.set(offsetX, 0.54, 0);
+    const sleeve = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.52, 0.14), coatMat);
+    sleeve.position.y = -0.24;
+    sleeve.castShadow = true;
+    const hand = new THREE.Mesh(new THREE.SphereGeometry(0.055, 8, 8), skinMat);
+    hand.position.y = -0.53;
+    pivot.add(sleeve, hand);
+    return pivot;
+  };
+  const leftArm = makeArm(-0.29);
+  const rightArm = makeArm(0.29);
+  torso.add(leftArm, rightArm);
+
+  root.add(torso);
+  return { root, leftLeg, rightLeg, leftArm, rightArm, torso };
+}
+
+export function createStreetLamp(): THREE.Group {
+  const g = new THREE.Group();
+  const ironMat = new THREE.MeshStandardMaterial({
+    color: 0x16191d,
+    roughness: 0.42,
+    metalness: 0.82,
+  });
+  const glassMat = new THREE.MeshStandardMaterial({
+    color: 0xffe0a6,
+    emissive: 0xffb85c,
+    emissiveIntensity: 1.6,
+    roughness: 0.15,
+    metalness: 0.1,
+  });
+
+  const base = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.28, 0.65, 8), ironMat);
+  base.position.y = 0.325;
+  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.1, 3.6, 8), ironMat);
+  pole.position.y = 2.4;
+  const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.08, 0.22, 8), ironMat);
+  collar.position.y = 4.25;
+  const lantern = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.15, 0.46, 6), glassMat);
+  lantern.position.y = 4.58;
+  const cap = new THREE.Mesh(new THREE.ConeGeometry(0.32, 0.24, 6), ironMat);
+  cap.position.y = 4.92;
+  const finial = new THREE.Mesh(new THREE.SphereGeometry(0.055, 8, 8), ironMat);
+  finial.position.y = 5.08;
+
+  g.add(base, pole, collar, lantern, cap, finial);
+  return g;
+}
+
+export function createCityTree(): THREE.Group {
+  const g = new THREE.Group();
+  const barkMat = new THREE.MeshStandardMaterial({ color: 0x3b2f26, roughness: 0.92 });
+  const leafDark = new THREE.MeshStandardMaterial({ color: 0x263829, roughness: 0.88 });
+  const leafMid = new THREE.MeshStandardMaterial({ color: 0x314732, roughness: 0.86 });
+
+  const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.3, 2.8, 7), barkMat);
+  trunk.position.y = 1.4;
+  trunk.castShadow = true;
+  const crown1 = new THREE.Mesh(new THREE.DodecahedronGeometry(1.85, 0), leafDark);
+  crown1.position.set(0, 3.8, 0);
+  crown1.scale.set(1, 0.92, 1);
+  crown1.castShadow = true;
+  const crown2 = new THREE.Mesh(new THREE.DodecahedronGeometry(1.25, 0), leafMid);
+  crown2.position.set(0.85, 4.45, 0.4);
+  const crown3 = new THREE.Mesh(new THREE.DodecahedronGeometry(1.15, 0), leafMid);
+  crown3.position.set(-0.7, 4.3, -0.5);
+
+  g.add(trunk, crown1, crown2, crown3);
+  return g;
+}
+
+export function createTestSedan(contactShadowTex?: THREE.Texture): THREE.Group {
+  const g = new THREE.Group();
+  const bodyMat = new THREE.MeshPhysicalMaterial({
+    color: 0x161b22,
+    metalness: 0.22,
+    roughness: 0.5,
+    clearcoat: 0.14,
+    clearcoatRoughness: 0.48,
+    envMapIntensity: 0.12,
+  });
+  const glassMat = new THREE.MeshStandardMaterial({
+    color: 0x0b121a,
+    roughness: 0.22,
+    metalness: 0.22,
+    envMapIntensity: 0.16,
+  });
+  const tireMat = new THREE.MeshStandardMaterial({ color: 0x111214, roughness: 0.9 });
+  const rimMat = new THREE.MeshStandardMaterial({ color: 0xa6aab0, metalness: 0.9, roughness: 0.22 });
+  const headMat = new THREE.MeshStandardMaterial({ color: 0xfff0cc, emissive: 0xffe0a0, emissiveIntensity: 1.8 });
+  const tailMat = new THREE.MeshStandardMaterial({ color: 0x8f1a1a, emissive: 0xc22222, emissiveIntensity: 1.2 });
+
+  if (contactShadowTex) {
+    const sh = new THREE.Mesh(
+      new THREE.PlaneGeometry(2.7, 5.4),
+      new THREE.MeshBasicMaterial({ map: contactShadowTex, transparent: true, depthWrite: false, opacity: 0.72 })
+    );
+    sh.rotation.x = -Math.PI / 2;
+    sh.position.y = 0.04;
+    g.add(sh);
+  }
+
+  const chassis = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.58, 4.55), bodyMat);
+  chassis.position.y = 0.58;
+  chassis.castShadow = true;
+  const cabin = new THREE.Mesh(new THREE.BoxGeometry(1.62, 0.54, 2.2), bodyMat);
+  cabin.position.set(0, 1.12, 0.15);
+  cabin.castShadow = true;
+  const windshield = new THREE.Mesh(new THREE.BoxGeometry(1.52, 0.42, 2.26), glassMat);
+  windshield.position.set(0, 1.1, 0.15);
+  const grille = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.22, 0.08), rimMat);
+  grille.position.set(0, 0.56, -2.29);
+
+  g.add(chassis, cabin, windshield, grille);
+
+  for (const sx of [-0.66, 0.66]) {
+    const hl = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.12, 0.08), headMat);
+    hl.position.set(sx, 0.62, -2.29);
+    const tl = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.11, 0.08), tailMat);
+    tl.position.set(sx, 0.62, 2.29);
+    g.add(hl, tl);
+  }
+
+  const wheelGeo = new THREE.CylinderGeometry(0.36, 0.36, 0.24, 14);
+  wheelGeo.rotateZ(Math.PI / 2);
+  const hubGeo = new THREE.CylinderGeometry(0.2, 0.2, 0.26, 10);
+  hubGeo.rotateZ(Math.PI / 2);
+
+  for (const wx of [-0.94, 0.94]) {
+    for (const wz of [-1.42, 1.42]) {
+      const wheel = new THREE.Mesh(wheelGeo, tireMat);
+      wheel.position.set(wx, 0.36, wz);
+      const hub = new THREE.Mesh(hubGeo, rimMat);
+      hub.position.set(wx, 0.36, wz);
+      g.add(wheel, hub);
+    }
+  }
+
+  return g;
+}

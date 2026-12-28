@@ -1,0 +1,264 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import type { OsmBuilding } from '../../shared/types/atlas';
+import { RoadNavigationGraph } from '../../geospatial/roadGraph';
+import { polygonBounds2D, SpatialHashGrid } from '../../geospatial/spatialIndex';
+import { LONDON_CHUNK } from '../../geospatial/worldRegistry';
+import {
+  PLAYER_PRIMARY_VEHICLE_ID,
+  PUBLIC_TRANSPORT_CONTRACTS,
+  VehicleRegistryManager,
+} from '../../game/vehicle/vehicleManager';
+import {
+  buildConnectedTrafficRoute,
+  getDrivableRoadEdges,
+  getHighwaySpeedLimitMps,
+  planVehicleRoadRoute,
+  VehicleTrafficController,
+} from '../../game/vehicle/vehicleNavigation';
+import {
+  checkVehicleBuildingCollision,
+  resolveSafeVehicleExitPosition,
+  stepVehiclePhysics,
+} from '../../game/vehicle/vehiclePhysics';
+import {
+  VEHICLE_PAINT_OPTIONS,
+  VEHICLE_TRIM_FINISHES,
+  VEHICLE_WHEEL_FINISHES,
+  createDefaultCustomization,
+  createDefaultPhysicsConfig,
+} from '../../game/vehicle/vehicleTypes';
+
+function buildGrid(buildings: OsmBuilding[]): SpatialHashGrid<OsmBuilding> {
+  const grid = new SpatialHashGrid<OsmBuilding>(36);
+  for (const b of buildings) {
+    grid.insert(b, polygonBounds2D(b.footprint));
+  }
+  return grid;
+}
+
+function makeBuilding(id: string, cx: number, cz: number, halfSize: number): OsmBuilding {
+  return {
+    id,
+    osmId: Math.abs(id.split('').reduce((a, c) => a + c.charCodeAt(0), 0)) + 100,
+    name: `Building ${id}`,
+    category: 'office',
+    osmBuildingTag: 'office',
+    height: 16,
+    levels: 4,
+    heightEstimated: true,
+    roofShape: 'flat',
+    material: 'stone',
+    address: null,
+    coordinates: [
+      [-0.126, 51.503],
+      [-0.125, 51.503],
+      [-0.125, 51.504],
+      [-0.126, 51.504],
+    ],
+    footprint: [
+      [cx - halfSize, cz - halfSize],
+      [cx + halfSize, cz - halfSize],
+      [cx + halfSize, cz + halfSize],
+      [cx - halfSize, cz + halfSize],
+    ],
+    center: [cx, cz],
+    centerLatLon: [-0.1255, 51.5035],
+    enterable: true,
+    interiorTemplate: null,
+    source: 'test',
+  };
+}
+
+test('vehicle types & physics presets provide realistic differentiated specs', () => {
+  const sedan = createDefaultPhysicsConfig('sedan');
+  const hatch = createDefaultPhysicsConfig('hatchback');
+  const taxi = createDefaultPhysicsConfig('taxi');
+  assert.ok(sedan.maxForwardSpeedMps > hatch.maxForwardSpeedMps);
+  assert.ok(taxi.massKg > hatch.massKg);
+  assert.ok(VEHICLE_PAINT_OPTIONS.length >= 5);
+  assert.ok(VEHICLE_WHEEL_FINISHES.length >= 3);
+  assert.ok(VEHICLE_TRIM_FINISHES.length >= 2);
+  const custom = createDefaultCustomization('racing-green');
+  assert.equal(custom.paintId, 'racing-green');
+});
+
+test('vehicle registry prevents duplicate spawns, enforces single occupancy, and cleans chunk unload', () => {
+  const manager = new VehicleRegistryManager();
+  const s1 = manager.ensurePlayerSedan(LONDON_CHUNK.chunkId, 4, 8, 0.2);
+  const s2 = manager.ensurePlayerSedan(LONDON_CHUNK.chunkId, 5, 9, 0.2);
+  assert.equal(s1, s2);
+  assert.equal(manager.size, 1);
+
+  assert.equal(manager.enterVehicle(PLAYER_PRIMARY_VEHICLE_ID, 'player'), true);
+  // Second driver attempt rejected while already occupied
+  assert.equal(manager.enterVehicle(PLAYER_PRIMARY_VEHICLE_ID, 'npc-1'), false);
+
+  // Register ambient traffic car in chunk B and unload chunk B while keeping persistent primary sedan
+  manager.registerVehicle({
+    ...s1,
+    id: 'traffic-b-1',
+    chunkId: 'chunk-b',
+    persistent: false,
+    occupancy: 'npc',
+    driverId: 'driver-b',
+  });
+  const removed = manager.unloadChunkVehicles('chunk-b');
+  assert.deepEqual(removed, ['traffic-b-1']);
+  assert.ok(manager.getVehicle(PLAYER_PRIMARY_VEHICLE_ID));
+
+  // Unloading current chunk while player is driving MUST NOT evict the active vehicle
+  const removedCurrent = manager.unloadChunkVehicles(LONDON_CHUNK.chunkId);
+  assert.deepEqual(removedCurrent, []);
+  assert.ok(manager.getActivePlayerVehicle());
+});
+
+test('vehicle physics handles acceleration, steering, reverse, handbrake, wheel spin, and building collision', () => {
+  const manager = new VehicleRegistryManager();
+  const car = manager.ensurePlayerSedan(LONDON_CHUNK.chunkId, 0, 0, 0);
+  manager.enterVehicle(car.id, 'player');
+  const wall = makeBuilding('wall-ahead', 0, -14, 4);
+  const grid = buildGrid([wall]);
+
+  // Accelerate forward toward -Z
+  for (let i = 0; i < 30; i++) {
+    stepVehiclePhysics(car, { throttle: 1, brake: 0, steer: 0, handbrake: false }, grid, [], 500, 1 / 30);
+  }
+  assert.ok(car.speedMps > 3.5);
+  assert.ok(car.wheelSpinRad > 1);
+  assert.equal(car.gear, 'D');
+  assert.ok(car.z < -2);
+
+  // Drive straight into building footprint -> car must stop/rebound and stay outside wall
+  for (let i = 0; i < 120; i++) {
+    stepVehiclePhysics(car, { throttle: 1, brake: 0, steer: 0, handbrake: false }, grid, [], 500, 1 / 30);
+  }
+  assert.equal(
+    checkVehicleBuildingCollision(car.x, car.z, car.yaw, car.physics.halfWidthMeters, car.physics.halfLengthMeters, grid),
+    null
+  );
+
+  // Handbrake locks speed smoothly to zero & lights brake indicator
+  car.x = 20;
+  car.z = 20;
+  car.speedMps = 6;
+  for (let i = 0; i < 35; i++) {
+    stepVehiclePhysics(car, { throttle: 0, brake: 0, steer: 0, handbrake: true }, buildGrid([]), [], 500, 1 / 30);
+  }
+  assert.equal(car.speedMps, 0);
+  assert.equal(car.lighting.brakeLights, true);
+
+  // Reverse gear engages from rest
+  for (let i = 0; i < 25; i++) {
+    stepVehiclePhysics(car, { throttle: 0, brake: 1, steer: -0.6, handbrake: false }, buildGrid([]), [], 500, 1 / 30);
+  }
+  assert.ok(car.speedMps < -1);
+  assert.equal(car.gear, 'R');
+  assert.equal(car.lighting.reverseLights, true);
+  assert.ok(Math.abs(car.yaw) > 0.05);
+});
+
+test('safe exit position avoids blocked door sides and chooses open clearance', () => {
+  const manager = new VehicleRegistryManager();
+  const car = manager.ensurePlayerSedan(LONDON_CHUNK.chunkId, 0, 0, 0);
+  // Place a building tightly along the left (-X) side of the car at x=-2.4
+  const leftWall = makeBuilding('left-wall', -2.6, 0, 1.4);
+  const grid = buildGrid([leftWall]);
+  const exit = resolveSafeVehicleExitPosition(car, grid, [car]);
+  assert.ok(exit);
+  // Must choose +X (right passenger side) or front/rear rather than left wall x=-2.15
+  assert.ok(exit.x > -1.0);
+});
+
+test('road-aware traffic controller plans connected drivable routes on LONDON_CHUNK and respects following distance & LOD', () => {
+  const roadGraph = new RoadNavigationGraph();
+  roadGraph.addRoads(LONDON_CHUNK.roads, LONDON_CHUNK.chunkId);
+  const grid = buildGrid(LONDON_CHUNK.buildings);
+
+  const drivableEdges = getDrivableRoadEdges(roadGraph);
+  assert.ok(drivableEdges.length > 0);
+  assert.ok(getHighwaySpeedLimitMps('primary') > getHighwaySpeedLimitMps('living_street'));
+
+  const firstEdge = drivableEdges[0];
+  const patrol = buildConnectedTrafficRoute(firstEdge.fromNodeId, roadGraph, 42, 10);
+  assert.ok(patrol.length >= 2);
+  const explicitRoute = planVehicleRoadRoute(firstEdge.fromNodeId, firstEdge.toNodeId, roadGraph);
+  assert.ok(explicitRoute.length >= 2);
+
+  const trafficCtrl = new VehicleTrafficController(6);
+  const vehicles = trafficCtrl.createTrafficVehiclesForChunk(
+    LONDON_CHUNK,
+    roadGraph,
+    grid,
+    0,
+    0,
+    18 * 60,
+    'fog'
+  );
+  assert.ok(vehicles.length > 0 && vehicles.length <= 6);
+  assert.ok(vehicles.every((v) => v.occupancy === 'npc' && v.routeNodeIds.length >= 2));
+
+  // Verify night-time headlight activation and LOD classification
+  const stepStats = trafficCtrl.stepTraffic({
+    dt: 0.05,
+    gameTimeMinutes: 22 * 60,
+    weather: 'fog',
+    playerX: vehicles[0].x + 5,
+    playerZ: vehicles[0].z + 5,
+    playerVehicleId: null,
+    allVehicles: vehicles,
+    roadGraph,
+    buildingGrid: grid,
+  });
+  assert.equal(vehicles[0].lod, 'NEAR');
+  assert.equal(vehicles[0].lighting.headlights, true);
+  assert.ok(stepStats.nearCount >= 1);
+});
+
+test('vehicle customization and save/load persistence roundtrip preserves paint, wheels, and safe position', () => {
+  const manager = new VehicleRegistryManager();
+  const car = manager.ensurePlayerSedan(LONDON_CHUNK.chunkId, 12, -18, 0.75, true);
+  manager.enterVehicle(car.id, 'player');
+  manager.applyCustomization(car.id, {
+    paintId: 'racing-green',
+    wheelFinishId: 'brass',
+    trimFinishId: 'shadowline',
+    spoilerEnabled: true,
+  });
+  manager.toggleHeadlights(car.id); // toggles from true -> false
+  manager.toggleHeadlights(car.id); // false -> true
+
+  const exported = manager.exportPersistedVehicles(LONDON_CHUNK.origin.lat, LONDON_CHUNK.origin.lon);
+  assert.equal(exported.length, 1);
+  assert.equal(exported[0].customization.paintId, 'racing-green');
+  assert.equal(exported[0].customization.spoilerEnabled, true);
+  assert.equal(exported[0].headlights, true);
+  assert.equal(exported[0].occupiedByPlayer, true);
+
+  // Restore into a fresh manager
+  const restoredMgr = new VehicleRegistryManager();
+  const grid = buildGrid([]);
+  const count = restoredMgr.importPersistedVehicles(
+    exported,
+    LONDON_CHUNK.origin.lat,
+    LONDON_CHUNK.origin.lon,
+    LONDON_CHUNK.chunkId,
+    grid
+  );
+  assert.equal(count, 1);
+  const restored = restoredMgr.getVehicle(PLAYER_PRIMARY_VEHICLE_ID)!;
+  assert.equal(restored.customization.paintId, 'racing-green');
+  assert.equal(restored.customization.wheelFinishId, 'brass');
+  assert.equal(restored.customization.spoilerEnabled, true);
+  assert.ok(Math.abs(restored.x - 12) < 0.1);
+  assert.ok(Math.abs(restored.z - -18) < 0.1);
+  assert.equal(restoredMgr.getActivePlayerVehicleId(), PLAYER_PRIMARY_VEHICLE_ID);
+});
+
+test('public transport contracts honestly report unimplemented modal assets without fake functionality', () => {
+  assert.ok(PUBLIC_TRANSPORT_CONTRACTS.length === 3);
+  for (const contract of PUBLIC_TRANSPORT_CONTRACTS) {
+    assert.equal(contract.assetAvailable, false);
+    assert.ok(contract.unavailableReason && contract.unavailableReason.length > 0);
+  }
+});

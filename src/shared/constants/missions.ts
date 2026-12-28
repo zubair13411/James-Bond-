@@ -1,0 +1,178 @@
+import type { MissionRecord, NpcProfile, MapBookmark, JournalEntry } from '../types/atlas';
+
+export const INITIAL_MISSIONS: MissionRecord[] = [
+  {
+    id: 'ms-whitehall-ledger',
+    title: 'The Whitehall Courier',
+    regionId: 'england',
+    chunkId: 'england-london-whitehall',
+    locationLabel: 'Whitehall, London',
+    sender: 'Section Desk — Thames House',
+    priority: 'high',
+    briefing:
+      'An unscheduled diplomatic bag passed through the Whitehall corridor at dusk. Enter a neighbouring civic or commercial venue along Whitehall to inspect the area, then speak with Archivist Clara Mercer for a verbal note.',
+    context:
+      'Original test assignment built to validate mission acceptance, decline, building entry, interior exploration, and NPC conversation state transitions.',
+    status: 'incoming',
+    objectives: [
+      { id: 'obj-explore-whitehall', label: 'Explore the Whitehall street corridor', completed: false },
+      { id: 'obj-enter-building', label: 'Enter any accessible building in London', completed: false },
+      { id: 'obj-speak-npc', label: 'Speak with a contact or local NPC', completed: false },
+    ],
+    updatedAt: '2026-12-27T17:30:00Z',
+  },
+  {
+    id: 'ms-edinburgh-signal',
+    title: 'Old Town Quiet Hours',
+    regionId: 'scotland',
+    chunkId: 'scotland-edinburgh-oldtown',
+    locationLabel: 'Royal Mile, Edinburgh',
+    sender: 'Northern Liaison — Lothian',
+    priority: 'standard',
+    briefing:
+      'Travel north to the Edinburgh Old Town sector via the World Map. Walk past St Giles’ Cathedral and confirm local café and station foot traffic before nightfall.',
+    context:
+      'Cross-region test dossier linking England and Scotland OpenStreetMap chunks.',
+    status: 'incoming',
+    objectives: [
+      { id: 'obj-arrive-edi', label: 'Deploy to Royal Mile, Edinburgh', completed: false },
+      { id: 'obj-enter-edi', label: 'Enter an Old Town building interior', completed: false },
+    ],
+    updatedAt: '2026-12-27T17:45:00Z',
+  },
+  {
+    id: 'ms-archive-baseline',
+    title: 'Field Survey Baseline',
+    regionId: 'england',
+    chunkId: 'england-london-whitehall',
+    locationLabel: 'Westminster Sector',
+    sender: 'Field Survey Desk',
+    priority: 'standard',
+    briefing:
+      'Confirm that geographic coordinates, camera mode switching, and save slot persistence match field records.',
+    context: 'Completed onboarding baseline record.',
+    status: 'completed',
+    objectives: [
+      { id: 'obj-sync', label: 'Load verified OpenStreetMap England & Scotland datasets', completed: true },
+    ],
+    updatedAt: '2026-12-27T12:00:00Z',
+  },
+];
+
+export const INITIAL_NPC_PROFILES: NpcProfile[] = [
+  {
+    id: 'npc-clara-mercer',
+    name: 'Clara Mercer',
+    role: 'Civic Archivist',
+    category: 'story',
+    chunkId: 'england-london-whitehall',
+    personality: 'Measured, observant, sceptical of rushed assumptions.',
+    greeting: 'Quiet evening on Whitehall. If you are looking for the registry room, mind the west pavement.',
+    followUp: 'Most of the doors along this stretch open onto working interiors — feel free to step inside and look around.',
+    trustScore: 2,
+    encounters: 0,
+    scheduleSummary: '08:30 Whitehall corridor · 12:30 Café break · 17:30 Evening walk',
+    memoryNotes: ['Assigned to the Whitehall test district.'],
+  },
+  {
+    id: 'npc-david-hale',
+    name: 'David Hale',
+    role: 'Ministry Clerk',
+    category: 'office',
+    chunkId: 'england-london-whitehall',
+    personality: 'Pragmatic, concise, keeps strict hours.',
+    greeting: 'Everything runs on schedule along King Charles Street, even in this fog.',
+    followUp: 'I am heading back inside before the rain thickens.',
+    trustScore: 0,
+    encounters: 0,
+    scheduleSummary: '09:00 Desk work · 13:00 Embankment walk · 18:00 Departure',
+    memoryNotes: [],
+  },
+  {
+    id: 'npc-nadia-okafor',
+    name: 'Nadia Okafor',
+    role: 'Café Manager',
+    category: 'commercial',
+    chunkId: 'england-london-whitehall',
+    personality: 'Warm, attentive, notices regulars.',
+    greeting: 'Step out of the damp — tea is fresh inside whenever you have a minute.',
+    followUp: 'We see half the civil service through here between meetings.',
+    trustScore: 1,
+    encounters: 0,
+    scheduleSummary: '07:00 Open counter · 14:00 Restock · 19:00 Close',
+    memoryNotes: [],
+  },
+  {
+    id: 'npc-callum-fraser',
+    name: 'Callum Fraser',
+    role: 'Old Town Bookseller',
+    category: 'story',
+    chunkId: 'scotland-edinburgh-oldtown',
+    personality: 'Dry-witted, knowledgeable about Edinburgh alleys and closes.',
+    greeting: 'Mind the flagstones along High Street — they turn slick once the sea mist rolls up from the Forth.',
+    followUp: 'St Giles’ and Tron Kirk anchor the whole ridge; Waverley sits just down the steps north of here.',
+    trustScore: 2,
+    encounters: 0,
+    scheduleSummary: '09:00 High Street · 13:30 Parliament Square · 18:00 Lawnmarket',
+    memoryNotes: ['Northern liaison contact in Edinburgh Old Town.'],
+  },
+  {
+    id: 'npc-fiona-grant',
+    name: 'Fiona Grant',
+    role: 'Hotel Concierge',
+    category: 'commercial',
+    chunkId: 'scotland-edinburgh-oldtown',
+    personality: 'Composed, discreet, efficient.',
+    greeting: 'Good evening. Waverley arrivals are running quietly tonight.',
+    followUp: 'The lobby lounge stays lit well past dusk if you need a bearing on the Old Town.',
+    trustScore: 1,
+    encounters: 0,
+    scheduleSummary: '08:00 Reception desk · 16:00 Shift handover',
+    memoryNotes: [],
+  },
+];
+
+export const INITIAL_BOOKMARKS: MapBookmark[] = [
+  {
+    id: 'bm-london-whitehall',
+    label: 'Whitehall, London',
+    regionId: 'england',
+    lat: 51.50385,
+    lon: -0.1258,
+    chunkId: 'england-london-whitehall',
+  },
+  {
+    id: 'bm-edinburgh-oldtown',
+    label: 'Royal Mile, Edinburgh',
+    regionId: 'scotland',
+    lat: 55.95035,
+    lon: -3.1899,
+    chunkId: 'scotland-edinburgh-oldtown',
+  },
+  {
+    id: 'bm-glasgow-centre',
+    label: 'Glasgow',
+    regionId: 'scotland',
+    lat: 55.861,
+    lon: -4.251,
+  },
+  {
+    id: 'bm-manchester',
+    label: 'Manchester',
+    regionId: 'england',
+    lat: 53.4808,
+    lon: -2.2426,
+  },
+];
+
+export const INITIAL_JOURNAL: JournalEntry[] = [
+  {
+    id: 'jr-init-01',
+    kind: 'event',
+    title: 'Field Deployment Prepared',
+    subtitle: 'Whitehall Sector · England',
+    body: 'Verified OpenStreetMap geometry loaded for Whitehall (London) and Old Town (Edinburgh). Procedural building interiors remain labelled as fictional gameplay layouts.',
+    timestamp: '2026-12-27T17:20:00Z',
+    chunkId: 'england-london-whitehall',
+  },
+];

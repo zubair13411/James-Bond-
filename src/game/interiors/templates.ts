@@ -1,0 +1,182 @@
+import type { InteriorTemplateId, OsmBuilding } from '../../shared/types/atlas';
+import { footprintDimensions } from '../../geospatial/transforms';
+
+export interface InteriorProp {
+  id: string;
+  kind: 'counter' | 'table' | 'chair' | 'desk' | 'shelf' | 'sofa' | 'plinth' | 'lamp' | 'bed' | 'pillar' | 'reception' | 'plant';
+  x: number;
+  z: number;
+  w: number;
+  d: number;
+  h: number;
+  color: number;
+  rotY?: number;
+  collidable: boolean;
+}
+
+export interface InteriorNpcSlot {
+  id: string;
+  name: string;
+  role: string;
+  x: number;
+  z: number;
+  yaw: number;
+  pose: 'stand' | 'sit';
+  greeting: string;
+}
+
+export interface InteriorLayout {
+  buildingId: string;
+  buildingName: string;
+  templateId: InteriorTemplateId;
+  width: number;
+  depth: number;
+  ceilingHeight: number;
+  wallColor: number;
+  floorColor: number;
+  accentColor: number;
+  exitDoor: { x: number; z: number; w: number };
+  spawn: { x: number; z: number; yaw: number };
+  props: InteriorProp[];
+  npcs: InteriorNpcSlot[];
+  disclaimer: string;
+}
+
+/**
+ * Generates a deterministic category-specific fictional interior layout
+ * scaled to the actual imported OpenStreetMap building footprint.
+ */
+export function generateInteriorLayout(building: OsmBuilding): InteriorLayout {
+  const dims = footprintDimensions(building);
+  const width = Math.max(12, Math.min(26, Math.round(dims.width * 0.72)));
+  const depth = Math.max(12, Math.min(26, Math.round(dims.depth * 0.72)));
+  const templateId: InteriorTemplateId = building.interiorTemplate ?? 'office';
+  const buildingName = building.name ?? `${building.category.charAt(0).toUpperCase() + building.category.slice(1)} Building`;
+  const hw = width / 2;
+  const hd = depth / 2;
+
+  const props: InteriorProp[] = [];
+  const npcs: InteriorNpcSlot[] = [];
+
+  let ceilingHeight = 4.2;
+  let wallColor = 0x2a2926;
+  let floorColor = 0x3b3329;
+  let accentColor = 0xc6a667;
+
+  if (templateId === 'cafe') {
+    ceilingHeight = 3.8;
+    wallColor = 0x38322c;
+    floorColor = 0x5c4632;
+    props.push(
+      { id: 'c-counter', kind: 'counter', x: 0, z: -hd + 3.0, w: width * 0.56, d: 1.2, h: 1.05, color: 0x2b221c, collidable: true },
+      { id: 'c-shelf', kind: 'shelf', x: 0, z: -hd + 0.9, w: width * 0.52, d: 0.6, h: 2.3, color: 0x3a2e25, collidable: true }
+    );
+    for (let i = -1; i <= 1; i++) {
+      const tx = i * Math.min(3.8, width * 0.28);
+      props.push(
+        { id: `c-tbl-${i}`, kind: 'table', x: tx, z: 0.5, w: 1.2, d: 1.2, h: 0.78, color: 0x6a503a, collidable: true },
+        { id: `c-ch1-${i}`, kind: 'chair', x: tx - 0.95, z: 0.5, w: 0.5, d: 0.5, h: 0.48, color: 0x292623, collidable: false },
+        { id: `c-ch2-${i}`, kind: 'chair', x: tx + 0.95, z: 0.5, w: 0.5, d: 0.5, h: 0.48, color: 0x292623, collidable: false }
+      );
+    }
+    npcs.push(
+      { id: `${building.id}-barista`, name: 'Harriet Cole', role: 'Barista', x: 0, z: -hd + 1.9, yaw: 0, pose: 'stand', greeting: 'Welcome in — take any table near the window if you are waiting on someone.' },
+      { id: `${building.id}-patron`, name: 'Thomas Reid', role: 'Café Regular', x: -3.0, z: 0.5, yaw: Math.PI / 2, pose: 'sit', greeting: 'Always quiet this hour before the evening commute picks up.' }
+    );
+  } else if (templateId === 'restaurant') {
+    ceilingHeight = 4.4;
+    wallColor = 0x231e1d;
+    floorColor = 0x453528;
+    props.push(
+      { id: 'r-rec', kind: 'reception', x: -hw + 2.4, z: hd - 3.2, w: 1.8, d: 0.8, h: 1.05, color: 0x3b2c20, collidable: true },
+      { id: 'r-bar', kind: 'counter', x: 0, z: -hd + 2.4, w: width * 0.6, d: 1.1, h: 1.1, color: 0x2c1f19, collidable: true }
+    );
+    for (const rx of [-width * 0.27, width * 0.27]) {
+      for (const rz of [-1.8, 1.8]) {
+        props.push({ id: `r-t-${rx}-${rz}`, kind: 'table', x: rx, z: rz, w: 1.8, d: 1.1, h: 0.78, color: 0xd8d1c5, collidable: true });
+      }
+    }
+    npcs.push({ id: `${building.id}-host`, name: 'Martin Doyle', role: 'Floor Host', x: -hw + 2.4, z: hd - 2.1, yaw: 0, pose: 'stand', greeting: 'Evening service is open. Please keep to the main dining aisle.' });
+  } else if (templateId === 'hotel') {
+    ceilingHeight = 5.2;
+    wallColor = 0x292622;
+    floorColor = 0x3d3b37;
+    props.push(
+      { id: 'h-rec', kind: 'reception', x: 0, z: -hd + 3.2, w: Math.min(7, width * 0.5), d: 1.1, h: 1.08, color: 0x2b241d, collidable: true },
+      { id: 'h-sofa1', kind: 'sofa', x: -hw + 2.8, z: 0.5, w: 1.2, d: 3.4, h: 0.85, color: 0x4b3f35, collidable: true },
+      { id: 'h-sofa2', kind: 'sofa', x: hw - 2.8, z: 0.5, w: 1.2, d: 3.4, h: 0.85, color: 0x4b3f35, collidable: true },
+      { id: 'h-p1', kind: 'pillar', x: -hw + 3.2, z: -hd + 5.8, w: 0.7, d: 0.7, h: ceilingHeight, color: 0x5c574e, collidable: true },
+      { id: 'h-p2', kind: 'pillar', x: hw - 3.2, z: -hd + 5.8, w: 0.7, d: 0.7, h: ceilingHeight, color: 0x5c574e, collidable: true }
+    );
+    npcs.push({ id: `${building.id}-conc`, name: 'Hannah Brooks', role: 'Concierge', x: 0, z: -hd + 1.9, yaw: 0, pose: 'stand', greeting: 'Good evening. Messages for guests are held at the desk.' });
+  } else if (templateId === 'retail') {
+    ceilingHeight = 3.9;
+    wallColor = 0x313336;
+    floorColor = 0x4c4c48;
+    props.push(
+      { id: 's-chk', kind: 'counter', x: 0, z: hd - 3.6, w: 4.0, d: 0.9, h: 1.0, color: 0x25272b, collidable: true },
+      { id: 's-sh1', kind: 'shelf', x: -hw + 1.8, z: -1, w: 0.9, d: depth * 0.55, h: 2.0, color: 0x423d36, collidable: true },
+      { id: 's-sh2', kind: 'shelf', x: hw - 1.8, z: -1, w: 0.9, d: depth * 0.55, h: 2.0, color: 0x423d36, collidable: true },
+      { id: 's-sh3', kind: 'table', x: 0, z: -1.6, w: 3.2, d: 1.3, h: 0.9, color: 0x57524a, collidable: true }
+    );
+    npcs.push({ id: `${building.id}-clerk`, name: 'Daniel Ward', role: 'Shop Attendant', x: 0, z: hd - 2.6, yaw: Math.PI, pose: 'stand', greeting: 'Let me know if you need anything off the back shelving.' });
+  } else if (templateId === 'museum') {
+    ceilingHeight = 6.0;
+    wallColor = 0x2d2c2a;
+    floorColor = 0x56524b;
+    accentColor = 0xdfc389;
+    props.push(
+      { id: 'm-rec', kind: 'reception', x: 0, z: hd - 3.6, w: 4.2, d: 1.0, h: 1.02, color: 0x232220, collidable: true },
+      { id: 'm-pl1', kind: 'plinth', x: -width * 0.22, z: -1.6, w: 1.5, d: 1.5, h: 1.35, color: 0x6c675e, collidable: true },
+      { id: 'm-pl2', kind: 'plinth', x: width * 0.22, z: -1.6, w: 1.5, d: 1.5, h: 1.35, color: 0x6c675e, collidable: true },
+      { id: 'm-p1', kind: 'pillar', x: -hw + 2.5, z: -hd + 3.2, w: 0.85, d: 0.85, h: ceilingHeight, color: 0x69645c, collidable: true },
+      { id: 'm-p2', kind: 'pillar', x: hw - 2.5, z: -hd + 3.2, w: 0.85, d: 0.85, h: ceilingHeight, color: 0x69645c, collidable: true }
+    );
+    npcs.push(
+      { id: `${building.id}-curator`, name: 'Dr. Eleanor Shaw', role: 'Visitor Services', x: 0, z: hd - 2.5, yaw: Math.PI, pose: 'stand', greeting: 'Welcome to the main hall. This interior is a procedural representation of the public wing.' },
+      { id: `${building.id}-visitor`, name: 'Arthur Bennett', role: 'Visitor', x: -width * 0.22, z: 0.6, yaw: Math.PI, pose: 'stand', greeting: 'Remarkable masonry in these old civic halls.' }
+    );
+  } else if (templateId === 'residential') {
+    ceilingHeight = 3.2;
+    wallColor = 0x3b3833;
+    floorColor = 0x5c4b39;
+    props.push(
+      { id: 'res-sofa', kind: 'sofa', x: -hw + 2.4, z: -1.2, w: 1.1, d: 2.8, h: 0.82, color: 0x454b52, collidable: true },
+      { id: 'res-tbl', kind: 'table', x: -hw + 4.4, z: -1.2, w: 1.2, d: 1.6, h: 0.55, color: 0x362b21, collidable: true },
+      { id: 'res-bed', kind: 'bed', x: hw - 2.6, z: -hd + 2.6, w: 2.1, d: 2.4, h: 0.72, color: 0x6d6a64, collidable: true },
+      { id: 'res-shelf', kind: 'shelf', x: 0, z: -hd + 0.7, w: 3.0, d: 0.55, h: 2.0, color: 0x3b2f24, collidable: true }
+    );
+  } else {
+    // office
+    ceilingHeight = 3.8;
+    wallColor = 0x26292e;
+    floorColor = 0x34383f;
+    props.push(
+      { id: 'o-rec', kind: 'reception', x: 0, z: hd - 3.6, w: 4.4, d: 1.0, h: 1.05, color: 0x1f2125, collidable: true },
+      { id: 'o-d1', kind: 'desk', x: -width * 0.25, z: -1.5, w: 2.4, d: 1.0, h: 0.78, color: 0x4d4a44, collidable: true },
+      { id: 'o-d2', kind: 'desk', x: width * 0.25, z: -1.5, w: 2.4, d: 1.0, h: 0.78, color: 0x4d4a44, collidable: true },
+      { id: 'o-d3', kind: 'desk', x: 0, z: -hd + 2.6, w: 3.4, d: 1.1, h: 0.78, color: 0x3a3733, collidable: true }
+    );
+    npcs.push(
+      { id: `${building.id}-rec`, name: 'Rachel Hughes', role: 'Receptionist', x: 0, z: hd - 2.5, yaw: Math.PI, pose: 'stand', greeting: 'Good evening. Please sign in before moving past the atrium desk.' },
+      { id: `${building.id}-analyst`, name: 'Owen Davies', role: 'Desk Officer', x: -width * 0.25, z: -0.4, yaw: Math.PI, pose: 'stand', greeting: 'Quiet floor tonight — just wrapping up the regional ledger.' }
+    );
+  }
+
+  return {
+    buildingId: building.id,
+    buildingName,
+    templateId,
+    width,
+    depth,
+    ceilingHeight,
+    wallColor,
+    floorColor,
+    accentColor,
+    exitDoor: { x: 0, z: hd - 0.15, w: 2.4 },
+    spawn: { x: 0, z: hd - 2.0, yaw: 0 }, // Facing -Z into the room
+    props,
+    npcs,
+    disclaimer: 'Fictional procedural interior layout — not a verified real-world floor plan.',
+  };
+}

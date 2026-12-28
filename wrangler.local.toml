@@ -1,0 +1,40 @@
+# JAMES BOND — LOCAL ONLY Cloudflare Wrangler Simulation Config (Phase 02.3)
+#
+# LOCAL ONLY — NOT A REMOTE CLOUDFLARE RESOURCE.
+# No payment method or remote Cloudflare account is required when used with `--local`.
+# Production configuration remains untouched in `wrangler.toml`.
+#
+# Usage:
+#   npx wrangler d1 migrations apply james-bond-local-db --local --config wrangler.local.toml
+#   npx wrangler r2 object put james-bond-local-world/atlas/world/manifest.json --file=<PATH> --local --config wrangler.local.toml
+#   npx wrangler dev --config wrangler.local.toml --port 8787
+#
+# Never pass `--remote` or run `wrangler deploy` with this file.
+
+name = "james-bond-local"
+main = "workers/api/index.ts"
+compatibility_date = "2026-10-01"
+compatibility_flags = ["nodejs_compat"]
+
+[assets]
+directory = "./dist"
+binding = "ASSETS"
+not_found_handling = "single-page-application"
+run_worker_first = ["/api/*"]
+
+# LOCAL ONLY D1 Simulation — NOT A REMOTE CLOUDFLARE RESOURCE
+[[d1_databases]]
+binding = "ATLAS_DB"
+database_name = "james-bond-local-db"
+database_id = "00000000-0000-4000-8000-000000000001"
+migrations_dir = "migrations"
+
+# LOCAL ONLY R2 Simulation — NOT A REMOTE CLOUDFLARE RESOURCE
+[[r2_buckets]]
+binding = "ATLAS_WORLD_BUCKET"
+bucket_name = "james-bond-local-world"
+
+[vars]
+ENVIRONMENT = "local"
+WORLD_MANIFEST_VERSION = "2026-12-26-local"
+OSM_ATTRIBUTION = "© OpenStreetMap contributors"

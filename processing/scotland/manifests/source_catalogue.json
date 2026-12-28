@@ -1,0 +1,49 @@
+{
+  "sourcePageUrl": "https://download.geofabrik.de/europe/united-kingdom/scotland.html",
+  "fetchedAt": "2026-12-27T22:39:02.883Z",
+  "authoritativePbf": {
+    "url": "https://download.geofabrik.de/europe/united-kingdom/scotland/scotland-latest.osm.pbf",
+    "md5Url": "https://download.geofabrik.de/europe/united-kingdom/scotland/scotland-latest.osm.pbf.md5",
+    "reportedSizeText": "316.9 MiB",
+    "lastModified": "Sun, 27 Dec 2026 00:57:03 GMT",
+    "fileSizeBytes": 332343833
+  },
+  "shortbread": {
+    "regionId": "scotland",
+    "url": "https://download.geofabrik.de/europe/united-kingdom/scotland/scotland-shortbread-1.0.mbtiles",
+    "format": "mbtiles",
+    "reportedSizeText": "429 MB",
+    "lastModified": "2026-12-27T04:09:18+00:00",
+    "experimental": true,
+    "md5Url": null,
+    "usage": "maplibre-visual-only",
+    "note": "Experimental Geofabrik Shortbread vector tiles for MapLibre visualization ONLY; not a replacement for canonical OSM gameplay records."
+  },
+  "bboxJobPlan": [
+    {
+      "jobId": "scotland-01-borders",
+      "label": "Scottish Borders & Dumfries",
+      "bbox": "-5.50,54.60,-1.80,55.80"
+    },
+    {
+      "jobId": "scotland-02-central-belt",
+      "label": "Glasgow, Edinburgh & Central Belt",
+      "bbox": "-5.50,55.75,-2.10,56.35"
+    },
+    {
+      "jobId": "scotland-03-tayside-aberdeen",
+      "label": "Fife, Dundee & Aberdeenshire",
+      "bbox": "-4.20,56.30,-1.40,57.80"
+    },
+    {
+      "jobId": "scotland-04-highlands-west",
+      "label": "West Highlands & Inner Hebrides",
+      "bbox": "-8.70,55.50,-4.15,57.80"
+    },
+    {
+      "jobId": "scotland-05-north-islands",
+      "label": "Inverness, North Highlands, Orkney & Shetland",
+      "bbox": "-8.70,57.40,-0.65,60.95"
+    }
+  ]
+}

@@ -1,0 +1,246 @@
+{
+  "schemaVersion": "1.1.0",
+  "generatedAt": "2026-12-28T00:04:55.653Z",
+  "attribution": "© OpenStreetMap contributors",
+  "licence": "ODbL 1.0",
+  "licenceUrl": "https://www.openstreetmap.org/copyright",
+  "regionalSources": {
+    "england": {
+      "regionId": "england",
+      "name": "England",
+      "geofabrikUrl": "https://download.geofabrik.de/europe/united-kingdom/england/england-261226.osm.pbf",
+      "geofabrikPage": "https://download.geofabrik.de/europe/united-kingdom/england.html",
+      "fileSizeBytes": 1731006955,
+      "lastModified": "2026-12-27T00:55:14Z",
+      "osmTimestamp": "2026-12-26T21:21:21Z",
+      "replicationSequence": 5006,
+      "bounds": {
+        "south": 49.864,
+        "west": -6.418,
+        "north": 55.811,
+        "east": 1.763
+      },
+      "fullPbfStatus": "remote-verified-not-bundled",
+      "playableChunks": [
+        {
+          "chunkId": "england-cotswolds-bourton",
+          "city": "Bourton-on-the-Water",
+          "district": "High Street & River Windrush",
+          "bounds": {
+            "south": 51.8828,
+            "west": -1.7622,
+            "north": 51.8866,
+            "east": -1.7548
+          },
+          "status": "validated-playable",
+          "availabilityState": "PLAYABLE",
+          "projectionEpsg": "EPSG:27700",
+          "r2Key": "world/england/bourton-on-the-water/england-cotswolds-bourton/manifest.json",
+          "counts": {
+            "buildings": 241,
+            "enterableBuildings": 38,
+            "roads": 111,
+            "railways": 0,
+            "greenAreas": 3,
+            "waterAreas": 2,
+            "pois": 40
+          }
+        },
+        {
+          "chunkId": "england-london-trafalgar",
+          "city": "London",
+          "district": "Trafalgar Square & Charing Cross",
+          "bounds": {
+            "south": 51.506,
+            "west": -0.1292,
+            "north": 51.5094,
+            "east": -0.1232
+          },
+          "status": "validated-playable",
+          "availabilityState": "PLAYABLE",
+          "projectionEpsg": "EPSG:27700",
+          "r2Key": "world/england/london/england-london-trafalgar/manifest.json",
+          "counts": {
+            "buildings": 141,
+            "enterableBuildings": 69,
+            "roads": 569,
+            "railways": 26,
+            "greenAreas": 2,
+            "waterAreas": 0,
+            "pois": 89
+          }
+        },
+        {
+          "chunkId": "england-london-whitehall",
+          "city": "London",
+          "district": "Whitehall & Westminster",
+          "bounds": {
+            "south": 51.5015,
+            "west": -0.1288,
+            "north": 51.5062,
+            "east": -0.1228
+          },
+          "status": "validated-playable",
+          "availabilityState": "PLAYABLE",
+          "projectionEpsg": "EPSG:27700",
+          "r2Key": "world/england/london/england-london-whitehall/manifest.json",
+          "counts": {
+            "buildings": 70,
+            "enterableBuildings": 19,
+            "roads": 312,
+            "railways": 2,
+            "greenAreas": 9,
+            "waterAreas": 2,
+            "pois": 25
+          }
+        },
+        {
+          "chunkId": "england-manchester-civic",
+          "city": "Manchester",
+          "district": "St Peter’s Square & Albert Square",
+          "bounds": {
+            "south": 53.4772,
+            "west": -2.2478,
+            "north": 53.4806,
+            "east": -2.2412
+          },
+          "status": "validated-playable",
+          "availabilityState": "PLAYABLE",
+          "projectionEpsg": "EPSG:27700",
+          "r2Key": "world/england/manchester/england-manchester-civic/manifest.json",
+          "counts": {
+            "buildings": 137,
+            "enterableBuildings": 89,
+            "roads": 450,
+            "railways": 23,
+            "greenAreas": 0,
+            "waterAreas": 1,
+            "pois": 121
+          }
+        },
+        {
+          "chunkId": "england-york-ouse",
+          "city": "York",
+          "district": "Ouse Bridge & Riverfront",
+          "bounds": {
+            "south": 53.9566,
+            "west": -1.087,
+            "north": 53.9602,
+            "east": -1.0802
+          },
+          "status": "validated-playable",
+          "availabilityState": "PLAYABLE",
+          "projectionEpsg": "EPSG:27700",
+          "r2Key": "world/england/york/england-york-ouse/manifest.json",
+          "counts": {
+            "buildings": 132,
+            "enterableBuildings": 92,
+            "roads": 247,
+            "railways": 0,
+            "greenAreas": 6,
+            "waterAreas": 1,
+            "pois": 321
+          }
+        }
+      ],
+      "availabilityState": "DISCOVERED"
+    },
+    "scotland": {
+      "regionId": "scotland",
+      "name": "Scotland",
+      "geofabrikUrl": "https://download.geofabrik.de/europe/united-kingdom/scotland/scotland-261226.osm.pbf",
+      "geofabrikPage": "https://download.geofabrik.de/europe/united-kingdom/scotland/",
+      "fileSizeBytes": 332343833,
+      "lastModified": "2026-12-27T00:57:03Z",
+      "osmTimestamp": "2026-12-26T21:21:21Z",
+      "replicationSequence": 5006,
+      "bounds": {
+        "south": 54.633,
+        "west": -8.649,
+        "north": 60.861,
+        "east": -0.725
+      },
+      "fullPbfStatus": "remote-verified-not-bundled",
+      "playableChunks": [
+        {
+          "chunkId": "scotland-edinburgh-oldtown",
+          "city": "Edinburgh",
+          "district": "Old Town & Royal Mile",
+          "bounds": {
+            "south": 55.9485,
+            "west": -3.1932,
+            "north": 55.9522,
+            "east": -3.1866
+          },
+          "status": "validated-playable",
+          "availabilityState": "PLAYABLE",
+          "projectionEpsg": "EPSG:27700",
+          "r2Key": "world/scotland/edinburgh/scotland-edinburgh-oldtown/manifest.json",
+          "counts": {
+            "buildings": 227,
+            "enterableBuildings": 67,
+            "roads": 431,
+            "railways": 38,
+            "greenAreas": 13,
+            "waterAreas": 0,
+            "pois": 199
+          }
+        },
+        {
+          "chunkId": "scotland-glasgow-george",
+          "city": "Glasgow",
+          "district": "George Square & Merchant City",
+          "bounds": {
+            "south": 55.8594,
+            "west": -4.2535,
+            "north": 55.8628,
+            "east": -4.2468
+          },
+          "status": "validated-playable",
+          "availabilityState": "PLAYABLE",
+          "projectionEpsg": "EPSG:27700",
+          "r2Key": "world/scotland/glasgow/scotland-glasgow-george/manifest.json",
+          "counts": {
+            "buildings": 125,
+            "enterableBuildings": 51,
+            "roads": 162,
+            "railways": 25,
+            "greenAreas": 5,
+            "waterAreas": 0,
+            "pois": 105
+          }
+        },
+        {
+          "chunkId": "scotland-inverness-river",
+          "city": "Inverness",
+          "district": "River Ness & High Street",
+          "bounds": {
+            "south": 57.476,
+            "west": -4.2305,
+            "north": 57.4796,
+            "east": -4.2225
+          },
+          "status": "validated-playable",
+          "availabilityState": "PLAYABLE",
+          "projectionEpsg": "EPSG:27700",
+          "r2Key": "world/scotland/inverness/scotland-inverness-river/manifest.json",
+          "counts": {
+            "buildings": 111,
+            "enterableBuildings": 44,
+            "roads": 163,
+            "railways": 0,
+            "greenAreas": 0,
+            "waterAreas": 1,
+            "pois": 181
+          }
+        }
+      ],
+      "availabilityState": "DISCOVERED"
+    }
+  },
+  "settlementIndex": {
+    "total": 745,
+    "england": 519,
+    "scotland": 226
+  }
+}
