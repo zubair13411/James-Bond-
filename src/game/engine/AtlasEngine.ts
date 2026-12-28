@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { bindMocapClipsToHumanRig, retarget100StyleBvhClip } from '../animation/mocapPipeline';
 import { CinematicPostProcessing, DynamicReflectionProbe } from './CinematicRenderPipeline';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { clone as cloneSkinnedScene } from 'three/addons/utils/SkeletonUtils.js';
@@ -247,6 +248,8 @@ export class AtlasEngine {
   private currentLampLightIntensity = 18;
   private lastRainMode: 'none' | 'rain' | 'mist' = 'none';
 
+  private mocapAnimationClips: Partial<Record<'idle' | 'walk', THREE.AnimationClip>> = {};
+  private mocapLoadStarted = false;
   private playerRig: ArticulatedHuman;
   private vehicleLayerGroup = new THREE.Group();
   private vehicleRegistry = new VehicleRegistryManager();
@@ -518,6 +521,7 @@ export class AtlasEngine {
       contactShadowTex: this.materials.contactShadow,
     });
     this.scene.add(this.playerRig.root);
+    void this.load100StyleMocapClips();
 
     this.scene.add(this.exteriorGroup);
     this.scene.add(this.vehicleLayerGroup);
@@ -561,6 +565,40 @@ export class AtlasEngine {
 
     this.lastTimeMs = performance.now();
     this.tick();
+  }
+
+  private async load100StyleMocapClips(): Promise<void> {
+    if (this.mocapLoadStarted) return;
+    this.mocapLoadStarted = true;
+    try {
+      const [walkResponse, idleResponse] = await Promise.all([
+        fetch(new URL('/mocap/100style/neutral-forward-walk.bvh', window.location.href)),
+        fetch(new URL('/mocap/100style/neutral-idle.bvh', window.location.href)),
+      ]);
+      if (!walkResponse.ok || !idleResponse.ok) {
+        throw new Error('100STYLE BVH assets returned an HTTP error.');
+      }
+      const [walkText, idleText] = await Promise.all([walkResponse.text(), idleResponse.text()]);
+      const walk = retarget100StyleBvhClip(walkText, this.playerRig, '100style-neutral-walk');
+      const idle = retarget100StyleBvhClip(idleText, this.playerRig, '100style-neutral-idle');
+      if (this.disposed) return;
+
+      this.mocapAnimationClips = { walk: walk.clip, idle: idle.clip };
+      this.apply100StyleMocapToRig(this.playerRig);
+      for (const npc of this.exteriorNpcs) this.apply100StyleMocapToRig(npc.rig);
+      for (const npc of this.interiorNpcs) this.apply100StyleMocapToRig(npc.rig);
+      console.info(
+        '[100STYLE mocap] Loaded neutral walk/idle recordings and retargeted ' +
+        walk.mappedJointCount + ' joints at ' + walk.sourceFrameRate + ' fps.'
+      );
+    } catch (error) {
+      console.warn('[100STYLE mocap] Retargeting unavailable; procedural locomotion remains active.', error);
+    }
+  }
+
+  private apply100StyleMocapToRig(rig: ArticulatedHuman): void {
+    if (!this.mocapAnimationClips.idle && !this.mocapAnimationClips.walk) return;
+    bindMocapClipsToHumanRig(rig, this.mocapAnimationClips);
   }
 
   private async probeWebGpuCapability(): Promise<void> {
@@ -1184,6 +1222,7 @@ export class AtlasEngine {
         hairColor,
         contactShadowTex: this.materials.contactShadow,
       });
+      this.apply100StyleMocapToRig(rig);
       rig.root.position.set(safeX, 0, safeZ);
       this.exteriorGroup.add(rig.root);
 
@@ -1293,6 +1332,7 @@ export class AtlasEngine {
         hairColor,
         contactShadowTex: this.materials.contactShadow,
       });
+      this.apply100StyleMocapToRig(rig);
       rig.root.position.set(sx, 0, sz);
       this.exteriorGroup.add(rig.root);
 
@@ -1957,6 +1997,7 @@ export class AtlasEngine {
         accentColor: layout.accentColor,
         contactShadowTex: this.materials.contactShadow,
       });
+      this.apply100StyleMocapToRig(rig);
       rig.root.position.set(slot.x, slot.pose === 'sit' ? -0.35 : 0, slot.z);
       rig.root.rotation.y = slot.yaw;
       if (slot.pose === 'sit') {
