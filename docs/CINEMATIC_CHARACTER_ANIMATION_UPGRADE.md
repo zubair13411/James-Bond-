@@ -36,7 +36,7 @@ The unit test covers the 12-bone rig, walk/converse/sit transitions, facial gaze
 
 ## Explicit limitations — not a 100% AAA/mocap sign-off
 
-- The twelve-bone procedural hierarchy uses rigidly attached component meshes. It is not yet a continuous weighted SkinnedMesh character with production skin weights and smooth deformation at every joint.
+- The twelve-bone procedural hierarchy now binds body-part geometry to THREE.SkinnedMesh objects with normalized per-vertex skinIndex and skinWeight attributes. Each component currently has a single rigid bone influence; it is not yet a continuous character surface with blended multi-bone weights and smooth deformation across every joint.
 - Walk/run/sit/converse/greet motions are original procedural keyframed clips, not recorded motion-capture takes.
 - Imported GLTF clips are now supported, but the current external character GLBs have not been verified to contain compatible skeletons or nonviolent motion clips in the production browser.
 - Dialogue mouth cues are text-timed viseme approximations. They are not driven by a voice waveform, phoneme recognizer or timestamped audio viseme track.
