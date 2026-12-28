@@ -326,10 +326,11 @@ test('100STYLE BVH mocap retargets real neutral walk and idle recordings onto th
     assert.equal(rig.animationActions.walk.getClip().name, 'test-100style-walk');
     assert.equal(rig.animationActions.idle.getClip().name, 'test-100style-idle');
 
+    const leftLegBefore = rig.leftLeg.quaternion.clone();
     rig.animationActions.walk.reset().play();
     rig.mixer.update(0.35);
     assert.ok(rig.animationActions.walk.isRunning(), 'retargeted walk action must play on the bound character skeleton');
-    assert.ok(rig.skinnedMeshes[0].skeleton.bones.some((bone) => !bone.quaternion.equals(new THREE.Quaternion())));
+    assert.ok(rig.leftLeg.quaternion.angleTo(leftLegBefore) > 0.001, 'retargeted mocap must change a mapped target joint rotation');
   } finally {
     disposeHumanRig(rig);
   }
