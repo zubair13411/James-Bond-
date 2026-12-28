@@ -26,25 +26,36 @@ export function createHumanRig(options: {
 }): ArticulatedHuman {
   const root = new THREE.Group();
 
-  const coatMat = new THREE.MeshStandardMaterial({
+  const coatMat = new THREE.MeshPhysicalMaterial({
     color: options.coatColor,
-    roughness: 0.78,
-    metalness: 0.05,
+    roughness: 0.82,
+    metalness: 0.02,
+    sheen: 0.28,
+    sheenRoughness: 0.9,
+    clearcoat: 0.08,
+    clearcoatRoughness: 0.76,
   });
-  const trouserMat = new THREE.MeshStandardMaterial({
+  const trouserMat = new THREE.MeshPhysicalMaterial({
     color: options.trouserColor,
-    roughness: 0.85,
-    metalness: 0.04,
+    roughness: 0.88,
+    metalness: 0.01,
+    sheen: 0.12,
+    sheenRoughness: 0.94,
   });
-  const skinMat = new THREE.MeshStandardMaterial({
+  const skinMat = new THREE.MeshPhysicalMaterial({
     color: options.skinColor ?? 0xd8b499,
-    roughness: 0.62,
+    roughness: 0.72,
     metalness: 0.0,
+    sheen: 0.08,
+    sheenRoughness: 0.82,
+    clearcoat: 0.025,
   });
-  const shoeMat = new THREE.MeshStandardMaterial({
+  const shoeMat = new THREE.MeshPhysicalMaterial({
     color: 0x161618,
-    roughness: 0.38,
-    metalness: 0.15,
+    roughness: 0.32,
+    metalness: 0.08,
+    clearcoat: 0.34,
+    clearcoatRoughness: 0.28,
   });
   const hairMat = new THREE.MeshStandardMaterial({
     color: options.hairColor ?? 0x26211e,
@@ -78,10 +89,18 @@ export function createHumanRig(options: {
     const upper = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.78, 0.2), trouserMat);
     upper.position.y = -0.39;
     upper.castShadow = true;
-    const shoe = new THREE.Mesh(new THREE.BoxGeometry(0.19, 0.11, 0.29), shoeMat);
-    shoe.position.set(0, -0.825, -0.04);
-    shoe.castShadow = true;
-    pivot.add(upper, shoe);
+    const shoeUpper = new THREE.Mesh(new THREE.BoxGeometry(0.19, 0.105, 0.29), shoeMat);
+    shoeUpper.position.set(0, -0.81, -0.04);
+    shoeUpper.castShadow = true;
+    const sole = new THREE.Mesh(
+      new THREE.BoxGeometry(0.195, 0.035, 0.31),
+      new THREE.MeshStandardMaterial({ color: 0x08090b, roughness: 0.92 })
+    );
+    sole.position.set(0, -0.872, -0.04);
+    const toeCap = new THREE.Mesh(new THREE.SphereGeometry(0.092, 12, 8), shoeMat);
+    toeCap.scale.set(1, 0.58, 1.28);
+    toeCap.position.set(0, -0.805, -0.135);
+    pivot.add(upper, shoeUpper, sole, toeCap);
     return pivot;
   };
   const leftLeg = makeLeg(-0.12);
@@ -115,6 +134,97 @@ export function createHumanRig(options: {
   hair.rotation.x = 0.12;
 
   torso.add(coatSkirt, chest, lapel, collar, neck, head, hair);
+
+  // Distinct facial planes and features keep close-up characters from reading as
+  // featureless spheres. The protagonist receives the full bespoke detail pass.
+  if (options.isProtagonist) {
+    const eyeWhiteMat = new THREE.MeshPhysicalMaterial({ color: 0xe8e5de, roughness: 0.24, clearcoat: 0.2 });
+    const irisMat = new THREE.MeshPhysicalMaterial({ color: 0x4d625f, roughness: 0.2, metalness: 0.02 });
+    const pupilMat = new THREE.MeshBasicMaterial({ color: 0x101318 });
+    const browMat = new THREE.MeshStandardMaterial({ color: options.hairColor ?? 0x26211e, roughness: 0.92 });
+    const mouthMat = new THREE.MeshStandardMaterial({ color: 0x593c36, roughness: 0.78 });
+    const earGeo = new THREE.SphereGeometry(0.031, 12, 10);
+    const eyeGeo = new THREE.SphereGeometry(0.023, 14, 12);
+    const irisGeo = new THREE.SphereGeometry(0.012, 12, 10);
+    const pupilGeo = new THREE.SphereGeometry(0.006, 10, 8);
+    for (const side of [-1, 1]) {
+      const ear = new THREE.Mesh(earGeo, skinMat);
+      ear.position.set(side * 0.119, 0.835, -0.004);
+      ear.scale.set(0.8, 1.0, 0.62);
+      torso.add(ear);
+
+      const eye = new THREE.Mesh(eyeGeo, eyeWhiteMat);
+      eye.position.set(side * 0.044, 0.86, -0.105);
+      eye.scale.set(1.0, 0.78, 0.55);
+      torso.add(eye);
+      const iris = new THREE.Mesh(irisGeo, irisMat);
+      iris.position.set(side * 0.044, 0.86, -0.12);
+      torso.add(iris);
+      const pupil = new THREE.Mesh(pupilGeo, pupilMat);
+      pupil.position.set(side * 0.044, 0.86, -0.13);
+      torso.add(pupil);
+
+      const brow = new THREE.Mesh(new THREE.BoxGeometry(0.058, 0.012, 0.018), browMat);
+      brow.position.set(side * 0.045, 0.895, -0.105);
+      brow.rotation.z = side * -0.08;
+      torso.add(brow);
+
+      const sideburn = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.09, 0.07), hairMat);
+      sideburn.position.set(side * 0.105, 0.79, 0.005);
+      torso.add(sideburn);
+    }
+
+    const nose = new THREE.Mesh(new THREE.SphereGeometry(0.027, 12, 10), skinMat);
+    nose.position.set(0, 0.818, -0.139);
+    nose.scale.set(0.72, 1.0, 0.72);
+    torso.add(nose);
+    const mouth = new THREE.Mesh(new THREE.BoxGeometry(0.047, 0.009, 0.009), mouthMat);
+    mouth.position.set(0, 0.775, -0.126);
+    torso.add(mouth);
+    const lowerLip = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.006, 0.008), skinMat);
+    lowerLip.position.set(0, 0.765, -0.123);
+    torso.add(lowerLip);
+
+    // Tailored shirt front, tie, lapels, buttons and pocket welt.
+    const shirt = new THREE.Mesh(
+      new THREE.BoxGeometry(0.17, 0.39, 0.035),
+      new THREE.MeshStandardMaterial({ color: 0xe8e3d8, roughness: 0.76 })
+    );
+    shirt.position.set(0, 0.36, -0.145);
+    torso.add(shirt);
+    const tie = new THREE.Mesh(
+      new THREE.BoxGeometry(0.055, 0.31, 0.025),
+      new THREE.MeshPhysicalMaterial({ color: 0x6e2928, roughness: 0.34, sheen: 0.16 })
+    );
+    tie.position.set(0, 0.37, -0.17);
+    torso.add(tie);
+    const tieKnot = new THREE.Mesh(new THREE.SphereGeometry(0.035, 10, 8), tie.material);
+    tieKnot.position.set(0, 0.56, -0.17);
+    tieKnot.scale.set(0.82, 0.62, 0.65);
+    torso.add(tieKnot);
+
+    const lapelLeft = new THREE.Mesh(new THREE.BoxGeometry(0.105, 0.31, 0.035), trimMat);
+    lapelLeft.position.set(-0.095, 0.46, -0.17);
+    lapelLeft.rotation.z = 0.22;
+    const lapelRight = lapelLeft.clone();
+    lapelRight.position.x = 0.095;
+    lapelRight.rotation.z = -0.22;
+    torso.add(lapelLeft, lapelRight);
+
+    const buttonMat = new THREE.MeshStandardMaterial({ color: 0xb49a6b, metalness: 0.72, roughness: 0.28 });
+    for (let i = 0; i < 3; i++) {
+      const button = new THREE.Mesh(new THREE.SphereGeometry(0.012, 8, 6), buttonMat);
+      button.position.set(0.075, 0.27 - i * 0.075, -0.174);
+      torso.add(button);
+    }
+    const pocket = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.012, 0.022), trimMat);
+    pocket.position.set(0.145, 0.47, -0.15);
+    torso.add(pocket);
+    const pocketSquare = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.035, 0.012),
+      new THREE.MeshStandardMaterial({ color: 0xe8e3d8, roughness: 0.72 }));
+    pocketSquare.position.set(0.14, 0.495, -0.164);
+    torso.add(pocketSquare);
+  }
 
   if (options.isProtagonist) {
     // Subtle ivory collar shirt & shoulder strap silhouette read
