@@ -122,7 +122,12 @@ function bindBoneWeightedSkinnedMeshes(
 
     const originalBasePosition = source.userData.basePosition;
     if (originalBasePosition instanceof THREE.Vector3) {
-      skinned.userData.basePosition = originalBasePosition.clone().applyMatrix4(meshToRoot).sub(center);
+      const parentMatrixWorld = source.parent?.matrixWorld ?? root.matrixWorld;
+      skinned.userData.basePosition = originalBasePosition
+        .clone()
+        .applyMatrix4(parentMatrixWorld)
+        .applyMatrix4(rootInverse)
+        .sub(center);
     }
     if (typeof source.userData.openScaleY === 'number') {
       // The source scale is baked into the bind geometry; expressions now animate a unit scale.
