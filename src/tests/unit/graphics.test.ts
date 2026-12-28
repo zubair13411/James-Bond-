@@ -336,7 +336,8 @@ test('humanoid bone rig blends locomotion, conversational gestures, gaze and fac
       if (usedInfluences > 1) blendedVertexCount++;
       for (let slot = 0; slot < 4; slot++) {
         if (vertexWeights[slot] > 0.0001) {
-          assert.ok(indices.getComponent(vertex, slot) < rig.skeleton.bones.length);
+          const boneIndex = [indices.getX(vertex), indices.getY(vertex), indices.getZ(vertex), indices.getW(vertex)][slot];
+          assert.ok(boneIndex < rig.skeleton.bones.length);
         }
       }
     }
