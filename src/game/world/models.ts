@@ -25,8 +25,14 @@ export interface ArticulatedHuman {
   activeAnimation: HumanAnimationState | null;
   leftLeg: THREE.Bone;
   rightLeg: THREE.Bone;
+  leftCalf: THREE.Bone;
+  rightCalf: THREE.Bone;
+  leftFoot: THREE.Bone;
+  rightFoot: THREE.Bone;
   leftArm: THREE.Bone;
   rightArm: THREE.Bone;
+  leftForearm: THREE.Bone;
+  rightForearm: THREE.Bone;
   torso: THREE.Bone;
   headBone: THREE.Bone;
   eyeMeshes: THREE.Mesh[];
@@ -110,31 +116,53 @@ export function createHumanRig(options: {
 
   // Pelvis / legs pivot at hip height (y = 0.88)
   const makeLeg = (offsetX: number) => {
-    const pivot = new THREE.Bone();
-    pivot.name = offsetX < 0 ? 'leftLeg' : 'rightLeg';
-    pivot.position.set(offsetX, 0.88, 0);
-    const upper = new THREE.Mesh(new THREE.CapsuleGeometry(0.096, 0.56, 5, 14), trouserMat);
-    upper.position.y = -0.39;
+    const side = offsetX < 0 ? 'left' : 'right';
+    const thigh = new THREE.Bone();
+    thigh.name = `${side}Leg`;
+    thigh.position.set(offsetX, 0.88, 0);
+
+    const upper = new THREE.Mesh(new THREE.CapsuleGeometry(0.094, 0.22, 5, 14), trouserMat);
+    upper.position.y = -0.205;
     upper.scale.set(1.02, 1.0, 0.96);
     upper.castShadow = true;
+
+    const calf = new THREE.Bone();
+    calf.name = `${side}Calf`;
+    calf.position.y = -0.405;
+    const lower = new THREE.Mesh(new THREE.CapsuleGeometry(0.078, 0.24, 5, 12), trouserMat);
+    lower.position.y = -0.19;
+    lower.castShadow = true;
+
+    const foot = new THREE.Bone();
+    foot.name = `${side}Foot`;
+    foot.position.y = -0.39;
     const shoeUpper = new THREE.Mesh(new THREE.CapsuleGeometry(0.075, 0.12, 4, 12), shoeMat);
     shoeUpper.scale.set(1.28, 0.7, 1.75);
     shoeUpper.rotation.x = Math.PI / 2;
-    shoeUpper.position.set(0, -0.81, -0.055);
+    shoeUpper.position.set(0, -0.025, -0.055);
     shoeUpper.castShadow = true;
     const sole = new THREE.Mesh(
       new THREE.BoxGeometry(0.195, 0.035, 0.31),
       new THREE.MeshStandardMaterial({ color: 0x08090b, roughness: 0.92 })
     );
-    sole.position.set(0, -0.872, -0.04);
+    sole.position.set(0, -0.085, -0.04);
     const toeCap = new THREE.Mesh(new THREE.SphereGeometry(0.092, 12, 8), shoeMat);
     toeCap.scale.set(1, 0.58, 1.28);
-    toeCap.position.set(0, -0.805, -0.135);
-    pivot.add(upper, shoeUpper, sole, toeCap);
-    return pivot;
+    toeCap.position.set(0, -0.018, -0.135);
+
+    thigh.add(upper, calf);
+    calf.add(lower, foot);
+    foot.add(shoeUpper, sole, toeCap);
+    return { thigh, calf, foot };
   };
-  const leftLeg = makeLeg(-0.12);
-  const rightLeg = makeLeg(0.12);
+  const leftLegRig = makeLeg(-0.12);
+  const rightLegRig = makeLeg(0.12);
+  const leftLeg = leftLegRig.thigh;
+  const rightLeg = rightLegRig.thigh;
+  const leftCalf = leftLegRig.calf;
+  const rightCalf = rightLegRig.calf;
+  const leftFoot = leftLegRig.foot;
+  const rightFoot = rightLegRig.foot;
   root.add(leftLeg, rightLeg);
 
   // Torso group
@@ -369,29 +397,45 @@ export function createHumanRig(options: {
 
   // Arms pivot at shoulder
   const makeArm = (offsetX: number) => {
-    const pivot = new THREE.Bone();
-    pivot.name = offsetX < 0 ? 'leftArm' : 'rightArm';
-    pivot.position.set(offsetX, 0.54, 0);
-    const sleeve = new THREE.Mesh(new THREE.CapsuleGeometry(0.072, 0.34, 5, 12), coatMat);
-    sleeve.position.y = -0.24;
-    sleeve.rotation.z = offsetX < 0 ? 0.035 : -0.035;
-    sleeve.castShadow = true;
-    const cuff = new THREE.Mesh(new THREE.TorusGeometry(0.071, 0.012, 6, 14), trimMat);
+    const side = offsetX < 0 ? 'left' : 'right';
+    const shoulder = new THREE.Bone();
+    shoulder.name = `${side}Arm`;
+    shoulder.position.set(offsetX, 0.54, 0);
+    const upperSleeve = new THREE.Mesh(new THREE.CapsuleGeometry(0.068, 0.16, 5, 12), coatMat);
+    upperSleeve.position.y = -0.13;
+    upperSleeve.rotation.z = offsetX < 0 ? 0.035 : -0.035;
+    upperSleeve.castShadow = true;
+
+    const forearm = new THREE.Bone();
+    forearm.name = `${side}Forearm`;
+    forearm.position.y = -0.3;
+    const lowerSleeve = new THREE.Mesh(new THREE.CapsuleGeometry(0.062, 0.18, 5, 12), coatMat);
+    lowerSleeve.position.y = -0.135;
+    lowerSleeve.castShadow = true;
+    const cuff = new THREE.Mesh(new THREE.TorusGeometry(0.061, 0.01, 6, 14), trimMat);
     cuff.rotation.x = Math.PI / 2;
-    cuff.position.y = -0.445;
+    cuff.position.y = -0.25;
     const hand = new THREE.Mesh(new THREE.SphereGeometry(0.055, 14, 12), skinMat);
     hand.scale.set(0.88, 1.0, 0.82);
-    hand.position.y = -0.53;
+    hand.position.y = -0.29;
     handMeshes.push(hand);
-    pivot.add(sleeve, cuff, hand);
-    return pivot;
+    shoulder.add(upperSleeve, forearm);
+    forearm.add(lowerSleeve, cuff, hand);
+    return { shoulder, forearm };
   };
-  const leftArm = makeArm(-0.29);
-  const rightArm = makeArm(0.29);
+  const leftArmRig = makeArm(-0.29);
+  const rightArmRig = makeArm(0.29);
+  const leftArm = leftArmRig.shoulder;
+  const rightArm = rightArmRig.shoulder;
+  const leftForearm = leftArmRig.forearm;
+  const rightForearm = rightArmRig.forearm;
   torso.add(leftArm, rightArm);
 
   root.add(torso);
-  const bones = [torso, leftLeg, rightLeg, leftArm, rightArm, headBone];
+  const bones = [
+    torso, leftLeg, rightLeg, leftCalf, rightCalf, leftFoot, rightFoot,
+    leftArm, rightArm, leftForearm, rightForearm, headBone,
+  ];
   const skeleton = new THREE.Skeleton(bones);
   skeleton.calculateInverses();
   const mixer = new THREE.AnimationMixer(root);
@@ -410,6 +454,8 @@ export function createHumanRig(options: {
       track('rightLeg.rotation[x]', [0, 0.25, 0.5, 0.75, 1], [0, -0.48, 0, 0.48, 0]),
       track('leftArm.rotation[x]', [0, 0.25, 0.5, 0.75, 1], [0, -0.34, 0, 0.34, 0]),
       track('rightArm.rotation[x]', [0, 0.25, 0.5, 0.75, 1], [0, 0.34, 0, -0.34, 0]),
+      track('leftForearm.rotation[x]', [0, 0.5, 1], [0, -0.12, 0]),
+      track('rightForearm.rotation[x]', [0, 0.5, 1], [0, -0.12, 0]),
       track('spine.position[y]', [0, 0.25, 0.5, 0.75, 1], [0.88, 0.916, 0.88, 0.916, 0.88]),
       track('spine.rotation[x]', [0, 0.5, 1], [0.025, 0.025, 0.025]),
     ]),
@@ -418,6 +464,10 @@ export function createHumanRig(options: {
       track('rightLeg.rotation[x]', [0, 0.18, 0.36, 0.54, 0.72], [0, -0.78, 0, 0.78, 0]),
       track('leftArm.rotation[x]', [0, 0.18, 0.36, 0.54, 0.72], [0, -0.58, 0, 0.58, 0]),
       track('rightArm.rotation[x]', [0, 0.18, 0.36, 0.54, 0.72], [0, 0.58, 0, -0.58, 0]),
+      track('leftForearm.rotation[x]', [0, 0.36, 0.72], [0, -0.28, 0]),
+      track('rightForearm.rotation[x]', [0, 0.36, 0.72], [0, -0.28, 0]),
+      track('leftCalf.rotation[x]', [0, 0.18, 0.36, 0.54, 0.72], [0, 0.28, 0, 0.28, 0]),
+      track('rightCalf.rotation[x]', [0, 0.18, 0.36, 0.54, 0.72], [0, 0.28, 0, 0.28, 0]),
       track('spine.position[y]', [0, 0.18, 0.36, 0.54, 0.72], [0.88, 0.935, 0.88, 0.935, 0.88]),
       track('spine.rotation[x]', [0, 0.36, 0.72], [0.11, 0.11, 0.11]),
     ]),
@@ -426,17 +476,24 @@ export function createHumanRig(options: {
       track('rightLeg.rotation[x]', [0, 0.9, 1.8], [0, 0.8, 0.8]),
       track('leftArm.rotation[x]', [0, 0.9, 1.8], [0, 0.22, 0.22]),
       track('rightArm.rotation[x]', [0, 0.9, 1.8], [0, 0.22, 0.22]),
+      track('leftCalf.rotation[x]', [0, 0.9, 1.8], [0, 0.56, 0.56]),
+      track('rightCalf.rotation[x]', [0, 0.9, 1.8], [0, 0.56, 0.56]),
+      track('leftForearm.rotation[x]', [0, 0.9, 1.8], [0, -0.24, -0.24]),
+      track('rightForearm.rotation[x]', [0, 0.9, 1.8], [0, -0.24, -0.24]),
       track('spine.rotation[x]', [0, 0.9, 1.8], [0, -0.045, -0.045]),
     ]),
     converse: new THREE.AnimationClip('converse', 2.2, [
       track('rightArm.rotation[x]', [0, 0.35, 0.8, 1.2, 1.7, 2.2], [-0.05, -0.5, -0.72, -0.34, -0.58, -0.05]),
       track('leftArm.rotation[x]', [0, 0.55, 1.1, 1.65, 2.2], [0, -0.16, -0.3, -0.12, 0]),
+      track('rightForearm.rotation[x]', [0, 0.55, 1.1, 1.65, 2.2], [0, -0.58, -0.36, -0.52, 0]),
+      track('leftForearm.rotation[x]', [0, 0.55, 1.1, 1.65, 2.2], [0, -0.22, -0.42, -0.18, 0]),
       track('head.rotation[x]', [0, 0.55, 1.1, 1.65, 2.2], [0, -0.045, 0.035, -0.025, 0]),
       track('spine.rotation[z]', [0, 1.1, 2.2], [0, 0.018, 0]),
     ]),
     greet: new THREE.AnimationClip('greet', 1.25, [
       track('rightArm.rotation[x]', [0, 0.2, 0.55, 0.9, 1.25], [0, -1.75, -2.05, -1.78, -0.15]),
       track('rightArm.rotation[z]', [0, 0.2, 0.55, 0.9, 1.25], [0, -0.08, 0.07, -0.06, 0]),
+      track('rightForearm.rotation[z]', [0, 0.2, 0.55, 0.9, 1.25], [0, -0.38, 0.42, -0.3, 0]),
       track('head.rotation[x]', [0, 0.6, 1.25], [0, -0.04, 0]),
     ]),
   };
@@ -449,7 +506,8 @@ export function createHumanRig(options: {
 
   return {
     root, skeleton, mixer, animationActions, activeAnimation: null,
-    leftLeg, rightLeg, leftArm, rightArm, torso, headBone,
+    leftLeg, rightLeg, leftCalf, rightCalf, leftFoot, rightFoot,
+    leftArm, rightArm, leftForearm, rightForearm, torso, headBone,
     eyeMeshes, pupilMeshes, browMeshes, handMeshes, mouthMesh, jawMesh,
     blinkOffset: root.id * 0.37,
   };
