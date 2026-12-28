@@ -305,7 +305,11 @@ test('humanoid bone rig blends locomotion, conversational gestures, gaze and fac
     trouserColor: 0x17191e,
   });
 
-  assert.equal(rig.skeleton.bones.length, 6);
+  assert.equal(rig.skeleton.bones.length, 12);
+  assert.ok(rig.leftCalf.isBone);
+  assert.ok(rig.rightCalf.isBone);
+  assert.ok(rig.leftForearm.isBone);
+  assert.ok(rig.rightForearm.isBone);
   assert.ok(rig.eyeMeshes.length >= 2);
   assert.ok(rig.pupilMeshes.length >= 4);
   assert.ok(rig.mouthMesh);
