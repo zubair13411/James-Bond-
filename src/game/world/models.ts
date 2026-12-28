@@ -13,6 +13,7 @@ export interface ArticulatedHuman {
   leftArm: THREE.Object3D;
   rightArm: THREE.Object3D;
   torso: THREE.Object3D;
+  eyeMeshes: THREE.Mesh[];
 }
 
 export function createHumanRig(options: {
@@ -115,6 +116,7 @@ export function createHumanRig(options: {
 
   // Torso group
   const torso = new THREE.Group();
+  const eyeMeshes: THREE.Mesh[] = [];
   torso.position.y = 0.88;
 
   const coatSkirt = new THREE.Mesh(new THREE.CylinderGeometry(0.205, 0.235, 0.28, 20, 1), coatMat);
@@ -170,6 +172,8 @@ export function createHumanRig(options: {
       const eye = new THREE.Mesh(eyeGeo, eyeWhiteMat);
       eye.position.set(side * 0.044, 0.86, -0.105);
       eye.scale.set(1.0, 0.78, 0.55);
+      eye.userData.openScaleY = 0.78;
+      eyeMeshes.push(eye);
       torso.add(eye);
       const iris = new THREE.Mesh(irisGeo, irisMat);
       iris.position.set(side * 0.044, 0.86, -0.12);
@@ -194,7 +198,30 @@ export function createHumanRig(options: {
     const nose = new THREE.Mesh(new THREE.SphereGeometry(0.027, 16, 12), skinMat);
     nose.position.set(0, 0.818, -0.145);
     nose.scale.set(0.76, 0.9, 0.76);
-    torso.add(noseBridge, nose);
+    const jaw = new THREE.Mesh(new THREE.SphereGeometry(0.092, 18, 14), skinMat);
+    jaw.scale.set(0.82, 0.56, 0.7);
+    jaw.position.set(0, 0.79, -0.035);
+    const chin = new THREE.Mesh(new THREE.SphereGeometry(0.038, 14, 10), skinMat);
+    chin.scale.set(1.0, 0.7, 0.6);
+    chin.position.set(0, 0.775, -0.105);
+    torso.add(jaw, chin, noseBridge, nose);
+
+    // Short swept hair locks break up the cap silhouette with fine, directional strands.
+    const hairLockPaths = [
+      [[-0.09, 0.925, 0.015], [-0.075, 0.98, -0.012], [-0.035, 0.988, -0.055], [-0.012, 0.96, -0.092]],
+      [[-0.055, 0.94, 0.032], [-0.03, 0.991, 0.005], [0.005, 0.994, -0.04], [0.028, 0.962, -0.087]],
+      [[-0.02, 0.944, 0.038], [0.01, 0.993, 0.012], [0.042, 0.986, -0.032], [0.055, 0.954, -0.078]],
+      [[0.022, 0.943, 0.034], [0.05, 0.985, 0.004], [0.083, 0.972, -0.034], [0.09, 0.93, -0.07]],
+      [[-0.105, 0.89, 0.02], [-0.122, 0.915, -0.018], [-0.116, 0.884, -0.07]],
+      [[0.105, 0.89, 0.02], [0.122, 0.915, -0.018], [0.116, 0.884, -0.07]],
+    ];
+    for (const path of hairLockPaths) {
+      const curve = new THREE.CatmullRomCurve3(path.map(([x, y, z]) => new THREE.Vector3(x, y, z)));
+      const strand = new THREE.Mesh(new THREE.TubeGeometry(curve, 10, 0.008, 5, false), hairMat);
+      strand.castShadow = true;
+      torso.add(strand);
+    }
+
     const mouth = new THREE.Mesh(new THREE.CapsuleGeometry(0.005, 0.035, 3, 8), mouthMat);
     mouth.rotation.z = Math.PI / 2;
     mouth.position.set(0, 0.775, -0.13);
@@ -277,7 +304,7 @@ export function createHumanRig(options: {
   torso.add(leftArm, rightArm);
 
   root.add(torso);
-  return { root, leftLeg, rightLeg, leftArm, rightArm, torso };
+  return { root, leftLeg, rightLeg, leftArm, rightArm, torso, eyeMeshes };
 }
 
 export function createStreetLamp(): THREE.Group {

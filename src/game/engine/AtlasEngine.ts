@@ -181,6 +181,7 @@ export class AtlasEngine {
   private postProcessing: CinematicPostProcessing | null = null;
   private reflectionProbe: DynamicReflectionProbe | null = null;
   private reflectionProbeAccum = 0;
+  private reflectionProbeIntervalSec = 5;
   private reflectionsEnabled = false;
   private materials: WorldMaterialLibrary;
   private sharedMaterials = new Set<THREE.Material>();
@@ -240,6 +241,7 @@ export class AtlasEngine {
   private trafficController = new VehicleTrafficController(8);
   private vehicleRigs = new Map<string, ArticulatedVehicleRig>();
   private indicatorBlinkAccum = 0;
+  private playerBlinkAccum = 0;
 
   private activeChunk: WorldChunkData;
   private worldOrigin: { lat: number; lon: number };
@@ -420,7 +422,20 @@ export class AtlasEngine {
         const width = Math.max(1, container.clientWidth);
         const height = Math.max(1, container.clientHeight);
         this.postProcessing = new CinematicPostProcessing(this.renderer, this.scene, this.camera, width, height);
-        this.reflectionProbe = new DynamicReflectionProbe(this.renderer, this.scene, 128);
+        const effectivePreset = resolveEffectiveGraphics(
+          initialSettings,
+          {
+            isSoftwareGl: this.capabilities.isSoftwareGl,
+            maxTextureSize: this.capabilities.maxTextureSize,
+            devicePixelRatio: window.devicePixelRatio || 1,
+            viewportWidth: width,
+            viewportHeight: height,
+          },
+          this.renderer.capabilities.getMaxAnisotropy() || 1
+        ).effectivePreset;
+        const reflectionResolution = effectivePreset === 'ULTRA' ? 256 : effectivePreset === 'HIGH' ? 192 : 128;
+        this.reflectionProbeIntervalSec = effectivePreset === 'ULTRA' ? 3.5 : 5.0;
+        this.reflectionProbe = new DynamicReflectionProbe(this.renderer, this.scene, reflectionResolution);
       } catch {
         this.postProcessing?.dispose();
         this.postProcessing = null;
@@ -1501,7 +1516,48 @@ export class AtlasEngine {
             addBox('monitor-screen', 0.65, 0.37, 0.012, 0, topY + 0.29, -prop.d * 0.175,
               new THREE.MeshStandardMaterial({ color: 0x243340, emissive: 0x14212a, emissiveIntensity: 0.18, roughness: 0.28 }));
             addBox('keyboard', 0.48, 0.025, 0.16, 0, topY + 0.085, prop.d * 0.2, darkMat);
+            const documentMat = new THREE.MeshStandardMaterial({ color: 0xe1ddd3, roughness: 0.94 });
+            addBox('paper-stack', 0.32, 0.025, 0.24, -prop.w * 0.29, topY + 0.085, prop.d * 0.16, documentMat);
+            addBox('closed-notebook', 0.34, 0.035, 0.25, prop.w * 0.29, topY + 0.095, prop.d * 0.15,
+              new THREE.MeshStandardMaterial({ color: 0x35424a, roughness: 0.88 }));
+            const pen = new THREE.Mesh(
+              new THREE.CylinderGeometry(0.008, 0.008, 0.25, 7),
+              new THREE.MeshStandardMaterial({ color: 0xb59a6b, metalness: 0.72, roughness: 0.28 })
+            );
+            pen.rotation.z = Math.PI * 0.46;
+            pen.position.set(-prop.w * 0.29, topY + 0.11, prop.d * 0.16);
+            root.add(pen);
+          } else {
+            addBox('reception-sign-base', 0.48, 0.06, 0.22, prop.w * 0.2, topY + 0.1, -prop.d * 0.12, darkMat);
+            addBox('reception-sign-face', 0.44, 0.25, 0.025, prop.w * 0.2, topY + 0.25, -prop.d * 0.12,
+              new THREE.MeshStandardMaterial({ color: 0x27323a, roughness: 0.8, emissive: 0x11191e, emissiveIntensity: 0.12 }));
           }
+        }
+        if (prop.kind === 'table') {
+          const ceramicMat = new THREE.MeshPhysicalMaterial({ color: 0xe5e0d6, roughness: 0.24, clearcoat: 0.28 });
+          const saucer = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.13, 0.018, 16), ceramicMat);
+          saucer.position.set(prop.w * 0.2, topY + topThickness * 0.5 + 0.01, -prop.d * 0.12);
+          const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.078, 0.068, 0.14, 14), ceramicMat);
+          cup.position.set(prop.w * 0.2, topY + topThickness * 0.5 + 0.085, -prop.d * 0.12);
+          const handle = new THREE.Mesh(new THREE.TorusGeometry(0.043, 0.012, 6, 12), ceramicMat);
+          handle.position.set(prop.w * 0.2 + 0.082, topY + topThickness * 0.5 + 0.09, -prop.d * 0.12);
+          const menu = addBox(
+            'table-menu-card',
+            0.22,
+            0.012,
+            0.3,
+            -prop.w * 0.22,
+            topY + topThickness * 0.5 + 0.014,
+            prop.d * 0.12,
+            new THREE.MeshStandardMaterial({ color: 0x51453a, roughness: 0.88 })
+          );
+          menu.rotation.y = 0.18;
+          root.add(saucer, cup, handle);
+        }
+        if (prop.kind === 'counter') {
+          addBox('counter-payment-terminal', 0.2, 0.22, 0.24, prop.w * 0.3, topY + 0.18, -prop.d * 0.1, darkMat);
+          addBox('counter-terminal-screen', 0.16, 0.11, 0.012, prop.w * 0.3, topY + 0.23, -prop.d * 0.1 - 0.13,
+            new THREE.MeshStandardMaterial({ color: 0x30464c, emissive: 0x1c3035, emissiveIntensity: 0.22, roughness: 0.24 }));
         }
         break;
       }
@@ -1706,6 +1762,88 @@ export class AtlasEngine {
     });
     this.interiorGroup.add(featureWindow, ...featureWindowFrames);
 
+    // Tailored curtains use a folded subdivided cloth surface rather than flat placeholder panels.
+    if (
+      layout.templateId === 'cafe' ||
+      layout.templateId === 'restaurant' ||
+      layout.templateId === 'hotel' ||
+      layout.templateId === 'residential'
+    ) {
+      const curtainWidth = Math.min(0.82, featureWindowWidth * 0.22);
+      const curtainHeight = featureWindowHeight + 0.16;
+      const curtainMaterial = new THREE.MeshPhysicalMaterial({
+        color: layout.templateId === 'hotel' ? 0x4a3d38 : 0x514b43,
+        roughness: 0.96,
+        sheen: 0.08,
+        sheenRoughness: 0.98,
+        side: THREE.DoubleSide,
+      });
+      const rod = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.025, 0.025, featureWindowWidth + 0.42, 12),
+        this.materials.ironMetal
+      );
+      rod.rotation.z = Math.PI / 2;
+      rod.position.set(0, featureWindowY + featureWindowHeight * 0.5 + 0.16, featureWindowZ + 0.16);
+      this.interiorGroup.add(rod);
+
+      for (const side of [-1, 1]) {
+        const curtainGeometry = new THREE.PlaneGeometry(curtainWidth, curtainHeight, 18, 12);
+        const positions = curtainGeometry.attributes.position;
+        for (let vertex = 0; vertex < positions.count; vertex++) {
+          const u = positions.getX(vertex) / curtainWidth + 0.5;
+          const fold = Math.cos(u * Math.PI * 8) * 0.032;
+          const hem = Math.pow(Math.abs(positions.getY(vertex) / (curtainHeight * 0.5)), 3) * 0.008;
+          positions.setZ(vertex, fold + hem);
+        }
+        positions.needsUpdate = true;
+        curtainGeometry.computeVertexNormals();
+        const curtain = new THREE.Mesh(curtainGeometry, curtainMaterial);
+        curtain.position.set(
+          side * (featureWindowWidth * 0.5 - curtainWidth * 0.5 + 0.035),
+          featureWindowY,
+          featureWindowZ + 0.18
+        );
+        curtain.castShadow = true;
+        curtain.receiveShadow = true;
+        const tieback = new THREE.Mesh(new THREE.TorusGeometry(0.105, 0.022, 6, 14), this.materials.brassAccent);
+        tieback.position.set(curtain.position.x, featureWindowY - 0.24, featureWindowZ + 0.25);
+        this.interiorGroup.add(curtain, tieback);
+      }
+    }
+
+    // Framed wall art adds a small, category-neutral layer of visual identity.
+    const galleryFrameMaterial = this.materials.corniceTrim;
+    const galleryCanvasMaterials = [0x34434a, 0x594538].map(
+      (color) => new THREE.MeshStandardMaterial({ color, roughness: 0.92 })
+    );
+    const galleryArtwork = [
+      { x: -hw + 0.205, z: -0.65, rotationY: Math.PI / 2, canvas: galleryCanvasMaterials[0] },
+      { x: hw - 0.205, z: 0.65, rotationY: -Math.PI / 2, canvas: galleryCanvasMaterials[1] },
+    ];
+    galleryArtwork.forEach((art, index) => {
+      const frame = new THREE.Mesh(new THREE.BoxGeometry(1.24, 0.94, 0.09), galleryFrameMaterial);
+      frame.position.set(art.x, Math.min(2.35, h * 0.62), art.z);
+      frame.rotation.y = art.rotationY;
+      const canvas = new THREE.Mesh(new THREE.PlaneGeometry(1.02, 0.72), art.canvas);
+      canvas.position.set(art.x + Math.sin(art.rotationY) * 0.052, frame.position.y, art.z);
+      canvas.rotation.y = art.rotationY;
+      const brushstroke = new THREE.Mesh(
+        new THREE.SphereGeometry(0.2, 12, 10),
+        new THREE.MeshStandardMaterial({
+          color: index === 0 ? 0xc0a16c : 0x8c6d57,
+          roughness: 0.94,
+        })
+      );
+      brushstroke.scale.set(1.45, 0.48, 0.12);
+      brushstroke.position.set(
+        canvas.position.x + Math.sin(art.rotationY) * 0.014,
+        canvas.position.y + 0.04,
+        canvas.position.z
+      );
+      brushstroke.rotation.y = art.rotationY;
+      this.interiorGroup.add(frame, canvas, brushstroke);
+    });
+
     // Category-aware soft floor dressing makes residential and hospitality rooms feel occupied.
     if (
       layout.templateId === 'cafe' ||
@@ -1742,16 +1880,25 @@ export class AtlasEngine {
       this.interiorGroup.add(rug, ...rugBorders);
     }
 
-    // 4 walls
-    const wallN = new THREE.Mesh(new THREE.BoxGeometry(layout.width, h, 0.35), wallMat);
-    wallN.position.set(0, h / 2, -hd);
+    // Four walls; the rear wall is segmented around the feature window for a real opening.
+    const openingBottom = featureWindowY - featureWindowHeight * 0.5;
+    const openingTop = featureWindowY + featureWindowHeight * 0.5;
+    const wallSideWidth = (layout.width - featureWindowWidth) * 0.5;
+    const wallNLeft = new THREE.Mesh(new THREE.BoxGeometry(wallSideWidth, h, 0.35), wallMat);
+    wallNLeft.position.set(-hw + wallSideWidth * 0.5, h * 0.5, -hd);
+    const wallNRight = new THREE.Mesh(new THREE.BoxGeometry(wallSideWidth, h, 0.35), wallMat);
+    wallNRight.position.set(hw - wallSideWidth * 0.5, h * 0.5, -hd);
+    const wallNBottom = new THREE.Mesh(new THREE.BoxGeometry(featureWindowWidth, openingBottom, 0.35), wallMat);
+    wallNBottom.position.set(0, openingBottom * 0.5, -hd);
+    const wallNTop = new THREE.Mesh(new THREE.BoxGeometry(featureWindowWidth, h - openingTop, 0.35), wallMat);
+    wallNTop.position.set(0, openingTop + (h - openingTop) * 0.5, -hd);
     const wallS = new THREE.Mesh(new THREE.BoxGeometry(layout.width, h, 0.35), wallMat);
     wallS.position.set(0, h / 2, hd);
     const wallW = new THREE.Mesh(new THREE.BoxGeometry(0.35, h, layout.depth), wallMat);
     wallW.position.set(-hw, h / 2, 0);
     const wallE = new THREE.Mesh(new THREE.BoxGeometry(0.35, h, layout.depth), wallMat);
     wallE.position.set(hw, h / 2, 0);
-    this.interiorGroup.add(wallN, wallS, wallW, wallE);
+    this.interiorGroup.add(wallNLeft, wallNRight, wallNBottom, wallNTop, wallS, wallW, wallE);
 
     // Framed exit doorway with brass trim
     const doorMat = new THREE.MeshStandardMaterial({ color: 0x261d17, roughness: 0.6 });
@@ -2777,6 +2924,14 @@ export class AtlasEngine {
 
   private updateSimulation(dt: number): void {
     this.elapsedSec += dt;
+    this.playerBlinkAccum = (this.playerBlinkAccum + dt) % 4.8;
+    const blinkCycle = (this.playerBlinkAccum + 2.4) % 4.8;
+    const blinkEnvelope =
+      blinkCycle < 0.16 ? Math.sin((blinkCycle / 0.16) * Math.PI) : 0;
+    for (const eye of this.playerRig.eyeMeshes) {
+      const openScaleY = eye.userData.openScaleY as number;
+      eye.scale.y = openScaleY * (1 - blinkEnvelope * 0.92);
+    }
     this.buildingLodAccum += dt;
     if (this.buildingLodAccum >= 0.35) {
       this.buildingLodAccum = 0;
@@ -2791,7 +2946,7 @@ export class AtlasEngine {
       this.skyDome.update(atmo, this.elapsedSec, this.camera.position);
       if (this.reflectionProbe && this.reflectionsEnabled && atmo.wetness >= 0.55) {
         this.reflectionProbeAccum += dt;
-        if (this.reflectionProbeAccum >= 5.0) {
+        if (this.reflectionProbeAccum >= this.reflectionProbeIntervalSec) {
           this.reflectionProbeAccum = 0;
           this._vA.set(this.player.x, 1.15, this.player.z);
           try {

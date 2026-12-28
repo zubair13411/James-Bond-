@@ -193,6 +193,28 @@ test('computeBuildingArchitectureSpec preserves OSM IDs and produces determinist
 
   const invalid = computeBuildingArchitectureSpec(makeBuilding({ footprint: [[0, 0], [1, 0]] }), 'england');
   assert.equal(invalid.valid, false);
+
+  const residential = computeBuildingArchitectureSpec(
+    makeBuilding({ osmId: 90124, category: 'residential', height: 18 }),
+    'england'
+  );
+  const residentialRepeat = computeBuildingArchitectureSpec(
+    makeBuilding({ osmId: 90124, category: 'residential', height: 18 }),
+    'england'
+  );
+  assert.equal(residential.hasBalconies, true);
+  assert.equal(residential.hasBalconies, residentialRepeat.hasBalconies);
+
+  const lowRise = computeBuildingArchitectureSpec(
+    makeBuilding({ osmId: 90124, category: 'residential', height: 8 }),
+    'england'
+  );
+  const commercial = computeBuildingArchitectureSpec(
+    makeBuilding({ osmId: 90124, category: 'commercial', height: 18 }),
+    'england'
+  );
+  assert.equal(lowRise.hasBalconies, false);
+  assert.equal(commercial.hasBalconies, false);
 });
 
 test('AssetPipeline validates manifest, deduplicates loads, retries failures, falls back, and disposes', async () => {
