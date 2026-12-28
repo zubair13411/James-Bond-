@@ -2235,7 +2235,7 @@ export class AtlasEngine {
     this.rimLight.color.setHex(atmo.rimHex);
     this.rimLight.intensity = atmo.rimIntensity;
     this.scene.environmentIntensity =
-      (0.06 + atmo.dayFactor * 0.26) * (1 - atmo.cloudDarkness * 0.28);
+      (0.06 + atmo.dayFactor * 0.26) * (1 - atmo.cloudDarkness * 0.28) * (1 + atmo.wetness * 0.7);
     this.renderer.toneMappingExposure = atmo.exposure;
 
     this.currentWetness = atmo.wetness;
