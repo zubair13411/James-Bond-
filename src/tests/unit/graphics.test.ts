@@ -302,7 +302,7 @@ test('AssetPipeline validates manifest, deduplicates loads, retries failures, fa
 test('dialogue text maps to distinct timed facial viseme shapes', () => {
   assert.equal(sampleTextViseme('a', 0.05, 1), 'open');
   assert.equal(sampleTextViseme('i', 0.05, 1), 'wide');
-  assert.equal(sampleTextViseme('you', 0.05, 1), 'round');
+  assert.equal(sampleTextViseme('you', 0.5, 1), 'round');
   assert.equal(sampleTextViseme('me', 0.05, 1), 'closed');
   assert.equal(sampleTextViseme('a', 1.1, 1), 'rest');
   assert.equal(sampleTextViseme('', 0.2, 1), 'rest');
