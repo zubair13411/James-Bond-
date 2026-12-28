@@ -192,6 +192,7 @@ function defaultFallbackObject(entry: AssetManifestEntry): THREE.Object3D {
 export function disposeObject3DResources(root: THREE.Object3D): void {
   const disposedGeometries = new Set<THREE.BufferGeometry>();
   const disposedMaterials = new Set<THREE.Material>();
+  const disposedTextures = new Set<THREE.Texture>();
   root.traverse((obj) => {
     const mesh = obj as THREE.Mesh;
     if (mesh.isMesh) {
@@ -201,10 +202,17 @@ export function disposeObject3DResources(root: THREE.Object3D): void {
       }
       const mats = Array.isArray(mesh.material) ? mesh.material : mesh.material ? [mesh.material] : [];
       for (const m of mats) {
-        if (!disposedMaterials.has(m)) {
-          disposedMaterials.add(m);
-          m.dispose();
+        if (disposedMaterials.has(m)) continue;
+        disposedMaterials.add(m);
+        // GLTFLoader materials own their texture maps; dispose each shared map once.
+        for (const value of Object.values(m)) {
+          const texture = value as THREE.Texture | null;
+          if (texture?.isTexture && !disposedTextures.has(texture)) {
+            disposedTextures.add(texture);
+            texture.dispose();
+          }
         }
+        m.dispose();
       }
     }
   });
