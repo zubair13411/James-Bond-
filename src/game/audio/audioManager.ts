@@ -5,6 +5,17 @@ import type { AudioSettings, WeatherMode } from '../../shared/types/atlas';
  * Zero external audio files / zero 404s. All ambience, footsteps, rain,
  * door transitions, and UI cues are synthesized on demand after user gesture.
  */
+export interface DialogueSpeechBoundary {
+  charIndex: number;
+  charLength: number;
+  elapsedTime: number;
+}
+
+export interface DialogueSpeechHandlers {
+  onBoundary?: (boundary: DialogueSpeechBoundary) => void;
+  onEnd?: () => void;
+}
+
 export class AtlasAudioManager {
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
@@ -22,6 +33,7 @@ export class AtlasAudioManager {
     muted: false,
   };
   private started = false;
+  private dialogueUtterance: SpeechSynthesisUtterance | null = null;
 
   public unlock(): void {
     if (typeof window === 'undefined') return;
@@ -124,6 +136,7 @@ export class AtlasAudioManager {
 
   public applySettings(next: AudioSettings): void {
     this.settings = next;
+    if (next.muted || next.dialogue <= 0) this.stopDialogueSpeech();
     if (!this.ctx || !this.masterGain || !this.envGain || !this.fxGain || !this.musicGain) return;
     const now = this.ctx.currentTime;
     const master = next.muted ? 0 : next.master;
@@ -131,6 +144,65 @@ export class AtlasAudioManager {
     this.envGain.gain.setTargetAtTime(next.environment, now, 0.08);
     this.fxGain.gain.setTargetAtTime(next.effects, now, 0.05);
     this.musicGain.gain.setTargetAtTime(next.music, now, 0.08);
+  }
+
+  public speakDialogue(text: string, handlers: DialogueSpeechHandlers = {}): boolean {
+    if (
+      !text.trim() ||
+      typeof window === 'undefined' ||
+      !('speechSynthesis' in window) ||
+      typeof SpeechSynthesisUtterance === 'undefined' ||
+      this.settings.muted ||
+      this.settings.dialogue <= 0
+    ) return false;
+
+    const synthesis = window.speechSynthesis;
+    this.stopDialogueSpeech();
+    const utterance = new SpeechSynthesisUtterance(text);
+    utterance.lang = 'en-GB';
+    utterance.rate = 0.96;
+    utterance.pitch = 1;
+    utterance.volume = Math.max(0, Math.min(1, this.settings.dialogue));
+    const voices = synthesis.getVoices();
+    const voice = voices.find((v) => v.lang.toLowerCase().startsWith('en-gb'))
+      ?? voices.find((v) => v.lang.toLowerCase().startsWith('en-'));
+    if (voice) utterance.voice = voice;
+
+    let finished = false;
+    const finish = () => {
+      if (finished) return;
+      finished = true;
+      if (this.dialogueUtterance === utterance) {
+        this.dialogueUtterance = null;
+        handlers.onEnd?.();
+      }
+    };
+    utterance.onboundary = (event) => {
+      if (this.dialogueUtterance !== utterance) return;
+      handlers.onBoundary?.({
+        charIndex: Math.max(0, Number(event.charIndex) || 0),
+        charLength: Math.max(0, Number(event.charLength) || 0),
+        elapsedTime: Math.max(0, Number(event.elapsedTime) || 0),
+      });
+    };
+    utterance.onend = finish;
+    utterance.onerror = finish;
+    this.dialogueUtterance = utterance;
+    try {
+      synthesis.speak(utterance);
+      return true;
+    } catch {
+      this.dialogueUtterance = null;
+      return false;
+    }
+  }
+
+  public stopDialogueSpeech(): void {
+    if (!this.dialogueUtterance) return;
+    this.dialogueUtterance = null;
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      window.speechSynthesis.cancel();
+    }
   }
 
   public updateAmbience(weather: WeatherMode, indoor: boolean): void {
@@ -312,6 +384,7 @@ export class AtlasAudioManager {
   }
 
   public dispose(): void {
+    this.stopDialogueSpeech();
     try {
       this.engineOscA?.stop();
       this.engineOscB?.stop();
