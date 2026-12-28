@@ -83,7 +83,7 @@ export function retarget100StyleBvhClip(
   return {
     clip,
     durationSeconds: clip.duration,
-    sourceFrameRate: 1 / frameTime,
+    sourceFrameRate: Math.round(1 / frameTime),
     sourceJointCount: parsed.skeleton.bones.length,
     mappedJointCount: Object.keys(TARGET_TO_100STYLE_BONE).length,
   };
