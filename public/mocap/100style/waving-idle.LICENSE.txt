@@ -1,0 +1,16 @@
+100STYLE captured waving gesture — adapted keyframe export
+
+File: waving-idle.json
+Source motion: Waving_ID, 100STYLE, 8.48–11.00 seconds
+Duration: 2.533 seconds
+Keyframe export: 19 captured-derived poses at 30 fps
+Upstream keyframe export repository: https://github.com/michaelcrosato/my-3danimations/tree/24e2eb54990a9a726a8262e7fa1079ce215ecbfb/library/sets/STYLE100_IDLE
+Upstream file: library/sets/STYLE100_IDLE/Waving_Idle.json
+The upstream file identifies its provenance as method=captured, source=100STYLE, license=CC-BY-4.0, credit=100STYLE, Mason, Starke and Komura.
+
+Original dataset citation:
+Mason, I., Starke, S., & Komura, T. (2023). 100STYLE dataset. https://zenodo.org/records/8127870
+License: Creative Commons Attribution 4.0 International (CC BY 4.0).
+Required attribution: 100STYLE, Mason, Starke and Komura (CC BY 4.0).
+
+This is not the original raw BVH recording. It is an adapted 19-key representation derived from the captured Waving_ID take. The game's adapter reconstructs shoulder/arm motion from the source coordinate convention and retargets it to the game's current articulated rig. The original 100STYLE attribution is retained.
