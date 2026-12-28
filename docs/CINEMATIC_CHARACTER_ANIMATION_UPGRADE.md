@@ -34,13 +34,13 @@ The GitHub validation workflow runs:
 2. node --import tsx --test src/tests/unit/graphics.test.ts
 3. bun run build
 
-The unit test covers the 12-bone rig, normalized skin weights, the presence of multi-bone influences at joint regions, walk/converse/sit transitions, facial gaze/speech controls, expression changes, text-viseme sampling and rig disposal.
+The unit test covers the 12-bone rig, normalized skin weights, multi-bone influences at joint regions, parsing and retargeting the real 100STYLE walk/idle BVH files, mapped joint tracks, retargeted action playback, walk/converse/sit transitions, facial gaze/speech controls, expression changes, text-viseme sampling and rig disposal.
 
 ## Explicit limitations — not a 100% AAA/mocap sign-off
 
 - The twelve-bone procedural hierarchy now assigns joint-local multi-bone weights to adjacent bones, and unit tests require multi-influence vertices with normalized weights. The visible body is still assembled from separate overlapping capsule/primitive components rather than one continuous production topology; corrective shape keys, muscle deformation and production-grade surface continuity are not implemented.
-- Walk/run/sit/converse/greet motions are original procedural keyframed clips, not recorded motion-capture takes.
-- Imported GLTF clips are now supported, but the current external character GLBs have not been verified to contain compatible skeletons or nonviolent motion clips in the production browser.
+- Neutral idle and forward walk now use 100STYLE Xsens motion-capture recordings. Run, sit, converse and greet still use original procedural keyframed clips. The included 100STYLE transition recording is not yet wired to a dedicated transition state.
+- Imported GLTF clips are supported, but the current external character GLBs have not been verified to contain compatible skeletons or usable nonviolent motion clips in the production browser. The BVH retargeter is tested against the included 100STYLE files; retarget quality still needs visual review.
 - Dialogue mouth cues are text-timed viseme approximations. They are not driven by a voice waveform, phoneme recognizer or timestamped audio viseme track.
 - The procedural face supports blink, gaze, brow movement and simple mouth/jaw changes; it is not a complete blendshape-based facial rig.
 - Dialogue camera shots are implemented in code, but their composition, occlusion behaviour, camera comfort and animation quality still require real-browser visual review.
