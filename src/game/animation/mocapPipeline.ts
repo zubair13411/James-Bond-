@@ -3,7 +3,7 @@ import { BVHLoader } from 'three/addons/loaders/BVHLoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import type { ArticulatedHuman } from '../world/models';
 
-export type HumanMocapState = 'idle' | 'walk';
+export type HumanMocapState = 'idle' | 'walk' | 'run';
 
 export interface RetargetedMocapClip {
   clip: THREE.AnimationClip;
@@ -96,7 +96,7 @@ export function bindMocapClipsToHumanRig(
   const targetMesh = rig.skinnedMeshes[0];
   if (!targetMesh?.skeleton) return;
 
-  for (const state of ['idle', 'walk'] as const) {
+  for (const state of ['idle', 'walk', 'run'] as const) {
     const clip = clips[state];
     if (!clip) continue;
 
