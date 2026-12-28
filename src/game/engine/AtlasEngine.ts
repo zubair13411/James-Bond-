@@ -3338,6 +3338,7 @@ export class AtlasEngine {
           time: this.elapsedSec,
           deltaSeconds: dt,
           talkIntensity: 0,
+          gazeYaw: this.getPlayerDialogueGazeYaw(),
         });
       } else {
         updateHumanRigAnimation(this.playerRig, {
@@ -3345,6 +3346,7 @@ export class AtlasEngine {
           time: this.elapsedSec,
           deltaSeconds: dt,
           talkIntensity: 0,
+          gazeYaw: this.getPlayerDialogueGazeYaw(),
           expression: this.elapsedSec < this.playerGestureUntilSec ? 'friendly' : 'neutral',
         });
       }
@@ -3499,6 +3501,15 @@ export class AtlasEngine {
     if (this.activeDialogueNpcId) {
       this.updateDialogueCamera(dt);
     }
+  }
+
+  private getPlayerDialogueGazeYaw(): number {
+    if (!this.activeDialogueNpcId) return 0;
+    const npc = (this.activeInterior ? this.interiorNpcs : this.exteriorNpcs)
+      .find((candidate) => candidate.id === this.activeDialogueNpcId);
+    if (!npc) return 0;
+    const desiredYaw = Math.atan2(-(npc.x - this.player.x), -(npc.z - this.player.z));
+    return THREE.MathUtils.euclideanModulo(desiredYaw - this.player.yaw + Math.PI, Math.PI * 2) - Math.PI;
   }
 
   private updateDialogueCamera(dt: number): void {
