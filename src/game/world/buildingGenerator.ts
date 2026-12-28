@@ -442,6 +442,7 @@ export function buildBuildingsForChunk(
       capMesh.position.y = spec.height + (spec.hasCornice && spec.materialStyle !== 'modern-glass' ? 0.12 : 0);
       capMesh.receiveShadow = true;
       group.add(capMesh);
+      capMesh.userData.photorealisticDetailObject = true;
       detailObjects.push(capMesh);
       replacementSourceObjects.push(capMesh);
     }
@@ -475,6 +476,7 @@ export function buildBuildingsForChunk(
         canopy.position.set(e.mx + e.nx * 0.6, 3.05, e.mz + e.nz * 0.6);
         canopy.rotation.y = e.yaw;
         group.add(canopy);
+        canopy.userData.photorealisticDetailObject = true;
         detailObjects.push(canopy);
         replacementSourceObjects.push(canopy);
 
@@ -492,6 +494,7 @@ export function buildBuildingsForChunk(
         awning.rotation.y = e.yaw;
         awning.rotation.x = 0.22;
         group.add(awning);
+        awning.userData.photorealisticDetailObject = true;
         detailObjects.push(awning);
         replacementSourceObjects.push(awning);
       }
@@ -523,7 +526,7 @@ export function buildBuildingsForChunk(
 
         if (compatible) {
           replacementSourceObjects.forEach((obj) => {
-            obj.userData.photorealisticLodControlled = true;
+            obj.userData.photorealisticLodSource = true;
           });
           visualRecords.push({
             osmId: spec.osmId,
