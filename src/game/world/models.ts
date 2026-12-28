@@ -44,11 +44,14 @@ export function createHumanRig(options: {
   });
   const skinMat = new THREE.MeshPhysicalMaterial({
     color: options.skinColor ?? 0xd8b499,
-    roughness: 0.72,
+    roughness: 0.64,
     metalness: 0.0,
-    sheen: 0.08,
-    sheenRoughness: 0.82,
-    clearcoat: 0.025,
+    sheen: 0.16,
+    sheenRoughness: 0.56,
+    clearcoat: 0.035,
+    clearcoatRoughness: 0.48,
+    ior: 1.38,
+    specularIntensity: 0.28,
   });
   const shoeMat = new THREE.MeshPhysicalMaterial({
     color: 0x161618,
@@ -86,11 +89,14 @@ export function createHumanRig(options: {
   const makeLeg = (offsetX: number) => {
     const pivot = new THREE.Group();
     pivot.position.set(offsetX, 0.88, 0);
-    const upper = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.78, 0.2), trouserMat);
+    const upper = new THREE.Mesh(new THREE.CapsuleGeometry(0.096, 0.56, 5, 14), trouserMat);
     upper.position.y = -0.39;
+    upper.scale.set(1.02, 1.0, 0.96);
     upper.castShadow = true;
-    const shoeUpper = new THREE.Mesh(new THREE.BoxGeometry(0.19, 0.105, 0.29), shoeMat);
-    shoeUpper.position.set(0, -0.81, -0.04);
+    const shoeUpper = new THREE.Mesh(new THREE.CapsuleGeometry(0.075, 0.12, 4, 12), shoeMat);
+    shoeUpper.scale.set(1.28, 0.7, 1.75);
+    shoeUpper.rotation.x = Math.PI / 2;
+    shoeUpper.position.set(0, -0.81, -0.055);
     shoeUpper.castShadow = true;
     const sole = new THREE.Mesh(
       new THREE.BoxGeometry(0.195, 0.035, 0.31),
@@ -111,29 +117,37 @@ export function createHumanRig(options: {
   const torso = new THREE.Group();
   torso.position.y = 0.88;
 
-  const coatSkirt = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.28, 0.28), coatMat);
+  const coatSkirt = new THREE.Mesh(new THREE.CylinderGeometry(0.205, 0.235, 0.28, 20, 1), coatMat);
   coatSkirt.position.y = 0.02;
   coatSkirt.castShadow = true;
-  const chest = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.56, 0.26), coatMat);
+  const chest = new THREE.Mesh(new THREE.CapsuleGeometry(0.205, 0.16, 6, 16), coatMat);
+  chest.scale.z = 0.68;
   chest.position.y = 0.34;
   chest.castShadow = true;
+  const shoulderLeft = new THREE.Mesh(new THREE.SphereGeometry(0.132, 16, 12), coatMat);
+  shoulderLeft.scale.set(1.04, 0.86, 0.92);
+  shoulderLeft.position.set(-0.205, 0.49, 0);
+  const shoulderRight = shoulderLeft.clone();
+  shoulderRight.position.x = 0.205;
   const lapel = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.28, 0.03), trimMat);
   lapel.position.set(0, 0.44, -0.138);
   const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.15, 0.08, 12), coatMat);
   collar.position.y = 0.65;
   const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.075, 0.09, 10), skinMat);
   neck.position.y = 0.7;
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.125, 14, 12), skinMat);
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.126, 24, 18), skinMat);
+  head.scale.set(0.91, 1.12, 0.9);
   head.position.y = 0.84;
   head.castShadow = true;
   const hair = new THREE.Mesh(
-    new THREE.SphereGeometry(0.132, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.56),
+    new THREE.SphereGeometry(0.137, 24, 18, 0, Math.PI * 2, 0, Math.PI * 0.57),
     hairMat
   );
-  hair.position.set(0, 0.86, 0.015);
+  hair.scale.set(1.02, 0.98, 1.0);
+  hair.position.set(0, 0.86, 0.012);
   hair.rotation.x = 0.12;
 
-  torso.add(coatSkirt, chest, lapel, collar, neck, head, hair);
+  torso.add(coatSkirt, chest, shoulderLeft, shoulderRight, lapel, collar, neck, head, hair);
 
   // Distinct facial planes and features keep close-up characters from reading as
   // featureless spheres. The protagonist receives the full bespoke detail pass.
@@ -174,12 +188,16 @@ export function createHumanRig(options: {
       torso.add(sideburn);
     }
 
-    const nose = new THREE.Mesh(new THREE.SphereGeometry(0.027, 12, 10), skinMat);
-    nose.position.set(0, 0.818, -0.139);
-    nose.scale.set(0.72, 1.0, 0.72);
-    torso.add(nose);
-    const mouth = new THREE.Mesh(new THREE.BoxGeometry(0.047, 0.009, 0.009), mouthMat);
-    mouth.position.set(0, 0.775, -0.126);
+    const noseBridge = new THREE.Mesh(new THREE.SphereGeometry(0.018, 12, 10), skinMat);
+    noseBridge.position.set(0, 0.835, -0.132);
+    noseBridge.scale.set(0.72, 1.35, 0.78);
+    const nose = new THREE.Mesh(new THREE.SphereGeometry(0.027, 16, 12), skinMat);
+    nose.position.set(0, 0.818, -0.145);
+    nose.scale.set(0.76, 0.9, 0.76);
+    torso.add(noseBridge, nose);
+    const mouth = new THREE.Mesh(new THREE.CapsuleGeometry(0.005, 0.035, 3, 8), mouthMat);
+    mouth.rotation.z = Math.PI / 2;
+    mouth.position.set(0, 0.775, -0.13);
     torso.add(mouth);
     const lowerLip = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.006, 0.008), skinMat);
     lowerLip.position.set(0, 0.765, -0.123);
@@ -193,9 +211,10 @@ export function createHumanRig(options: {
     shirt.position.set(0, 0.36, -0.145);
     torso.add(shirt);
     const tie = new THREE.Mesh(
-      new THREE.BoxGeometry(0.055, 0.31, 0.025),
-      new THREE.MeshPhysicalMaterial({ color: 0x6e2928, roughness: 0.34, sheen: 0.16 })
+      new THREE.CapsuleGeometry(0.027, 0.235, 4, 10),
+      new THREE.MeshPhysicalMaterial({ color: 0x6e2928, roughness: 0.34, sheen: 0.2, sheenRoughness: 0.62 })
     );
+    tie.scale.set(0.92, 1.0, 0.58);
     tie.position.set(0, 0.37, -0.17);
     torso.add(tie);
     const tieKnot = new THREE.Mesh(new THREE.SphereGeometry(0.035, 10, 8), tie.material);
@@ -240,12 +259,17 @@ export function createHumanRig(options: {
   const makeArm = (offsetX: number) => {
     const pivot = new THREE.Group();
     pivot.position.set(offsetX, 0.54, 0);
-    const sleeve = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.52, 0.14), coatMat);
+    const sleeve = new THREE.Mesh(new THREE.CapsuleGeometry(0.072, 0.34, 5, 12), coatMat);
     sleeve.position.y = -0.24;
+    sleeve.rotation.z = offsetX < 0 ? 0.035 : -0.035;
     sleeve.castShadow = true;
-    const hand = new THREE.Mesh(new THREE.SphereGeometry(0.055, 8, 8), skinMat);
+    const cuff = new THREE.Mesh(new THREE.TorusGeometry(0.071, 0.012, 6, 14), trimMat);
+    cuff.rotation.x = Math.PI / 2;
+    cuff.position.y = -0.445;
+    const hand = new THREE.Mesh(new THREE.SphereGeometry(0.055, 14, 12), skinMat);
+    hand.scale.set(0.88, 1.0, 0.82);
     hand.position.y = -0.53;
-    pivot.add(sleeve, hand);
+    pivot.add(sleeve, cuff, hand);
     return pivot;
   };
   const leftArm = makeArm(-0.29);
