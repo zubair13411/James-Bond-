@@ -1851,6 +1851,94 @@ export class AtlasEngine {
     });
   }
 
+  private attachPhotorealisticStreetAssets(): void {
+    for (const batch of this.streetVisualBatches) {
+      if (this.highDetailStreetLampTemplate && !batch.lampsAttached) {
+        batch.lampsAttached = true;
+        const stride = Math.max(1, Math.ceil(batch.lamps.length / 4));
+        const placements = batch.lamps.filter((_, index) => index % stride === 0).slice(0, 4);
+        const group = new THREE.Group();
+        group.name = 'high-detail-victorian-street-lamps';
+
+        for (const placement of placements) {
+          const visual = this.createNormalizedAssetVisual(this.highDetailStreetLampTemplate, 4.8);
+          if (visual.children.length === 0) continue;
+          visual.position.set(placement.x, 0, placement.z);
+          visual.rotation.y = placement.yaw;
+          visual.traverse((node) => {
+            const mesh = node as THREE.Mesh;
+            if (!mesh.isMesh) return;
+            mesh.castShadow = !this.isSoftwareGl && this.settings.shadowQuality !== 'off';
+            mesh.receiveShadow = true;
+          });
+          group.add(visual);
+        }
+
+        if (group.children.length > 0) {
+          for (const name of ['lamps-base', 'lamps-pole', 'lamps-glass', 'lamps-cap']) {
+            const fallback = batch.streetGroup.getObjectByName(name);
+            if (fallback) fallback.visible = false;
+          }
+          batch.streetGroup.add(group);
+        }
+      }
+
+      if (this.highDetailParkBenchTemplate && !batch.benchesAttached) {
+        batch.benchesAttached = true;
+        const stride = Math.max(1, Math.ceil(batch.benches.length / 4));
+        const placements = batch.benches.filter((_, index) => index % stride === 0).slice(0, 4);
+        const group = new THREE.Group();
+        group.name = 'high-detail-park-benches';
+
+        for (const placement of placements) {
+          const visual = this.createNormalizedAssetVisual(this.highDetailParkBenchTemplate, 1.9, true);
+          if (visual.children.length === 0) continue;
+          visual.position.set(placement.x, 0, placement.z);
+          visual.rotation.y = placement.yaw;
+          visual.traverse((node) => {
+            const mesh = node as THREE.Mesh;
+            if (!mesh.isMesh) return;
+            mesh.castShadow = !this.isSoftwareGl && this.settings.shadowQuality !== 'off';
+            mesh.receiveShadow = true;
+          });
+          group.add(visual);
+        }
+
+        if (group.children.length > 0) {
+          for (const name of ['benches-seat', 'benches-back']) {
+            const fallback = batch.streetGroup.getObjectByName(name);
+            if (fallback) fallback.visible = false;
+          }
+          batch.streetGroup.add(group);
+        }
+      }
+    }
+  }
+
+  private attachPhotorealisticHotelRoom(): void {
+    if (!this.activeInterior || this.activeInterior.layout.templateId !== 'residential') return;
+    if (!this.highDetailHotelRoomTemplate || this.activeInteriorHotelVisual) return;
+
+    const bed = this.activeInterior.layout.props.find((prop) => prop.kind === 'bed');
+    if (!bed) return;
+
+    const visual = this.createNormalizedAssetVisual(this.highDetailHotelRoomTemplate, 1.55);
+    if (visual.children.length === 0) return;
+    visual.name = 'high-detail-hotel-bedroom-set';
+    visual.position.set(bed.x, 0, bed.z);
+    visual.traverse((node) => {
+      const mesh = node as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      mesh.castShadow = !this.isSoftwareGl && this.settings.shadowQuality !== 'off';
+      mesh.receiveShadow = true;
+    });
+
+    const placeholder = this.interiorGroup.getObjectByName('procedural-residential-bed-placeholder');
+    if (placeholder) placeholder.visible = false;
+    this.activeInteriorHotelVisual = visual;
+    this.interiorGroup.add(visual);
+  }
+
   private ensureFarVehicleVisual(vehicle: VehicleEntityState): THREE.Group | null {
     if (vehicle.occupancy !== 'npc' || !this.highDetailVehicleTemplate) return null;
     const existing = this.farVehicleVisuals.get(vehicle.id);
