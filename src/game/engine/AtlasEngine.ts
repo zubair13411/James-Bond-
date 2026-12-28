@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { CinematicPostProcessing, DynamicReflectionProbe } from './CinematicRenderPipeline';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { clone as cloneSkinnedScene } from 'three/addons/utils/SkeletonUtils.js';
 import type {
   CameraMode,
   ChunkLoadState,
@@ -189,6 +190,12 @@ export class AtlasEngine {
   private sharedMaterials = new Set<THREE.Material>();
   private sharedGeometries = new Set<THREE.BufferGeometry>();
   private highDetailCharacterTemplates: THREE.Object3D[] = [];
+  private highDetailCharacterAnimationClips: THREE.AnimationClip[][] = [];
+  private farCharacterAnimationMixers = new Map<string, {
+    mixer: THREE.AnimationMixer;
+    actions: Map<string, THREE.AnimationAction>;
+    activeAction: THREE.AnimationAction | null;
+  }>();
   private highDetailVehicleTemplate: THREE.Object3D | null = null;
   private highDetailBuildingTemplate: THREE.Object3D | null = null;
   private highDetailHotelRoomTemplate: THREE.Object3D | null = null;
@@ -2256,6 +2263,7 @@ export class AtlasEngine {
 
       if (result.id.startsWith('character-')) {
         this.highDetailCharacterTemplates.push(result.object);
+        this.highDetailCharacterAnimationClips.push(result.animations ?? []);
       } else if (result.id === 'vehicle-realistic-modern-sedan') {
         this.highDetailVehicleTemplate = result.object;
       } else if (result.id === 'building-realistic-city') {
@@ -2283,7 +2291,7 @@ export class AtlasEngine {
     targetSize: number,
     measureLength = false
   ): THREE.Group {
-    const model = template.clone(true);
+    const model = cloneSkinnedScene(template);
     model.updateMatrixWorld(true);
     const initialBounds = new THREE.Box3().setFromObject(model);
     const initialSize = initialBounds.getSize(new THREE.Vector3());
@@ -2313,14 +2321,62 @@ export class AtlasEngine {
 
     this.exteriorNpcs.forEach((npc, index) => {
       if (npc.visualRoot) return;
-      const template = this.highDetailCharacterTemplates[index % this.highDetailCharacterTemplates.length];
+      const templateIndex = index % this.highDetailCharacterTemplates.length;
+      const template = this.highDetailCharacterTemplates[templateIndex];
       const visual = this.createNormalizedAssetVisual(template, 1.74);
       if (visual.children.length === 0) return;
       visual.name = `npc-high-detail-lod-${npc.id}`;
       visual.visible = false;
       npc.visualRoot = visual;
+      const importedClips = this.highDetailCharacterAnimationClips[templateIndex] ?? [];
+      if (importedClips.length > 0) {
+        const animatedModel = visual.children[0];
+        const mixer = new THREE.AnimationMixer(animatedModel);
+        const actions = new Map<string, THREE.AnimationAction>();
+        for (const clip of importedClips) {
+          actions.set(clip.name.toLowerCase(), mixer.clipAction(clip));
+        }
+        const idleAction =
+          actions.get('idle') ??
+          Array.from(actions.entries()).find(([name]) => name.includes('idle'))?.[1] ??
+          actions.values().next().value as THREE.AnimationAction | undefined;
+        if (idleAction) idleAction.reset().fadeIn(0.2).play();
+        this.farCharacterAnimationMixers.set(npc.id, {
+          mixer,
+          actions,
+          activeAction: idleAction ?? null,
+        });
+      }
       this.exteriorGroup.add(visual);
     });
+  }
+
+  private updateFarCharacterAnimation(
+    npcId: string,
+    requestedState: 'idle' | 'walk' | 'run' | 'sit' | 'greet' | 'talk',
+    deltaSeconds: number
+  ): void {
+    const rig = this.farCharacterAnimationMixers.get(npcId);
+    if (!rig) return;
+
+    const matches = (state: string) =>
+      rig.actions.get(state) ??
+      Array.from(rig.actions.entries()).find(([name]) => name.includes(state))?.[1] ??
+      null;
+    const nextAction =
+      matches(requestedState) ??
+      (requestedState === 'talk' ? matches('converse') : null) ??
+      (requestedState === 'greet' ? matches('wave') : null) ??
+      matches('idle') ??
+      rig.actions.values().next().value ??
+      null;
+
+    if (nextAction && nextAction !== rig.activeAction) {
+      nextAction.reset().setEffectiveTimeScale(1).setEffectiveWeight(1).fadeIn(0.22).play();
+      rig.activeAction?.fadeOut(0.22);
+      rig.activeAction = nextAction;
+    }
+    rig.mixer.update(Math.max(0, Math.min(deltaSeconds, 0.1)));
   }
 
   private attachPhotorealisticBuildingAssets(): void {
@@ -3052,7 +3108,16 @@ export class AtlasEngine {
             npc.visualRoot.rotation.y = npc.yaw + Math.PI;
           }
           if (!populationVisible) continue;
-          if (useFarVisual) continue;
+          if (useFarVisual) {
+            const importedState =
+              entity.animation === 'run' ? 'run' :
+              entity.animation === 'walk' ? 'walk' :
+              entity.animation === 'sit' ? 'sit' :
+              entity.animation === 'greet' ? 'greet' :
+              entity.animation === 'converse' ? 'talk' : 'idle';
+            this.updateFarCharacterAnimation(npc.id, importedState, dt);
+            continue;
+          }
 
           npc.rig.root.position.set(
             npc.x,
