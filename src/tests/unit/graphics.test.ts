@@ -407,6 +407,8 @@ test('humanoid bone rig blends locomotion, conversational gestures, gaze and fac
     coatColor: 0x26313a,
     trouserColor: 0x17191e,
   });
+  // Fix the procedural blink phase so expression assertions do not randomly overlap a blink.
+  rig.blinkOffset = 0;
 
   assert.equal(rig.skeleton.bones.length, 12);
   assert.ok(rig.skinnedMeshes.length > 0);
