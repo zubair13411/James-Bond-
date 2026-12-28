@@ -704,6 +704,7 @@ export class AtlasEngine {
     this.exteriorGroup.remove(grp);
     this.disposeGroupChildren(grp);
     this.streetVisualBatches = this.streetVisualBatches.filter((batch) => batch.chunkGroup !== grp);
+    this.buildingVisualBatches = this.buildingVisualBatches.filter((batch) => batch.chunkGroup !== grp);
     this.loadedChunkGroups.delete(chunkId);
     this.loadedChunkIds.delete(chunkId);
     this.streamedBuildingsByChunk.delete(chunkId);
@@ -928,6 +929,13 @@ export class AtlasEngine {
       !this.isSoftwareGl && this.settings.shadowQuality !== 'off'
     );
     targetGroup.add(built.group);
+    if (built.visualRecords.length > 0) {
+      this.buildingVisualBatches.push({
+        chunkGroup: targetGroup,
+        entries: built.visualRecords.slice(0, 6).map((record) => ({ record, visual: null })),
+      });
+      this.attachPhotorealisticBuildingAssets();
+    }
     this.detailObjects.push(...built.detailObjects);
     this.entranceMarkers.push(...built.entranceMarkers);
   }
@@ -939,6 +947,8 @@ export class AtlasEngine {
     this.worldOrigin = { lat: chunk.origin.lat, lon: chunk.origin.lon };
     this.disposeGroupChildren(this.exteriorGroup);
     this.streetVisualBatches = [];
+    this.buildingVisualBatches = [];
+    this.buildingLodAccum = 0;
     this.clearAllVehicleRigs();
     this.vehicleRegistry.clear();
     this.exteriorNpcs = [];
@@ -1765,6 +1775,7 @@ export class AtlasEngine {
       'character-realistic-man',
       'character-realistic-woman',
       'vehicle-realistic-modern-sedan',
+      'building-realistic-city',
       'interior-hotel-room',
       'street-victorian-lamp',
       'street-park-bench',
@@ -1801,6 +1812,8 @@ export class AtlasEngine {
         this.highDetailCharacterTemplates.push(result.object);
       } else if (result.id === 'vehicle-realistic-modern-sedan') {
         this.highDetailVehicleTemplate = result.object;
+      } else if (result.id === 'building-realistic-city') {
+        this.highDetailBuildingTemplate = result.object;
       } else if (result.id === 'interior-hotel-room') {
         this.highDetailHotelRoomTemplate = result.object;
       } else if (result.id === 'street-victorian-lamp') {
@@ -1811,6 +1824,7 @@ export class AtlasEngine {
     }
 
     this.attachPhotorealisticNpcVisuals();
+    this.attachPhotorealisticBuildingAssets();
     this.attachPhotorealisticStreetAssets();
     this.attachPhotorealisticHotelRoom();
     for (const vehicle of this.vehicleRegistry.getAllVehicles()) {
