@@ -361,15 +361,16 @@ export function computeAtmosphereState(minutes: number, weather: WeatherMode): A
 export function computeWetnessMaterialParams(wetness: number): WetSurfaceMaterialParams {
   const w = clamp(wetness, 0, 1);
   return {
-    asphaltRoughness: lerp(0.94, 0.44, w),
+    // Dry asphalt stays matte; rain pushes it toward a darker, smoother clear-coated surface.
+    asphaltRoughness: lerp(0.94, 0.34, w),
     asphaltMetalness: lerp(0.02, 0.08, w),
-    asphaltClearcoat: lerp(0.0, 0.3, w),
-    asphaltClearcoatRoughness: lerp(0.9, 0.38, w),
-    pavementRoughness: lerp(0.95, 0.56, w),
-    pavementClearcoat: lerp(0.0, 0.14, w),
-    pavementClearcoatRoughness: lerp(0.92, 0.44, w),
-    kerbRoughness: lerp(0.94, 0.62, w),
-    asphaltTintHex: lerpHex(0x52575e, 0x24282e, w),
-    pavementTintHex: lerpHex(0x666460, 0x3b3e42, w),
+    asphaltClearcoat: lerp(0.0, 0.82, w),
+    asphaltClearcoatRoughness: lerp(0.9, 0.14, w),
+    pavementRoughness: lerp(0.95, 0.42, w),
+    pavementClearcoat: lerp(0.0, 0.38, w),
+    pavementClearcoatRoughness: lerp(0.92, 0.2, w),
+    kerbRoughness: lerp(0.94, 0.54, w),
+    asphaltTintHex: lerpHex(0x52575e, 0x20252c, w),
+    pavementTintHex: lerpHex(0x666460, 0x363a40, w),
   };
 }
