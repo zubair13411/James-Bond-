@@ -887,6 +887,15 @@ export class AtlasEngine {
       spawnLampLights,
     });
     targetGroup.add(streets.group);
+    this.streetVisualBatches.push({
+      chunkGroup: targetGroup,
+      streetGroup: streets.group,
+      lamps: streets.lampPlacements,
+      benches: streets.benchPlacements,
+      lampsAttached: false,
+      benchesAttached: false,
+    });
+    this.attachPhotorealisticStreetAssets();
     this.detailObjects.push(...streets.detailObjects);
     if (spawnLampLights) {
       for (const [lx, lz] of streets.lampLightPositions) {
