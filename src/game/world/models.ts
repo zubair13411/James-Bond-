@@ -15,6 +15,7 @@ export interface HumanAnimationSample {
   talkIntensity?: number;
   gazeYaw?: number;
   gazePitch?: number;
+  expression?: 'neutral' | 'friendly' | 'concerned' | 'surprised';
 }
 
 export interface ArticulatedHuman {
@@ -548,17 +549,37 @@ export function updateHumanRigAnimation(rig: ArticulatedHuman, sample: HumanAnim
   }
 
   const talkIntensity = THREE.MathUtils.clamp(sample.talkIntensity ?? 0, 0, 1);
+  const expression = sample.expression ?? 'neutral';
+  const browLift =
+    expression === 'surprised' ? 0.095 :
+    expression === 'concerned' ? 0.055 :
+    expression === 'friendly' ? 0.028 : 0;
+  const browTilt =
+    expression === 'concerned' ? 0.11 :
+    expression === 'friendly' ? -0.045 : 0;
+  rig.browMeshes.forEach((brow, index) => {
+    const side = index % 2 === 0 ? -1 : 1;
+    const base = side * -0.08;
+    const targetZ = base + (index === 0 ? browTilt : -browTilt);
+    brow.rotation.z = THREE.MathUtils.damp(brow.rotation.z, targetZ, 9, sample.deltaSeconds);
+    brow.position.y = THREE.MathUtils.damp(
+      brow.position.y,
+      0.895 + browLift + (talkIntensity > 0.1 ? 0.012 : 0),
+      9,
+      sample.deltaSeconds
+    );
+  });
+  for (const eye of rig.eyeMeshes) {
+    const openScaleY = eye.userData.openScaleY as number;
+    const expressionOpen = expression === 'surprised' ? 1.18 : expression === 'concerned' ? 0.94 : 1;
+    eye.scale.y = openScaleY * expressionOpen * (1 - blinkEnvelope * 0.94);
+  }
   if (rig.mouthMesh) {
     rig.mouthMesh.scale.y = 1 + talkIntensity * (0.35 + Math.abs(Math.sin(time * 13.5)) * 0.9);
   }
   if (rig.jawMesh) {
     rig.jawMesh.rotation.x = -talkIntensity * (0.035 + Math.abs(Math.sin(time * 13.5)) * 0.09);
   }
-  rig.browMeshes.forEach((brow, index) => {
-    const side = index === 0 ? -1 : 1;
-    const target = side * -0.08 + talkIntensity * (index === 0 ? 0.035 : -0.035);
-    brow.rotation.z = THREE.MathUtils.damp(brow.rotation.z, target, 10, sample.deltaSeconds);
-  });
 }
 
 export function createStreetLamp(): THREE.Group {
