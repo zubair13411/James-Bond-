@@ -60,12 +60,24 @@ import { InGameHud } from './ui/hud/InGameHud';
 const WorldMapPanel = lazy(() =>
   import('./ui/world-map/WorldMapPanel').then((module) => ({ default: module.WorldMapPanel }))
 );
-import { MissionPanel } from './ui/panels/MissionPanel';
-import { JournalPanel } from './ui/panels/JournalPanel';
-import { PlayerPanel } from './ui/panels/PlayerPanel';
-import { SettingsPanel } from './ui/panels/SettingsPanel';
-import { AccessibilityPanel } from './ui/panels/AccessibilityPanel';
-import { CreditsPanel } from './ui/panels/CreditsPanel';
+const MissionPanel = lazy(() =>
+  import('./ui/panels/MissionPanel').then((module) => ({ default: module.MissionPanel }))
+);
+const JournalPanel = lazy(() =>
+  import('./ui/panels/JournalPanel').then((module) => ({ default: module.JournalPanel }))
+);
+const PlayerPanel = lazy(() =>
+  import('./ui/panels/PlayerPanel').then((module) => ({ default: module.PlayerPanel }))
+);
+const SettingsPanel = lazy(() =>
+  import('./ui/panels/SettingsPanel').then((module) => ({ default: module.SettingsPanel }))
+);
+const AccessibilityPanel = lazy(() =>
+  import('./ui/panels/AccessibilityPanel').then((module) => ({ default: module.AccessibilityPanel }))
+);
+const CreditsPanel = lazy(() =>
+  import('./ui/panels/CreditsPanel').then((module) => ({ default: module.CreditsPanel }))
+);
 
 const INITIAL_HUD: HudSnapshot = {
   chunkId: LONDON_CHUNK.chunkId,
@@ -118,6 +130,7 @@ export default function App() {
 
   const [saves, setSaves] = useState<SaveSlotPayload[]>(() => loadLocalSaves());
   const [localStorageBackend, setLocalStorageBackend] = useState<LocalStorageBackend>('indexeddb');
+  const [engineReady, setEngineReady] = useState(false);
   const [capabilities, setCapabilities] = useState<RendererCapabilitiesInfo | null>(null);
   const [inputDevice, setInputDevice] = useState<InputDeviceStatus>({ gamepadConnected: false, gamepadName: null });
   const [rendererError, setRendererError] = useState<string | null>(null);
@@ -395,6 +408,7 @@ export default function App() {
           const initialMode =
             new URLSearchParams(window.location.search).get('autostart') === '1' ? 'playing' : 'title';
           engine.setMode(initialMode);
+          setEngineReady(true);
         } catch (err) {
           const msg = err instanceof Error ? err.message : 'Unable to initialize 3D WebGL renderer.';
           setRendererError(`3D Renderer Error: ${msg}`);
@@ -410,6 +424,7 @@ export default function App() {
       cancelled = true;
       engine?.dispose();
       engineRef.current = null;
+      setEngineReady(false);
     };
     // Intentionally mounted once so HUD state updates never recreate the WebGL context
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -642,8 +657,25 @@ export default function App() {
         className="fixed inset-0 z-0 w-full h-full"
       />
 
+      {/* Gate interactive screens until the asynchronously loaded WebGL engine is ready. */}
+      {!engineReady && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#08090B]/94 text-[#F1ECE2]"
+        >
+          <div className="max-w-lg px-6 text-center">
+            <div className="text-[11px] tracking-[0.26em] text-[#C6A667] uppercase">Project Atlas</div>
+            <div className="mt-3 text-2xl font-semibold" style={{ fontFamily: 'var(--font-display)' }}>
+              {rendererError ? 'Renderer unavailable' : 'Preparing the game world…'}
+            </div>
+            {rendererError && <p className="mt-3 text-sm text-[#C8C2B8]">{rendererError}</p>}
+          </div>
+        </div>
+      )}
+
       {/* Loading transition state */}
-      {screen === 'loading' && (
+      {screen === 'loading' && engineReady && (
         <div
           role="status"
           aria-live="polite"
@@ -659,7 +691,7 @@ export default function App() {
       )}
 
       {/* Active Gameplay HUD & Pause */}
-      {(screen === 'playing' || screen === 'paused') && (
+      {engineReady && (screen === 'playing' || screen === 'paused') && (
         <InGameHud
           hud={hud}
           activeMission={activeMission}
@@ -699,7 +731,7 @@ export default function App() {
       )}
 
       {/* Main Menu */}
-      {screen === 'main-menu' && (
+      {engineReady && screen === 'main-menu' && (
         <MainMenu
           latestSave={latestSave}
           incomingMissionCount={incomingCount}
@@ -730,24 +762,29 @@ export default function App() {
       )}
 
       {screen === 'missions' && (
+        <Suspense fallback={null}>
         <MissionPanel
           missions={missions}
           onUpdateStatus={handleUpdateMissionStatus}
           onDeployToMission={handleDeployChunk}
           onClose={closeOverlay}
         />
+        </Suspense>
       )}
 
       {screen === 'journal' && (
+        <Suspense fallback={null}>
         <JournalPanel
           entries={journal}
           npcs={npcs}
           onAddNote={handleAddNote}
           onClose={closeOverlay}
         />
+        </Suspense>
       )}
 
       {screen === 'player' && (
+        <Suspense fallback={null}>
         <PlayerPanel
           hud={hud}
           saves={saves}
@@ -767,9 +804,11 @@ export default function App() {
           onDeleteCloudSlot={handleDeleteCloudSlot}
           onClose={closeOverlay}
         />
+        </Suspense>
       )}
 
       {screen === 'settings' && (
+        <Suspense fallback={null}>
         <SettingsPanel
           settings={settings}
           capabilities={capabilities}
@@ -778,14 +817,17 @@ export default function App() {
           onOpenAccessibility={() => openOverlay('accessibility')}
           onClose={closeOverlay}
         />
+        </Suspense>
       )}
 
       {screen === 'accessibility' && (
+        <Suspense fallback={null}>
         <AccessibilityPanel
           settings={settings}
           onChange={setSettings}
           onClose={closeOverlay}
         />
+        </Suspense>
       )}
 
       {screen === 'credits' && <CreditsPanel onClose={closeOverlay} />}
