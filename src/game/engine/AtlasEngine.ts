@@ -248,7 +248,7 @@ export class AtlasEngine {
   private currentLampLightIntensity = 18;
   private lastRainMode: 'none' | 'rain' | 'mist' = 'none';
 
-  private mocapAnimationClips: Partial<Record<'idle' | 'walk', THREE.AnimationClip>> = {};
+  private mocapAnimationClips: Partial<Record<'idle' | 'walk' | 'run', THREE.AnimationClip>> = {};
   private mocapLoadStarted = false;
   private playerRig: ArticulatedHuman;
   private vehicleLayerGroup = new THREE.Group();
@@ -571,24 +571,30 @@ export class AtlasEngine {
     if (this.mocapLoadStarted) return;
     this.mocapLoadStarted = true;
     try {
-      const [walkResponse, idleResponse] = await Promise.all([
+      const [walkResponse, idleResponse, runResponse] = await Promise.all([
         fetch(new URL('/mocap/100style/neutral-forward-walk.bvh', window.location.href)),
         fetch(new URL('/mocap/100style/neutral-idle.bvh', window.location.href)),
+        fetch(new URL('/mocap/100style/neutral-forward-run.bvh', window.location.href)),
       ]);
-      if (!walkResponse.ok || !idleResponse.ok) {
+      if (!walkResponse.ok || !idleResponse.ok || !runResponse.ok) {
         throw new Error('100STYLE BVH assets returned an HTTP error.');
       }
-      const [walkText, idleText] = await Promise.all([walkResponse.text(), idleResponse.text()]);
+      const [walkText, idleText, runText] = await Promise.all([
+        walkResponse.text(),
+        idleResponse.text(),
+        runResponse.text(),
+      ]);
       const walk = retarget100StyleBvhClip(walkText, this.playerRig, '100style-neutral-walk');
       const idle = retarget100StyleBvhClip(idleText, this.playerRig, '100style-neutral-idle');
+      const run = retarget100StyleBvhClip(runText, this.playerRig, '100style-neutral-run');
       if (this.disposed) return;
 
-      this.mocapAnimationClips = { walk: walk.clip, idle: idle.clip };
+      this.mocapAnimationClips = { walk: walk.clip, idle: idle.clip, run: run.clip };
       this.apply100StyleMocapToRig(this.playerRig);
       for (const npc of this.exteriorNpcs) this.apply100StyleMocapToRig(npc.rig);
       for (const npc of this.interiorNpcs) this.apply100StyleMocapToRig(npc.rig);
       console.info(
-        '[100STYLE mocap] Loaded neutral walk/idle recordings and retargeted ' +
+        '[100STYLE mocap] Loaded neutral walk/idle/run recordings and retargeted ' +
         walk.mappedJointCount + ' joints at ' + walk.sourceFrameRate + ' fps.'
       );
     } catch (error) {
