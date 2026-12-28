@@ -34,12 +34,12 @@ The GitHub validation workflow runs:
 2. node --import tsx --test src/tests/unit/graphics.test.ts
 3. bun run build
 
-The unit test covers the 12-bone rig, normalized skin weights, multi-bone influences at joint regions, parsing and retargeting the real 100STYLE walk/idle/run BVH files, mapped joint tracks, walk and run action playback, walk/converse/sit transitions, facial gaze/speech controls, expression changes, text-viseme sampling and rig disposal.
+The unit test covers the 12-bone rig, normalized skin weights, multi-bone influences at joint regions, parsing and retargeting the real 100STYLE walk/idle/run BVH files, mapping the capture-derived waving gesture to the torso/head/arm chains, validating normalized animation values and gesture playback, mapped joint tracks, walk and run action playback, walk/converse/sit transitions, facial gaze/speech controls, expression changes, text-viseme sampling and rig disposal.
 
 ## Explicit limitations — not a 100% AAA/mocap sign-off
 
 - The twelve-bone procedural hierarchy now assigns joint-local multi-bone weights to adjacent bones, and unit tests require multi-influence vertices with normalized weights. The visible body is still assembled from separate overlapping capsule/primitive components rather than one continuous production topology; corrective shape keys, muscle deformation and production-grade surface continuity are not implemented.
-- Neutral idle, forward walk and forward run now use 100STYLE Xsens motion-capture recordings. Sit, converse and greet still use original procedural keyframed clips. The included 100STYLE walk-transition recording is not yet wired to a dedicated transition state.
+- Neutral idle, forward walk and forward run use 100STYLE Xsens BVH motion-capture recordings; greeting uses a 19-key capture-derived Waving_ID export. Sit and conversation still use procedural keyframed clips. The included 100STYLE walk-transition recording is not yet wired to a dedicated transition state. The wave asset is an adapted pose export, not the original full BVH take.
 - Imported GLTF clips are supported, but the current external character GLBs have not been verified to contain compatible skeletons or usable nonviolent motion clips in the production browser. The BVH retargeter is tested against the included 100STYLE files; retarget quality still needs visual review.
 - Dialogue mouth cues are text-timed viseme approximations. They are not driven by a voice waveform, phoneme recognizer or timestamped audio viseme track.
 - The procedural face supports blink, gaze, brow movement and simple mouth/jaw changes; it is not a complete blendshape-based facial rig.

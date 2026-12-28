@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { bindMocapClipsToHumanRig, retarget100StyleBvhClip } from '../animation/mocapPipeline';
+import { bindMocapClipsToHumanRig, retarget100StyleBvhClip, retarget100StyleWavingClip } from '../animation/mocapPipeline';
 import { CinematicPostProcessing, DynamicReflectionProbe } from './CinematicRenderPipeline';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { clone as cloneSkinnedScene } from 'three/addons/utils/SkeletonUtils.js';
@@ -248,7 +248,7 @@ export class AtlasEngine {
   private currentLampLightIntensity = 18;
   private lastRainMode: 'none' | 'rain' | 'mist' = 'none';
 
-  private mocapAnimationClips: Partial<Record<'idle' | 'walk' | 'run', THREE.AnimationClip>> = {};
+  private mocapAnimationClips: Partial<Record<'idle' | 'walk' | 'run' | 'greet', THREE.AnimationClip>> = {};
   private mocapLoadStarted = false;
   private playerRig: ArticulatedHuman;
   private vehicleLayerGroup = new THREE.Group();
@@ -587,14 +587,31 @@ export class AtlasEngine {
       const walk = retarget100StyleBvhClip(walkText, this.playerRig, '100style-neutral-walk');
       const idle = retarget100StyleBvhClip(idleText, this.playerRig, '100style-neutral-idle');
       const run = retarget100StyleBvhClip(runText, this.playerRig, '100style-neutral-run');
+      let capturedGreeting: THREE.AnimationClip | undefined;
+      try {
+        const wavingResponse = await fetch(new URL('/mocap/100style/waving-idle.json', window.location.href));
+        if (wavingResponse.ok) {
+          const wavingText = await wavingResponse.text();
+          capturedGreeting = retarget100StyleWavingClip(wavingText, this.playerRig).clip;
+        } else {
+          console.warn('[100STYLE mocap] Waving keyframe export is unavailable; procedural greeting remains active.');
+        }
+      } catch (wavingError) {
+        console.warn('[100STYLE mocap] Waving retarget failed; procedural greeting remains active.', wavingError);
+      }
       if (this.disposed) return;
 
-      this.mocapAnimationClips = { walk: walk.clip, idle: idle.clip, run: run.clip };
+      this.mocapAnimationClips = {
+        walk: walk.clip,
+        idle: idle.clip,
+        run: run.clip,
+        ...(capturedGreeting ? { greet: capturedGreeting } : {}),
+      };
       this.apply100StyleMocapToRig(this.playerRig);
       for (const npc of this.exteriorNpcs) this.apply100StyleMocapToRig(npc.rig);
       for (const npc of this.interiorNpcs) this.apply100StyleMocapToRig(npc.rig);
       console.info(
-        '[100STYLE mocap] Loaded neutral walk/idle/run recordings and retargeted ' +
+        '[100STYLE mocap] Loaded neutral walk/idle/run recordings' + (capturedGreeting ? ' plus captured waving gesture' : '') + ' and retargeted ' +
         walk.mappedJointCount + ' joints at ' + walk.sourceFrameRate + ' fps.'
       );
     } catch (error) {
@@ -3412,7 +3429,7 @@ export class AtlasEngine {
         });
       } else {
         updateHumanRigAnimation(this.playerRig, {
-          state: this.elapsedSec < this.playerGestureUntilSec ? 'converse' : 'idle',
+          state: this.elapsedSec < this.playerGestureUntilSec ? 'greet' : 'idle',
           time: this.elapsedSec,
           deltaSeconds: dt,
           talkIntensity: 0,

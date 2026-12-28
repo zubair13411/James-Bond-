@@ -1,6 +1,6 @@
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
-import { bindMocapClipsToHumanRig, retarget100StyleBvhClip } from '../../game/animation/mocapPipeline';
+import { bindMocapClipsToHumanRig, retarget100StyleBvhClip, retarget100StyleWavingClip } from '../../game/animation/mocapPipeline';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 
@@ -351,6 +351,48 @@ test('100STYLE BVH mocap retargets real neutral walk and idle recordings onto th
   }
 });
 
+test('100STYLE captured waving gesture retargets body, head and both arm chains and plays on the humanoid rig', () => {
+  const wavingText = readFileSync(new URL('../../../public/mocap/100style/waving-idle.json', import.meta.url), 'utf8');
+  const rig = createHumanRig({ coatColor: 0x26313a, trouserColor: 0x17191e });
+
+  try {
+    const waving = retarget100StyleWavingClip(wavingText, rig);
+    assert.equal(waving.durationSeconds, 2.533);
+    assert.equal(waving.sourceFrameRate, 30);
+    assert.equal(waving.sourceJointCount, 28);
+    assert.equal(waving.mappedJointCount, 6);
+    for (const trackName of [
+      'spine.quaternion',
+      'head.quaternion',
+      'leftArm.quaternion',
+      'leftArm.position',
+      'leftForearm.quaternion',
+      'rightArm.quaternion',
+      'rightArm.position',
+      'rightForearm.quaternion',
+    ]) {
+      assert.ok(waving.clip.tracks.some((track) => track.name === trackName), 'missing retargeted gesture track ' + trackName);
+    }
+    for (const track of waving.clip.tracks) {
+      assert.ok(Array.from(track.values).every(Number.isFinite), 'gesture track values must be finite');
+    }
+
+    bindMocapClipsToHumanRig(rig, { greet: waving.clip });
+    assert.equal(rig.animationActions.greet.getClip().name, '100style-capture-wave');
+    const rightArmBefore = rig.rightArm.quaternion.clone();
+    const rightArmPositionBefore = rig.rightArm.position.clone();
+    const rightForearmBefore = rig.rightForearm.quaternion.clone();
+    rig.animationActions.greet.reset().play();
+    rig.mixer.update(1.1);
+    assert.ok(rig.animationActions.greet.isRunning(), 'captured waving action must be playable');
+    assert.ok(rig.rightArm.quaternion.angleTo(rightArmBefore) > 0.01, 'captured waving must animate the upper arm');
+    assert.ok(rig.rightArm.position.distanceTo(rightArmPositionBefore) > 0.0001, 'captured waving must animate shoulder offsets');
+    assert.ok(rig.rightForearm.quaternion.angleTo(rightForearmBefore) > 0.01, 'captured waving must animate the forearm');
+  } finally {
+    disposeHumanRig(rig);
+  }
+});
+
 test('dialogue text maps to distinct timed facial viseme shapes', () => {
   assert.equal(sampleTextViseme('a', 0.05, 1), 'open');
   assert.equal(sampleTextViseme('i', 0.05, 1), 'wide');
@@ -365,6 +407,8 @@ test('humanoid bone rig blends locomotion, conversational gestures, gaze and fac
     coatColor: 0x26313a,
     trouserColor: 0x17191e,
   });
+  // Fix the procedural blink phase so expression assertions do not randomly overlap a blink.
+  rig.blinkOffset = 0;
 
   assert.equal(rig.skeleton.bones.length, 12);
   assert.ok(rig.skinnedMeshes.length > 0);
