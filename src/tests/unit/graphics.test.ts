@@ -365,8 +365,10 @@ test('100STYLE captured waving gesture retargets body, head and both arm chains 
       'spine.quaternion',
       'head.quaternion',
       'leftArm.quaternion',
+      'leftArm.position',
       'leftForearm.quaternion',
       'rightArm.quaternion',
+      'rightArm.position',
       'rightForearm.quaternion',
     ]) {
       assert.ok(waving.clip.tracks.some((track) => track.name === trackName), 'missing retargeted gesture track ' + trackName);
@@ -378,11 +380,13 @@ test('100STYLE captured waving gesture retargets body, head and both arm chains 
     bindMocapClipsToHumanRig(rig, { greet: waving.clip });
     assert.equal(rig.animationActions.greet.getClip().name, '100style-capture-wave');
     const rightArmBefore = rig.rightArm.quaternion.clone();
+    const rightArmPositionBefore = rig.rightArm.position.clone();
     const rightForearmBefore = rig.rightForearm.quaternion.clone();
     rig.animationActions.greet.reset().play();
     rig.mixer.update(1.1);
     assert.ok(rig.animationActions.greet.isRunning(), 'captured waving action must be playable');
     assert.ok(rig.rightArm.quaternion.angleTo(rightArmBefore) > 0.01, 'captured waving must animate the upper arm');
+    assert.ok(rig.rightArm.position.distanceTo(rightArmPositionBefore) > 0.0001, 'captured waving must animate shoulder offsets');
     assert.ok(rig.rightForearm.quaternion.angleTo(rightForearmBefore) > 0.01, 'captured waving must animate the forearm');
   } finally {
     disposeHumanRig(rig);
