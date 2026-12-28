@@ -315,6 +315,18 @@ test('humanoid bone rig blends locomotion, conversational gestures, gaze and fac
   });
 
   assert.equal(rig.skeleton.bones.length, 12);
+  assert.ok(rig.skinnedMeshes.length > 0);
+  assert.ok(rig.skinnedMeshes.every((mesh) => mesh.isSkinnedMesh));
+  for (const mesh of rig.skinnedMeshes) {
+    const indices = mesh.geometry.getAttribute('skinIndex');
+    const weights = mesh.geometry.getAttribute('skinWeight');
+    assert.ok(indices && weights);
+    assert.equal(indices.count, mesh.geometry.getAttribute('position').count);
+    for (let vertex = 0; vertex < weights.count; vertex++) {
+      const total = weights.getX(vertex) + weights.getY(vertex) + weights.getZ(vertex) + weights.getW(vertex);
+      assert.ok(Math.abs(total - 1) < 0.0001);
+    }
+  }
   assert.ok(rig.leftCalf.isBone);
   assert.ok(rig.rightCalf.isBone);
   assert.ok(rig.leftForearm.isBone);

@@ -24,6 +24,7 @@ export interface HumanAnimationSample {
 export interface ArticulatedHuman {
   root: THREE.Group;
   skeleton: THREE.Skeleton;
+  skinnedMeshes: THREE.SkinnedMesh[];
   mixer: THREE.AnimationMixer;
   animationActions: Record<HumanAnimationState, THREE.AnimationAction>;
   activeAnimation: HumanAnimationState | null;
@@ -64,6 +65,84 @@ export function sampleTextViseme(
   if (/[ouw]/.test(character)) return 'round';
   if (/[ae]/.test(character)) return 'open';
   return 'rest';
+}
+
+function bindBoneWeightedSkinnedMeshes(
+  root: THREE.Group,
+  skeleton: THREE.Skeleton
+): Map<THREE.Mesh, THREE.SkinnedMesh> {
+  root.updateMatrixWorld(true);
+  const rootInverse = root.matrixWorld.clone().invert();
+  const boneIndices = new Map(skeleton.bones.map((bone, index) => [bone, index]));
+  const sourceMeshes: THREE.Mesh[] = [];
+
+  root.traverse((object) => {
+    const mesh = object as THREE.Mesh;
+    if (mesh.isMesh) sourceMeshes.push(mesh);
+  });
+
+  const replacements = new Map<THREE.Mesh, THREE.SkinnedMesh>();
+  const skinnedMeshes: THREE.SkinnedMesh[] = [];
+
+  for (const source of sourceMeshes) {
+    let owner: THREE.Object3D | null = source.parent;
+    while (owner && !boneIndices.has(owner as THREE.Bone)) owner = owner.parent;
+    if (!owner) continue;
+
+    const boneIndex = boneIndices.get(owner as THREE.Bone);
+    if (boneIndex === undefined) continue;
+
+    // Convert the segmented mesh into rig-root bind space before assigning bone weights.
+    const geometry = source.geometry.clone();
+    const meshToRoot = rootInverse.clone().multiply(source.matrixWorld);
+    geometry.applyMatrix4(meshToRoot);
+    geometry.computeBoundingBox();
+    const center = geometry.boundingBox?.getCenter(new THREE.Vector3()) ?? new THREE.Vector3();
+    geometry.translate(-center.x, -center.y, -center.z);
+
+    const vertexCount = geometry.attributes.position.count;
+    const skinIndices = new Uint16Array(vertexCount * 4);
+    const skinWeights = new Float32Array(vertexCount * 4);
+    for (let vertex = 0; vertex < vertexCount; vertex++) {
+      skinIndices[vertex * 4] = boneIndex;
+      skinWeights[vertex * 4] = 1;
+    }
+    geometry.setAttribute('skinIndex', new THREE.BufferAttribute(skinIndices, 4));
+    geometry.setAttribute('skinWeight', new THREE.BufferAttribute(skinWeights, 4));
+    geometry.computeBoundingBox();
+    geometry.computeBoundingSphere();
+
+    const skinned = new THREE.SkinnedMesh(geometry, source.material);
+    skinned.name = source.name;
+    skinned.position.copy(center);
+    skinned.castShadow = source.castShadow;
+    skinned.receiveShadow = source.receiveShadow;
+    skinned.frustumCulled = false;
+    skinned.userData = { ...source.userData, bindPosition: center.clone(), rigidBoneWeight: owner.name };
+
+    const originalBasePosition = source.userData.basePosition;
+    if (originalBasePosition instanceof THREE.Vector3) {
+      const parentMatrixWorld = source.parent?.matrixWorld ?? root.matrixWorld;
+      skinned.userData.basePosition = originalBasePosition
+        .clone()
+        .applyMatrix4(parentMatrixWorld)
+        .applyMatrix4(rootInverse)
+        .sub(center);
+    }
+    if (typeof source.userData.openScaleY === 'number') {
+      // The source scale is baked into the bind geometry; expressions now animate a unit scale.
+      skinned.userData.openScaleY = 1;
+    }
+
+    source.parent?.remove(source);
+    root.add(skinned);
+    replacements.set(source, skinned);
+    skinnedMeshes.push(skinned);
+  }
+
+  root.updateMatrixWorld(true);
+  for (const mesh of skinnedMeshes) mesh.bind(skeleton);
+  return replacements;
 }
 
 export function createHumanRig(options: {
@@ -458,8 +537,20 @@ export function createHumanRig(options: {
     torso, leftLeg, rightLeg, leftCalf, rightCalf, leftFoot, rightFoot,
     leftArm, rightArm, leftForearm, rightForearm, headBone,
   ];
+  root.updateMatrixWorld(true);
   const skeleton = new THREE.Skeleton(bones);
   skeleton.calculateInverses();
+  const skinnedMeshMap = bindBoneWeightedSkinnedMeshes(root, skeleton);
+  const toSkinnedMesh = (mesh: THREE.Mesh): THREE.Mesh =>
+    skinnedMeshMap.get(mesh) ?? mesh;
+
+  const animatedEyes = eyeMeshes.map((mesh) => toSkinnedMesh(mesh));
+  const animatedPupils = pupilMeshes.map((mesh) => toSkinnedMesh(mesh));
+  const animatedBrows = browMeshes.map((mesh) => toSkinnedMesh(mesh));
+  const animatedHands = handMeshes.map((mesh) => toSkinnedMesh(mesh));
+  mouthMesh = mouthMesh ? toSkinnedMesh(mouthMesh) : null;
+  jawMesh = jawMesh ? toSkinnedMesh(jawMesh) : null;
+
   const mixer = new THREE.AnimationMixer(root);
   const track = (path: string, times: number[], values: number[]) =>
     new THREE.NumberKeyframeTrack(path, times, values);
@@ -527,10 +618,12 @@ export function createHumanRig(options: {
   ) as Record<HumanAnimationState, THREE.AnimationAction>;
 
   return {
-    root, skeleton, mixer, animationActions, activeAnimation: null,
+    root, skeleton, skinnedMeshes: Array.from(skinnedMeshMap.values()), mixer,
+    animationActions, activeAnimation: null,
     leftLeg, rightLeg, leftCalf, rightCalf, leftFoot, rightFoot,
     leftArm, rightArm, leftForearm, rightForearm, torso, headBone,
-    eyeMeshes, pupilMeshes, browMeshes, handMeshes, mouthMesh, jawMesh,
+    eyeMeshes: animatedEyes, pupilMeshes: animatedPupils, browMeshes: animatedBrows,
+    handMeshes: animatedHands, mouthMesh, jawMesh,
     blinkOffset: root.id * 0.37,
   };
 }
@@ -579,9 +672,11 @@ export function updateHumanRigAnimation(rig: ArticulatedHuman, sample: HumanAnim
     const base = side * -0.08;
     const targetZ = base + (index === 0 ? browTilt : -browTilt);
     brow.rotation.z = THREE.MathUtils.damp(brow.rotation.z, targetZ, 9, sample.deltaSeconds);
+    const bindPosition = brow.userData.bindPosition as THREE.Vector3 | undefined;
+    const baseY = bindPosition?.y ?? brow.position.y;
     brow.position.y = THREE.MathUtils.damp(
       brow.position.y,
-      0.895 + browLift + (talkIntensity > 0.1 ? 0.012 : 0),
+      baseY + browLift + (talkIntensity > 0.1 ? 0.012 : 0),
       9,
       sample.deltaSeconds
     );
