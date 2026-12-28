@@ -40,7 +40,7 @@ import {
 import { generateInteriorLayout, type InteriorLayout } from '../interiors/templates';
 import { createWorldMaterialLibrary, type WorldMaterialLibrary } from '../world/materials';
 import { createSkyDome, type SkyDomeController } from '../world/skyAtmosphere';
-import { buildBuildingsForChunk } from '../world/buildingGenerator';
+import { buildBuildingsForChunk, type BuildingVisualRecord } from '../world/buildingGenerator';
 import { buildStreetEnvironmentForChunk } from '../world/streetEnvironment';
 import { computeAtmosphereState, resolveEffectiveGraphics } from '../world/graphicsConfig';
 import { AssetPipeline } from '../assets/assetPipeline';
@@ -182,6 +182,7 @@ export class AtlasEngine {
   private sharedGeometries = new Set<THREE.BufferGeometry>();
   private highDetailCharacterTemplates: THREE.Object3D[] = [];
   private highDetailVehicleTemplate: THREE.Object3D | null = null;
+  private highDetailBuildingTemplate: THREE.Object3D | null = null;
   private highDetailHotelRoomTemplate: THREE.Object3D | null = null;
   private highDetailStreetLampTemplate: THREE.Object3D | null = null;
   private highDetailParkBenchTemplate: THREE.Object3D | null = null;
@@ -194,6 +195,11 @@ export class AtlasEngine {
     lampsAttached: boolean;
     benchesAttached: boolean;
   }> = [];
+  private buildingVisualBatches: Array<{
+    chunkGroup: THREE.Group;
+    entries: Array<{ record: BuildingVisualRecord; visual: THREE.Group | null }>;
+  }> = [];
+  private buildingLodAccum = 0;
   private farVehicleVisuals = new Map<string, THREE.Group>();
   private skyDome: SkyDomeController;
   private assetPipeline: AssetPipeline;
