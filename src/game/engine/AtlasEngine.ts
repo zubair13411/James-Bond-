@@ -181,6 +181,7 @@ export class AtlasEngine {
   private postProcessing: CinematicPostProcessing | null = null;
   private reflectionProbe: DynamicReflectionProbe | null = null;
   private reflectionProbeAccum = 0;
+  private reflectionProbeIntervalSec = 5;
   private reflectionsEnabled = false;
   private materials: WorldMaterialLibrary;
   private sharedMaterials = new Set<THREE.Material>();
@@ -420,7 +421,14 @@ export class AtlasEngine {
         const width = Math.max(1, container.clientWidth);
         const height = Math.max(1, container.clientHeight);
         this.postProcessing = new CinematicPostProcessing(this.renderer, this.scene, this.camera, width, height);
-        this.reflectionProbe = new DynamicReflectionProbe(this.renderer, this.scene, 128);
+        const effectivePreset = resolveEffectiveGraphics(
+          initialSettings,
+          this.capabilities,
+          this.renderer.capabilities.getMaxAnisotropy() || 1
+        ).effectivePreset;
+        const reflectionResolution = effectivePreset === 'ULTRA' ? 256 : effectivePreset === 'HIGH' ? 192 : 128;
+        this.reflectionProbeIntervalSec = effectivePreset === 'ULTRA' ? 3.5 : 5.0;
+        this.reflectionProbe = new DynamicReflectionProbe(this.renderer, this.scene, reflectionResolution);
       } catch {
         this.postProcessing?.dispose();
         this.postProcessing = null;
@@ -2791,7 +2799,7 @@ export class AtlasEngine {
       this.skyDome.update(atmo, this.elapsedSec, this.camera.position);
       if (this.reflectionProbe && this.reflectionsEnabled && atmo.wetness >= 0.55) {
         this.reflectionProbeAccum += dt;
-        if (this.reflectionProbeAccum >= 5.0) {
+        if (this.reflectionProbeAccum >= this.reflectionProbeIntervalSec) {
           this.reflectionProbeAccum = 0;
           this._vA.set(this.player.x, 1.15, this.player.z);
           try {
