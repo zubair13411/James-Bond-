@@ -7,6 +7,8 @@ export interface StreetEnvironmentResult {
   group: THREE.Group;
   detailObjects: THREE.Object3D[];
   lampLightPositions: Array<[number, number]>;
+  lampPlacements: Array<{ x: number; z: number; yaw: number }>;
+  benchPlacements: Array<{ x: number; z: number; yaw: number }>;
 }
 
 function buildRibbonGeometry(
@@ -475,5 +477,5 @@ export function buildStreetEnvironmentForChunk(
     }
   }
 
-  return { group, detailObjects, lampLightPositions };
+  return { group, detailObjects, lampLightPositions, lampPlacements, benchPlacements };
 }
