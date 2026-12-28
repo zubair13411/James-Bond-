@@ -7,7 +7,8 @@ export type AssetCategory =
   | 'vegetation'
   | 'vehicle'
   | 'prop'
-  | 'environment';
+  | 'environment'
+  | 'character';
 
 export interface AssetProvenance {
   source: string;
@@ -98,6 +99,48 @@ export const DEFAULT_ASSET_MANIFEST: readonly AssetManifestEntry[] = [
       source: 'Procedural Whitehall cast-iron bollard',
       author: 'Engine Asset System',
       license: 'PROCEDURAL-IN-ENGINE',
+      verifiedOriginal: true,
+    },
+  },
+  {
+    id: 'character-realistic-man',
+    category: 'character',
+    url: 'https://mint.gg/free-3d-models/download/realistic-man.glb',
+    fallbackKind: 'generic',
+    lodDistances: [22, 58, 140],
+    provenance: {
+      source: 'Mint Free 3D Library — Realistic Man',
+      author: 'Mint',
+      license: 'CC0-1.0',
+      licenseUrl: 'https://creativecommons.org/publicdomain/zero/1.0/',
+      verifiedOriginal: true,
+    },
+  },
+  {
+    id: 'character-realistic-woman',
+    category: 'character',
+    url: 'https://mint.gg/free-3d-models/download/realistic-woman.glb',
+    fallbackKind: 'generic',
+    lodDistances: [22, 58, 140],
+    provenance: {
+      source: 'Mint Free 3D Library — Realistic Woman',
+      author: 'Mint',
+      license: 'CC0-1.0',
+      licenseUrl: 'https://creativecommons.org/publicdomain/zero/1.0/',
+      verifiedOriginal: true,
+    },
+  },
+  {
+    id: 'vehicle-realistic-modern-sedan',
+    category: 'vehicle',
+    url: 'https://cdn.mint.gg/owned-artifacts/a60a5a2cef62fb81063937cdadca51d8dce06bd6f2336c466f22bbfd9282a922',
+    fallbackKind: 'sedan',
+    lodDistances: [32, 88, 150],
+    provenance: {
+      source: 'Mint Free 3D Library — Realistic Modern Car',
+      author: 'Mint',
+      license: 'CC0-1.0',
+      licenseUrl: 'https://creativecommons.org/publicdomain/zero/1.0/',
       verifiedOriginal: true,
     },
   },
