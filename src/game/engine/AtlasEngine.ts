@@ -51,6 +51,7 @@ import {
   type HumanAnimationState,
   createHumanRig,
   disposeHumanRig,
+  sampleTextViseme,
   updateHumanRigAnimation,
 } from '../world/models';
 import {
@@ -254,6 +255,8 @@ export class AtlasEngine {
   private indicatorBlinkAccum = 0;
   private dialogueCameraElapsed = 0;
   private dialogueSpeechUntilSec = 0;
+  private dialogueSpeechStartedAtSec = 0;
+  private dialogueSpeechText = '';
   private playerGestureUntilSec = 0;
 
   private activeChunk: WorldChunkData;
@@ -2645,6 +2648,8 @@ export class AtlasEngine {
       profile?.followUp ?? 'Quiet stretch of the district today. Let me know if you need bearings.',
       this.settings.gameTimeMinutes
     );
+    this.dialogueSpeechStartedAtSec = this.elapsedSec;
+    this.dialogueSpeechText = view.text;
     this.dialogueSpeechUntilSec = this.elapsedSec + THREE.MathUtils.clamp(view.text.length / 13, 1.6, 5.2);
     this.callbacks.onTalkNpc({
       npcId: npc.id,
@@ -2675,6 +2680,8 @@ export class AtlasEngine {
     this.audio.playUiTick();
     this.playerGestureUntilSec = this.elapsedSec + 1.05;
     const responseText = result.view?.text ?? result.outcome.responseText ?? '';
+    this.dialogueSpeechStartedAtSec = this.elapsedSec;
+    this.dialogueSpeechText = responseText;
     this.dialogueSpeechUntilSec = this.elapsedSec + THREE.MathUtils.clamp(responseText.length / 13, 1.4, 4.8);
     this.callbacks.onDialogueOutcome?.(result, entity.id, entity.profileId);
 
@@ -2699,6 +2706,8 @@ export class AtlasEngine {
       this.activeDialogueNpcId = null;
     }
     this.dialogueSpeechUntilSec = 0;
+    this.dialogueSpeechStartedAtSec = 0;
+    this.dialogueSpeechText = '';
     this.dialogueCameraElapsed = 0;
     this.playerGestureUntilSec = 0;
     this.npcDialogueEngine.endConversation();
@@ -3172,6 +3181,13 @@ export class AtlasEngine {
             time: this.elapsedSec + npc.rig.blinkOffset,
             deltaSeconds: dt,
             talkIntensity: isSpeaking ? 0.55 : 0,
+            viseme: this.activeDialogueNpcId === npc.id
+              ? sampleTextViseme(
+                  this.dialogueSpeechText,
+                  this.elapsedSec - this.dialogueSpeechStartedAtSec,
+                  this.dialogueSpeechUntilSec - this.dialogueSpeechStartedAtSec
+                )
+              : 'rest',
             gazeYaw,
             gazePitch: 0.015,
             expression: isSpeaking || entity.animation === 'greet' || entity.animation === 'converse'
@@ -3194,6 +3210,13 @@ export class AtlasEngine {
         time: this.elapsedSec + npc.rig.blinkOffset,
         deltaSeconds: dt,
         talkIntensity: isSpeaking ? 0.55 : 0,
+        viseme: this.activeDialogueNpcId === npc.id
+          ? sampleTextViseme(
+              this.dialogueSpeechText,
+              this.elapsedSec - this.dialogueSpeechStartedAtSec,
+              this.dialogueSpeechUntilSec - this.dialogueSpeechStartedAtSec
+            )
+          : 'rest',
         gazeYaw: this.activeDialogueNpcId === npc.id ? -npc.yaw : 0,
         expression: isSpeaking ? 'friendly' : 'neutral',
       });
