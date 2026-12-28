@@ -379,19 +379,19 @@ function addDetailedFacadeWindows(
   balconySideRailMatrices.forEach((entry, index) => balconySideRails?.setMatrixAt(index, entry));
   balconyPostMatrices.forEach((entry, index) => balconyPosts?.setMatrixAt(index, entry));
 
-  const instancedMeshes: THREE.InstancedMesh[] = [frames, glazing, sills];
-  if (balconySlabs) instancedMeshes.push(balconySlabs);
-  if (balconyFrontRails) instancedMeshes.push(balconyFrontRails);
-  if (balconySideRails) instancedMeshes.push(balconySideRails);
-  if (balconyPosts) instancedMeshes.push(balconyPosts);
+  const meshes: THREE.Object3D[] = [frames, glazing, sills];
+  if (balconySlabs) meshes.push(balconySlabs);
+  if (balconyFrontRails) meshes.push(balconyFrontRails);
+  if (balconySideRails) meshes.push(balconySideRails);
+  if (balconyPosts) meshes.push(balconyPosts);
 
-  for (const mesh of instancedMeshes) {
-    mesh.instanceMatrix.needsUpdate = true;
+  for (const mesh of meshes) {
+    if (mesh instanceof THREE.InstancedMesh) mesh.instanceMatrix.needsUpdate = true;
     mesh.castShadow = castShadows;
     mesh.receiveShadow = true;
     mesh.userData.photorealisticDetailObject = true;
   }
-  return instancedMeshes;
+  return meshes;
 }
 
 function makeShapeFromFootprint(
