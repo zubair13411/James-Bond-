@@ -122,6 +122,8 @@ interface ActiveNpc {
   pose: 'walk' | 'stand' | 'sit';
   lod: NpcLodTier;
   walkPhase: number;
+  visualRoot?: THREE.Group;
+  populationVisible?: boolean;
 }
 
 export interface AtlasEngineCallbacks {
@@ -177,6 +179,10 @@ export class AtlasEngine {
   private envRT: THREE.WebGLRenderTarget | null = null;
   private materials: WorldMaterialLibrary;
   private sharedMaterials = new Set<THREE.Material>();
+  private sharedGeometries = new Set<THREE.BufferGeometry>();
+  private highDetailCharacterTemplates: THREE.Object3D[] = [];
+  private highDetailVehicleTemplate: THREE.Object3D | null = null;
+  private farVehicleVisuals = new Map<string, THREE.Group>();
   private skyDome: SkyDomeController;
   private assetPipeline: AssetPipeline;
   private audio: AtlasAudioManager;
@@ -414,7 +420,15 @@ export class AtlasEngine {
     this.interiorLightB = new THREE.PointLight(0xd9e4f5, 0, 24, 1.6);
     this.scene.add(this.interiorLightA, this.interiorLightB);
 
-    this.materials = createWorldMaterialLibrary(this.renderer);
+    const materialTextureSize =
+      initialSettings.textureQuality === 'low'
+        ? 256
+        : initialSettings.textureQuality === 'medium'
+          ? 384
+          : initialSettings.graphicsPreset === 'ULTRA'
+            ? 1024
+            : 512;
+    this.materials = createWorldMaterialLibrary(this.renderer, materialTextureSize);
     // Track shared library materials so chunk disposal never frees live reusable materials
     for (const val of Object.values(this.materials)) {
       if (val && typeof val === 'object' && (val as THREE.Material).isMaterial) {
@@ -422,6 +436,7 @@ export class AtlasEngine {
       }
     }
     this.assetPipeline = new AssetPipeline();
+    void this.preloadPhotorealisticAssets();
 
     this.skyDome = createSkyDome();
     this.scene.add(this.skyDome.mesh);
@@ -577,7 +592,7 @@ export class AtlasEngine {
       child.traverse((obj) => {
         if ((obj as THREE.Mesh).isMesh) {
           const mesh = obj as THREE.Mesh;
-          mesh.geometry?.dispose();
+          if (mesh.geometry && !this.sharedGeometries.has(mesh.geometry)) mesh.geometry.dispose();
           const mat = mesh.material;
           if (Array.isArray(mat)) {
             mat.forEach((m) => {
@@ -682,6 +697,11 @@ export class AtlasEngine {
         this.vehicleLayerGroup.remove(rig.root);
         disposeVehicleRig(rig);
         this.vehicleRigs.delete(vid);
+      }
+      const farVisual = this.farVehicleVisuals.get(vid);
+      if (farVisual) {
+        this.vehicleLayerGroup.remove(farVisual);
+        this.farVehicleVisuals.delete(vid);
       }
     }
 
@@ -1260,6 +1280,7 @@ export class AtlasEngine {
         walkPhase: i * 0.7,
       });
     }
+    this.attachPhotorealisticNpcVisuals();
     this.syncAmbientPopulationVisibility();
   }
 
@@ -1276,13 +1297,18 @@ export class AtlasEngine {
 
     for (const npc of this.exteriorNpcs) {
       if (npc.profileId) {
-        npc.rig.root.visible = true;
+        npc.populationVisible = true;
+        npc.rig.root.visible = !npc.visualRoot || npc.lod !== 'FAR';
+        if (npc.visualRoot) npc.visualRoot.visible = npc.lod === 'FAR';
         continue;
       }
       const entity = this.npcSim.getEntity(npc.id);
       const isNightWorker = entity?.category === 'service';
       const allow = isNightWorker || (!isNight && ambientShown < desired) || (isNight && ambientShown < Math.max(2, desired));
-      npc.rig.root.visible = allow;
+      npc.populationVisible = allow;
+      const useFarVisual = Boolean(npc.visualRoot && npc.lod === 'FAR');
+      npc.rig.root.visible = allow && !useFarVisual;
+      if (npc.visualRoot) npc.visualRoot.visible = allow && useFarVisual;
       if (allow) ambientShown++;
     }
   }
@@ -1699,6 +1725,112 @@ export class AtlasEngine {
     }
   }
 
+  private async preloadPhotorealisticAssets(): Promise<void> {
+    const assetIds = [
+      'character-realistic-man',
+      'character-realistic-woman',
+      'vehicle-realistic-modern-sedan',
+    ] as const;
+
+    const results = await Promise.all(
+      assetIds.map(async (id) => {
+        try {
+          return await this.assetPipeline.load(id);
+        } catch {
+          return null;
+        }
+      })
+    );
+
+    if (this.disposed) return;
+
+    for (const result of results) {
+      if (!result || result.source !== 'gltf') continue;
+
+      result.object.traverse((node) => {
+        const mesh = node as THREE.Mesh;
+        if (!mesh.isMesh) return;
+        if (mesh.geometry) this.sharedGeometries.add(mesh.geometry);
+        const materials = Array.isArray(mesh.material)
+          ? mesh.material
+          : mesh.material
+            ? [mesh.material]
+            : [];
+        materials.forEach((material) => this.sharedMaterials.add(material));
+      });
+
+      if (result.id.startsWith('character-')) {
+        this.highDetailCharacterTemplates.push(result.object);
+      } else if (result.id === 'vehicle-realistic-modern-sedan') {
+        this.highDetailVehicleTemplate = result.object;
+      }
+    }
+
+    this.attachPhotorealisticNpcVisuals();
+    for (const vehicle of this.vehicleRegistry.getAllVehicles()) {
+      this.ensureFarVehicleVisual(vehicle);
+    }
+  }
+
+  private createNormalizedAssetVisual(
+    template: THREE.Object3D,
+    targetSize: number,
+    measureLength = false
+  ): THREE.Group {
+    const model = template.clone(true);
+    model.updateMatrixWorld(true);
+    const initialBounds = new THREE.Box3().setFromObject(model);
+    const initialSize = initialBounds.getSize(new THREE.Vector3());
+    const measuredSize = measureLength
+      ? Math.max(initialSize.x, initialSize.z)
+      : initialSize.y;
+
+    if (initialBounds.isEmpty() || !Number.isFinite(measuredSize) || measuredSize <= 0.001) {
+      return new THREE.Group();
+    }
+
+    model.scale.multiplyScalar(targetSize / measuredSize);
+    model.updateMatrixWorld(true);
+    const normalizedBounds = new THREE.Box3().setFromObject(model);
+    const center = normalizedBounds.getCenter(new THREE.Vector3());
+    model.position.x -= center.x;
+    model.position.z -= center.z;
+    model.position.y -= normalizedBounds.min.y;
+
+    const root = new THREE.Group();
+    root.add(model);
+    return root;
+  }
+
+  private attachPhotorealisticNpcVisuals(): void {
+    if (this.highDetailCharacterTemplates.length === 0) return;
+
+    this.exteriorNpcs.forEach((npc, index) => {
+      if (npc.visualRoot) return;
+      const template = this.highDetailCharacterTemplates[index % this.highDetailCharacterTemplates.length];
+      const visual = this.createNormalizedAssetVisual(template, 1.74);
+      if (visual.children.length === 0) return;
+      visual.name = `npc-high-detail-lod-${npc.id}`;
+      visual.visible = false;
+      npc.visualRoot = visual;
+      this.exteriorGroup.add(visual);
+    });
+  }
+
+  private ensureFarVehicleVisual(vehicle: VehicleEntityState): THREE.Group | null {
+    if (vehicle.occupancy !== 'npc' || !this.highDetailVehicleTemplate) return null;
+    const existing = this.farVehicleVisuals.get(vehicle.id);
+    if (existing) return existing;
+
+    const visual = this.createNormalizedAssetVisual(this.highDetailVehicleTemplate, 4.45, true);
+    if (visual.children.length === 0) return null;
+    visual.name = `vehicle-high-detail-lod-${vehicle.id}`;
+    visual.visible = false;
+    this.farVehicleVisuals.set(vehicle.id, visual);
+    this.vehicleLayerGroup.add(visual);
+    return visual;
+  }
+
   private ensureVehicleRig(vehicle: VehicleEntityState): ArticulatedVehicleRig {
     const existing = this.vehicleRigs.get(vehicle.id);
     if (existing) return existing;
@@ -1714,6 +1846,10 @@ export class AtlasEngine {
       disposeVehicleRig(rig);
     }
     this.vehicleRigs.clear();
+    for (const visual of this.farVehicleVisuals.values()) {
+      this.vehicleLayerGroup.remove(visual);
+    }
+    this.farVehicleVisuals.clear();
   }
 
   private startDialogueWithNpc(npc: ActiveNpc): void {
@@ -2222,7 +2358,17 @@ export class AtlasEngine {
           npc.walkPhase = entity.walkPhase;
           npc.pose = entity.animation === 'sit' ? 'sit' : entity.animation === 'walk' || entity.animation === 'run' ? 'walk' : 'stand';
 
-          if (!npc.rig.root.visible) continue;
+          const populationVisible = npc.populationVisible !== false;
+          const useFarVisual = populationVisible && entity.lod === 'FAR' && Boolean(npc.visualRoot);
+          npc.rig.root.visible = populationVisible && !useFarVisual;
+          if (npc.visualRoot) {
+            npc.visualRoot.visible = useFarVisual;
+            npc.visualRoot.position.set(npc.x, 0, npc.z);
+            npc.visualRoot.rotation.y = npc.yaw + Math.PI;
+          }
+          if (!populationVisible) continue;
+          if (useFarVisual) continue;
+
           npc.rig.root.position.set(
             npc.x,
             entity.animation === 'sit' ? -0.35 : 0,
@@ -2445,9 +2591,19 @@ export class AtlasEngine {
       this.playerRig.root.rotation.y = this.player.yaw;
     }
 
-    // Synchronize all 3D vehicle rigs (wheels, steering, lights, suspension)
+    // Keep articulated vehicles near the player; distant traffic uses a static high-detail GLB LOD.
     for (const v of this.vehicleRegistry.getAllVehicles()) {
       const rig = this.ensureVehicleRig(v);
+      const farVisual = v.occupancy === 'npc' && v.lod === 'FAR'
+        ? this.ensureFarVehicleVisual(v)
+        : this.farVehicleVisuals.get(v.id);
+      const useFarVisual = Boolean(v.occupancy === 'npc' && v.lod === 'FAR' && farVisual);
+      rig.root.visible = !useFarVisual;
+      if (farVisual) {
+        farVisual.visible = useFarVisual;
+        farVisual.position.set(v.x, v.y, v.z);
+        farVisual.rotation.y = v.yaw + Math.PI;
+      }
       syncVehicleRigVisuals(rig, v, blinkOn);
     }
 

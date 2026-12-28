@@ -7,7 +7,8 @@ export type AssetCategory =
   | 'vegetation'
   | 'vehicle'
   | 'prop'
-  | 'environment';
+  | 'environment'
+  | 'character';
 
 export interface AssetProvenance {
   source: string;
@@ -102,6 +103,48 @@ export const DEFAULT_ASSET_MANIFEST: readonly AssetManifestEntry[] = [
     },
   },
   {
+    id: 'character-realistic-man',
+    category: 'character',
+    url: 'https://mint.gg/free-3d-models/download/realistic-man.glb',
+    fallbackKind: 'generic',
+    lodDistances: [22, 58, 140],
+    provenance: {
+      source: 'Mint Free 3D Library — Realistic Man',
+      author: 'Mint',
+      license: 'CC0-1.0',
+      licenseUrl: 'https://creativecommons.org/publicdomain/zero/1.0/',
+      verifiedOriginal: true,
+    },
+  },
+  {
+    id: 'character-realistic-woman',
+    category: 'character',
+    url: 'https://mint.gg/free-3d-models/download/realistic-woman.glb',
+    fallbackKind: 'generic',
+    lodDistances: [22, 58, 140],
+    provenance: {
+      source: 'Mint Free 3D Library — Realistic Woman',
+      author: 'Mint',
+      license: 'CC0-1.0',
+      licenseUrl: 'https://creativecommons.org/publicdomain/zero/1.0/',
+      verifiedOriginal: true,
+    },
+  },
+  {
+    id: 'vehicle-realistic-modern-sedan',
+    category: 'vehicle',
+    url: 'https://cdn.mint.gg/owned-artifacts/a60a5a2cef62fb81063937cdadca51d8dce06bd6f2336c466f22bbfd9282a922',
+    fallbackKind: 'sedan',
+    lodDistances: [32, 88, 150],
+    provenance: {
+      source: 'Mint Free 3D Library — Realistic Modern Car',
+      author: 'Mint',
+      license: 'CC0-1.0',
+      licenseUrl: 'https://creativecommons.org/publicdomain/zero/1.0/',
+      verifiedOriginal: true,
+    },
+  },
+  {
     id: 'vehicle-executive-sedan',
     category: 'vehicle',
     url: null,
@@ -149,6 +192,7 @@ function defaultFallbackObject(entry: AssetManifestEntry): THREE.Object3D {
 export function disposeObject3DResources(root: THREE.Object3D): void {
   const disposedGeometries = new Set<THREE.BufferGeometry>();
   const disposedMaterials = new Set<THREE.Material>();
+  const disposedTextures = new Set<THREE.Texture>();
   root.traverse((obj) => {
     const mesh = obj as THREE.Mesh;
     if (mesh.isMesh) {
@@ -158,10 +202,17 @@ export function disposeObject3DResources(root: THREE.Object3D): void {
       }
       const mats = Array.isArray(mesh.material) ? mesh.material : mesh.material ? [mesh.material] : [];
       for (const m of mats) {
-        if (!disposedMaterials.has(m)) {
-          disposedMaterials.add(m);
-          m.dispose();
+        if (disposedMaterials.has(m)) continue;
+        disposedMaterials.add(m);
+        // GLTFLoader materials own their texture maps; dispose each shared map once.
+        for (const value of Object.values(m)) {
+          const texture = value as THREE.Texture | null;
+          if (texture?.isTexture && !disposedTextures.has(texture)) {
+            disposedTextures.add(texture);
+            texture.dispose();
+          }
         }
+        m.dispose();
       }
     }
   });

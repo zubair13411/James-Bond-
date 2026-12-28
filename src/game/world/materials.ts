@@ -592,11 +592,16 @@ function buildContactShadowTexture(): THREE.CanvasTexture {
   return new THREE.CanvasTexture(canvas);
 }
 
-export function createWorldMaterialLibrary(renderer: THREE.WebGLRenderer): WorldMaterialLibrary {
-  const maxAniso = Math.min(8, renderer.capabilities.getMaxAnisotropy() || 1);
+export function createWorldMaterialLibrary(
+  renderer: THREE.WebGLRenderer,
+  requestedTextureSize = 512
+): WorldMaterialLibrary {
+  const textureSize = Math.max(256, Math.min(1024, Math.round(requestedTextureSize / 128) * 128));
+  const detailTextureSize = Math.max(128, Math.floor(textureSize / 2));
+  const maxAniso = Math.min(16, renderer.capabilities.getMaxAnisotropy() || 1);
 
   const portlandTex = buildFacadeSet({
-    size: 256,
+    size: textureSize,
     baseRgb: [168, 159, 142],
     mortarRgb: [112, 105, 92],
     trimRgb: [194, 185, 168],
@@ -606,7 +611,7 @@ export function createWorldMaterialLibrary(renderer: THREE.WebGLRenderer): World
     anisotropy: maxAniso,
   });
   const bathTex = buildFacadeSet({
-    size: 256,
+    size: textureSize,
     baseRgb: [176, 156, 126],
     mortarRgb: [122, 108, 86],
     trimRgb: [204, 188, 158],
@@ -616,7 +621,7 @@ export function createWorldMaterialLibrary(renderer: THREE.WebGLRenderer): World
     anisotropy: maxAniso,
   });
   const brickTex = buildFacadeSet({
-    size: 256,
+    size: textureSize,
     baseRgb: [118, 72, 58],
     mortarRgb: [132, 125, 114],
     trimRgb: [184, 174, 156],
@@ -627,7 +632,7 @@ export function createWorldMaterialLibrary(renderer: THREE.WebGLRenderer): World
     anisotropy: maxAniso,
   });
   const edinburghTex = buildFacadeSet({
-    size: 256,
+    size: textureSize,
     baseRgb: [124, 114, 98],
     mortarRgb: [82, 75, 65],
     trimRgb: [152, 140, 122],
@@ -637,7 +642,7 @@ export function createWorldMaterialLibrary(renderer: THREE.WebGLRenderer): World
     anisotropy: maxAniso,
   });
   const stuccoTex = buildFacadeSet({
-    size: 256,
+    size: textureSize,
     baseRgb: [192, 186, 174],
     mortarRgb: [148, 142, 132],
     trimRgb: [212, 206, 194],
@@ -647,7 +652,7 @@ export function createWorldMaterialLibrary(renderer: THREE.WebGLRenderer): World
     anisotropy: maxAniso,
   });
   const glassTex = buildFacadeSet({
-    size: 256,
+    size: textureSize,
     baseRgb: [46, 58, 70],
     mortarRgb: [30, 38, 46],
     trimRgb: [84, 94, 106],
@@ -658,16 +663,16 @@ export function createWorldMaterialLibrary(renderer: THREE.WebGLRenderer): World
     anisotropy: maxAniso,
   });
 
-  const storefrontTex = buildStorefrontSet(256, maxAniso);
-  const plinthTex = buildPlinthSet(256, maxAniso);
-  const asphaltTex = buildAsphaltSet(256, maxAniso);
-  const pavementTex = buildPavementSet(256, maxAniso);
-  const grassTex = buildSimpleNoiseSet(128, [46, 74, 48], 26, 701, maxAniso, 10);
-  const soilTex = buildSimpleNoiseSet(128, [74, 60, 48], 22, 709, maxAniso, 8);
-  const rockTex = buildSimpleNoiseSet(128, [92, 92, 90], 28, 719, maxAniso, 5);
-  const woodTex = buildSimpleNoiseSet(128, [88, 66, 46], 20, 727, maxAniso, 4);
-  const slateTex = buildSimpleNoiseSet(128, [52, 56, 62], 18, 733, maxAniso, 4);
-  const waterNormal = buildWaterNormalTexture(128);
+  const storefrontTex = buildStorefrontSet(textureSize, maxAniso);
+  const plinthTex = buildPlinthSet(textureSize, maxAniso);
+  const asphaltTex = buildAsphaltSet(textureSize, maxAniso);
+  const pavementTex = buildPavementSet(textureSize, maxAniso);
+  const grassTex = buildSimpleNoiseSet(detailTextureSize, [46, 74, 48], 26, 701, maxAniso, 10);
+  const soilTex = buildSimpleNoiseSet(detailTextureSize, [74, 60, 48], 22, 709, maxAniso, 8);
+  const rockTex = buildSimpleNoiseSet(detailTextureSize, [92, 92, 90], 28, 719, maxAniso, 5);
+  const woodTex = buildSimpleNoiseSet(detailTextureSize, [88, 66, 46], 20, 727, maxAniso, 4);
+  const slateTex = buildSimpleNoiseSet(detailTextureSize, [52, 56, 62], 18, 733, maxAniso, 4);
+  const waterNormal = buildWaterNormalTexture(detailTextureSize);
   const contactShadow = buildContactShadowTexture();
 
   const facadeMaterials: THREE.MeshStandardMaterial[] = [];
