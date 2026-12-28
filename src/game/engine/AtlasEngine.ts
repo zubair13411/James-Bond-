@@ -991,6 +991,8 @@ export class AtlasEngine {
     this.endDialogue();
     this.exitBuildingImmediate();
     this.clearCharacterAnimationRuntimes();
+    this.disposeGroupChildren(this.interiorGroup);
+    this.activeInteriorHotelVisual = null;
     this.activeChunk = chunk;
     this.worldOrigin = { lat: chunk.origin.lat, lon: chunk.origin.lon };
     this.disposeGroupChildren(this.exteriorGroup);
@@ -2368,6 +2370,8 @@ export class AtlasEngine {
       runtime.mixer.uncacheRoot(runtime.root);
     }
     this.farCharacterAnimationMixers.clear();
+    this.exteriorNpcs = [];
+    this.interiorNpcs = [];
   }
 
   private updateFarCharacterAnimation(
@@ -3170,6 +3174,9 @@ export class AtlasEngine {
             talkIntensity: isSpeaking ? 0.55 : 0,
             gazeYaw,
             gazePitch: 0.015,
+            expression: isSpeaking || entity.animation === 'greet' || entity.animation === 'converse'
+              ? 'friendly'
+              : 'neutral',
           });
           continue;
         }
@@ -3188,6 +3195,7 @@ export class AtlasEngine {
         deltaSeconds: dt,
         talkIntensity: isSpeaking ? 0.55 : 0,
         gazeYaw: this.activeDialogueNpcId === npc.id ? -npc.yaw : 0,
+        expression: isSpeaking ? 'friendly' : 'neutral',
       });
     }
 
@@ -3337,6 +3345,7 @@ export class AtlasEngine {
           time: this.elapsedSec,
           deltaSeconds: dt,
           talkIntensity: 0,
+          expression: this.elapsedSec < this.playerGestureUntilSec ? 'friendly' : 'neutral',
         });
       }
 
@@ -3733,11 +3742,11 @@ export class AtlasEngine {
     const canvas = this.renderer.domElement;
     canvas.removeEventListener('webglcontextlost', this.handleContextLost);
     canvas.removeEventListener('webglcontextrestored', this.handleContextRestored);
+    this.clearCharacterAnimationRuntimes();
+    disposeHumanRig(this.playerRig);
     this.disposeGroupChildren(this.exteriorGroup);
     this.clearAllVehicleRigs();
     this.vehicleRegistry.clear();
-    this.clearCharacterAnimationRuntimes();
-    disposeHumanRig(this.playerRig);
     this.disposeGroupChildren(this.interiorGroup);
     if (this.rainLines) {
       this.rainLines.geometry.dispose();
