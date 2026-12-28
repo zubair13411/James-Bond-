@@ -162,7 +162,7 @@ export class AtlasAudioManager {
     utterance.lang = 'en-GB';
     utterance.rate = 0.96;
     utterance.pitch = 1;
-    utterance.volume = Math.max(0, Math.min(1, this.settings.dialogue));
+    utterance.volume = Math.max(0, Math.min(1, this.settings.dialogue * this.settings.master));
     const voices = synthesis.getVoices();
     const voice = voices.find((v) => v.lang.toLowerCase().startsWith('en-gb'))
       ?? voices.find((v) => v.lang.toLowerCase().startsWith('en-'));
