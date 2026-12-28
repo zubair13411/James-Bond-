@@ -5,6 +5,8 @@
 ### Bone-driven character hierarchy
 - Named spine, head, upper-arm, forearm, thigh, calf and foot bones.
 - Twelve-bone articulated hierarchy for the procedural character.
+- Body-part geometry is converted to THREE.SkinnedMesh with normalized four-slot skin attributes.
+- Joint-local multi-bone influences blend adjacent parent/child bones near the shoulder, elbow, hip, knee, ankle and head/torso attachment zones.
 - THREE.AnimationMixer clips with cross-fades for idle, walk, run, sit, converse and greet.
 - Facial controls for blink, pupil gaze, brow position, jaw movement and mouth shapes.
 
@@ -32,11 +34,11 @@ The GitHub validation workflow runs:
 2. node --import tsx --test src/tests/unit/graphics.test.ts
 3. bun run build
 
-The unit test covers the 12-bone rig, walk/converse/sit transitions, facial gaze/speech controls, expression changes, text-viseme sampling and rig disposal.
+The unit test covers the 12-bone rig, normalized skin weights, the presence of multi-bone influences at joint regions, walk/converse/sit transitions, facial gaze/speech controls, expression changes, text-viseme sampling and rig disposal.
 
 ## Explicit limitations — not a 100% AAA/mocap sign-off
 
-- The twelve-bone procedural hierarchy now binds body-part geometry to THREE.SkinnedMesh objects with normalized per-vertex skinIndex and skinWeight attributes. Each component currently has a single rigid bone influence; it is not yet a continuous character surface with blended multi-bone weights and smooth deformation across every joint.
+- The twelve-bone procedural hierarchy now assigns joint-local multi-bone weights to adjacent bones, and unit tests require multi-influence vertices with normalized weights. The visible body is still assembled from separate overlapping capsule/primitive components rather than one continuous production topology; corrective shape keys, muscle deformation and production-grade surface continuity are not implemented.
 - Walk/run/sit/converse/greet motions are original procedural keyframed clips, not recorded motion-capture takes.
 - Imported GLTF clips are now supported, but the current external character GLBs have not been verified to contain compatible skeletons or nonviolent motion clips in the production browser.
 - Dialogue mouth cues are text-timed viseme approximations. They are not driven by a voice waveform, phoneme recognizer or timestamped audio viseme track.

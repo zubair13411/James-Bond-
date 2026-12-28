@@ -317,16 +317,33 @@ test('humanoid bone rig blends locomotion, conversational gestures, gaze and fac
   assert.equal(rig.skeleton.bones.length, 12);
   assert.ok(rig.skinnedMeshes.length > 0);
   assert.ok(rig.skinnedMeshes.every((mesh) => mesh.isSkinnedMesh));
+  let blendedVertexCount = 0;
+  let jointWeightedSegmentCount = 0;
   for (const mesh of rig.skinnedMeshes) {
     const indices = mesh.geometry.getAttribute('skinIndex');
     const weights = mesh.geometry.getAttribute('skinWeight');
+    const positions = mesh.geometry.getAttribute('position');
     assert.ok(indices && weights);
-    assert.equal(indices.count, mesh.geometry.getAttribute('position').count);
+    assert.equal(indices.count, positions.count);
+    if (Number(mesh.userData.jointWeightedVertexCount) > 0) jointWeightedSegmentCount++;
+
     for (let vertex = 0; vertex < weights.count; vertex++) {
-      const total = weights.getX(vertex) + weights.getY(vertex) + weights.getZ(vertex) + weights.getW(vertex);
+      const vertexWeights = [weights.getX(vertex), weights.getY(vertex), weights.getZ(vertex), weights.getW(vertex)];
+      const total = vertexWeights.reduce((sum, weight) => sum + weight, 0);
+      assert.ok(vertexWeights.every((weight) => Number.isFinite(weight) && weight >= 0));
       assert.ok(Math.abs(total - 1) < 0.0001);
+      const usedInfluences = vertexWeights.filter((weight) => weight > 0.0001).length;
+      if (usedInfluences > 1) blendedVertexCount++;
+      for (let slot = 0; slot < 4; slot++) {
+        if (vertexWeights[slot] > 0.0001) {
+          const boneIndex = [indices.getX(vertex), indices.getY(vertex), indices.getZ(vertex), indices.getW(vertex)][slot];
+          assert.ok(boneIndex < rig.skeleton.bones.length);
+        }
+      }
     }
   }
+  assert.ok(blendedVertexCount > 0, 'joint regions must contain vertices weighted to multiple bones');
+  assert.ok(jointWeightedSegmentCount >= 2, 'multiple articulated segments must receive joint blends');
   assert.ok(rig.leftCalf.isBone);
   assert.ok(rig.rightCalf.isBone);
   assert.ok(rig.leftForearm.isBone);
