@@ -6,14 +6,36 @@ import * as THREE from 'three';
  * and vehicles, while keeping triangle budgets lean for WebGL performance.
  */
 
+export type HumanAnimationState = 'idle' | 'walk' | 'run' | 'sit' | 'converse' | 'greet';
+
+export interface HumanAnimationSample {
+  state: HumanAnimationState;
+  time: number;
+  deltaSeconds: number;
+  talkIntensity?: number;
+  gazeYaw?: number;
+  gazePitch?: number;
+}
+
 export interface ArticulatedHuman {
   root: THREE.Group;
-  leftLeg: THREE.Object3D;
-  rightLeg: THREE.Object3D;
-  leftArm: THREE.Object3D;
-  rightArm: THREE.Object3D;
-  torso: THREE.Object3D;
+  skeleton: THREE.Skeleton;
+  mixer: THREE.AnimationMixer;
+  animationActions: Record<HumanAnimationState, THREE.AnimationAction>;
+  activeAnimation: HumanAnimationState | null;
+  leftLeg: THREE.Bone;
+  rightLeg: THREE.Bone;
+  leftArm: THREE.Bone;
+  rightArm: THREE.Bone;
+  torso: THREE.Bone;
+  headBone: THREE.Bone;
   eyeMeshes: THREE.Mesh[];
+  pupilMeshes: THREE.Mesh[];
+  browMeshes: THREE.Mesh[];
+  handMeshes: THREE.Mesh[];
+  mouthMesh: THREE.Mesh | null;
+  jawMesh: THREE.Mesh | null;
+  blinkOffset: number;
 }
 
 export function createHumanRig(options: {
@@ -88,7 +110,8 @@ export function createHumanRig(options: {
 
   // Pelvis / legs pivot at hip height (y = 0.88)
   const makeLeg = (offsetX: number) => {
-    const pivot = new THREE.Group();
+    const pivot = new THREE.Bone();
+    pivot.name = offsetX < 0 ? 'leftLeg' : 'rightLeg';
     pivot.position.set(offsetX, 0.88, 0);
     const upper = new THREE.Mesh(new THREE.CapsuleGeometry(0.096, 0.56, 5, 14), trouserMat);
     upper.position.y = -0.39;
@@ -115,9 +138,24 @@ export function createHumanRig(options: {
   root.add(leftLeg, rightLeg);
 
   // Torso group
-  const torso = new THREE.Group();
+  const torso = new THREE.Bone();
+  torso.name = 'spine';
   const eyeMeshes: THREE.Mesh[] = [];
+  const pupilMeshes: THREE.Mesh[] = [];
+  const browMeshes: THREE.Mesh[] = [];
+  const handMeshes: THREE.Mesh[] = [];
+  let mouthMesh: THREE.Mesh | null = null;
+  let jawMesh: THREE.Mesh | null = null;
   torso.position.y = 0.88;
+
+  const headBone = new THREE.Bone();
+  headBone.name = 'head';
+  headBone.position.y = 0.7;
+  const faceRoot = new THREE.Group();
+  faceRoot.name = 'faceRoot';
+  faceRoot.position.y = -0.7;
+  headBone.add(faceRoot);
+  torso.add(headBone);
 
   const coatSkirt = new THREE.Mesh(new THREE.CylinderGeometry(0.205, 0.235, 0.28, 20, 1), coatMat);
   coatSkirt.position.y = 0.02;
@@ -149,7 +187,8 @@ export function createHumanRig(options: {
   hair.position.set(0, 0.86, 0.012);
   hair.rotation.x = 0.12;
 
-  torso.add(coatSkirt, chest, shoulderLeft, shoulderRight, lapel, collar, neck, head, hair);
+  torso.add(coatSkirt, chest, shoulderLeft, shoulderRight, lapel, collar, neck);
+  faceRoot.add(head, hair);
 
   // Distinct facial planes and features keep close-up characters from reading as
   // featureless spheres. The protagonist receives the full bespoke detail pass.
@@ -167,25 +206,28 @@ export function createHumanRig(options: {
       const ear = new THREE.Mesh(earGeo, skinMat);
       ear.position.set(side * 0.119, 0.835, -0.004);
       ear.scale.set(0.8, 1.0, 0.62);
-      torso.add(ear);
+      faceRoot.add(ear);
 
       const eye = new THREE.Mesh(eyeGeo, eyeWhiteMat);
       eye.position.set(side * 0.044, 0.86, -0.105);
       eye.scale.set(1.0, 0.78, 0.55);
       eye.userData.openScaleY = 0.78;
       eyeMeshes.push(eye);
-      torso.add(eye);
+      faceRoot.add(eye);
       const iris = new THREE.Mesh(irisGeo, irisMat);
       iris.position.set(side * 0.044, 0.86, -0.12);
-      torso.add(iris);
+      iris.userData.basePosition = iris.position.clone();
       const pupil = new THREE.Mesh(pupilGeo, pupilMat);
       pupil.position.set(side * 0.044, 0.86, -0.13);
-      torso.add(pupil);
+      pupil.userData.basePosition = pupil.position.clone();
+      pupilMeshes.push(iris, pupil);
+      faceRoot.add(iris, pupil);
 
       const brow = new THREE.Mesh(new THREE.BoxGeometry(0.058, 0.012, 0.018), browMat);
       brow.position.set(side * 0.045, 0.895, -0.105);
       brow.rotation.z = side * -0.08;
-      torso.add(brow);
+      browMeshes.push(brow);
+      faceRoot.add(brow);
 
       const sideburn = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.09, 0.07), hairMat);
       sideburn.position.set(side * 0.105, 0.79, 0.005);
@@ -201,10 +243,11 @@ export function createHumanRig(options: {
     const jaw = new THREE.Mesh(new THREE.SphereGeometry(0.092, 18, 14), skinMat);
     jaw.scale.set(0.82, 0.56, 0.7);
     jaw.position.set(0, 0.79, -0.035);
+    jawMesh = jaw;
     const chin = new THREE.Mesh(new THREE.SphereGeometry(0.038, 14, 10), skinMat);
     chin.scale.set(1.0, 0.7, 0.6);
     chin.position.set(0, 0.775, -0.105);
-    torso.add(jaw, chin, noseBridge, nose);
+    faceRoot.add(jaw, chin, noseBridge, nose);
 
     // Short swept hair locks break up the cap silhouette with fine, directional strands.
     const hairLockPaths = [
@@ -219,16 +262,17 @@ export function createHumanRig(options: {
       const curve = new THREE.CatmullRomCurve3(path.map(([x, y, z]) => new THREE.Vector3(x, y, z)));
       const strand = new THREE.Mesh(new THREE.TubeGeometry(curve, 10, 0.008, 5, false), hairMat);
       strand.castShadow = true;
-      torso.add(strand);
+      faceRoot.add(strand);
     }
 
     const mouth = new THREE.Mesh(new THREE.CapsuleGeometry(0.005, 0.035, 3, 8), mouthMat);
     mouth.rotation.z = Math.PI / 2;
     mouth.position.set(0, 0.775, -0.13);
-    torso.add(mouth);
+    mouthMesh = mouth;
+    faceRoot.add(mouth);
     const lowerLip = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.006, 0.008), skinMat);
     lowerLip.position.set(0, 0.765, -0.123);
-    torso.add(lowerLip);
+    faceRoot.add(lowerLip);
 
     // Tailored shirt front, tie, lapels, buttons and pocket welt.
     const shirt = new THREE.Mesh(
@@ -284,7 +328,8 @@ export function createHumanRig(options: {
 
   // Arms pivot at shoulder
   const makeArm = (offsetX: number) => {
-    const pivot = new THREE.Group();
+    const pivot = new THREE.Bone();
+    pivot.name = offsetX < 0 ? 'leftArm' : 'rightArm';
     pivot.position.set(offsetX, 0.54, 0);
     const sleeve = new THREE.Mesh(new THREE.CapsuleGeometry(0.072, 0.34, 5, 12), coatMat);
     sleeve.position.y = -0.24;
@@ -296,6 +341,7 @@ export function createHumanRig(options: {
     const hand = new THREE.Mesh(new THREE.SphereGeometry(0.055, 14, 12), skinMat);
     hand.scale.set(0.88, 1.0, 0.82);
     hand.position.y = -0.53;
+    handMeshes.push(hand);
     pivot.add(sleeve, cuff, hand);
     return pivot;
   };
@@ -304,7 +350,110 @@ export function createHumanRig(options: {
   torso.add(leftArm, rightArm);
 
   root.add(torso);
-  return { root, leftLeg, rightLeg, leftArm, rightArm, torso, eyeMeshes };
+  const bones = [torso, leftLeg, rightLeg, leftArm, rightArm, headBone];
+  const skeleton = new THREE.Skeleton(bones);
+  skeleton.calculateInverses();
+  const mixer = new THREE.AnimationMixer(root);
+  const track = (path: string, times: number[], values: number[]) =>
+    new THREE.NumberKeyframeTrack(path, times, values);
+  const clips: Record<HumanAnimationState, THREE.AnimationClip> = {
+    idle: new THREE.AnimationClip('idle', 2.8, [
+      track('spine.position[y]', [0, 0.7, 1.4, 2.1, 2.8], [0.88, 0.895, 0.88, 0.89, 0.88]),
+      track('spine.rotation[z]', [0, 1.4, 2.8], [0, 0.012, 0]),
+      track('leftArm.rotation[z]', [0, 1.4, 2.8], [0.015, -0.015, 0.015]),
+      track('rightArm.rotation[z]', [0, 1.4, 2.8], [-0.015, 0.015, -0.015]),
+      track('head.rotation[x]', [0, 1.4, 2.8], [0, -0.018, 0]),
+    ]),
+    walk: new THREE.AnimationClip('walk', 1, [
+      track('leftLeg.rotation[x]', [0, 0.25, 0.5, 0.75, 1], [0, 0.48, 0, -0.48, 0]),
+      track('rightLeg.rotation[x]', [0, 0.25, 0.5, 0.75, 1], [0, -0.48, 0, 0.48, 0]),
+      track('leftArm.rotation[x]', [0, 0.25, 0.5, 0.75, 1], [0, -0.34, 0, 0.34, 0]),
+      track('rightArm.rotation[x]', [0, 0.25, 0.5, 0.75, 1], [0, 0.34, 0, -0.34, 0]),
+      track('spine.position[y]', [0, 0.25, 0.5, 0.75, 1], [0.88, 0.916, 0.88, 0.916, 0.88]),
+      track('spine.rotation[x]', [0, 0.5, 1], [0.025, 0.025, 0.025]),
+    ]),
+    run: new THREE.AnimationClip('run', 0.72, [
+      track('leftLeg.rotation[x]', [0, 0.18, 0.36, 0.54, 0.72], [0, 0.78, 0, -0.78, 0]),
+      track('rightLeg.rotation[x]', [0, 0.18, 0.36, 0.54, 0.72], [0, -0.78, 0, 0.78, 0]),
+      track('leftArm.rotation[x]', [0, 0.18, 0.36, 0.54, 0.72], [0, -0.58, 0, 0.58, 0]),
+      track('rightArm.rotation[x]', [0, 0.18, 0.36, 0.54, 0.72], [0, 0.58, 0, -0.58, 0]),
+      track('spine.position[y]', [0, 0.18, 0.36, 0.54, 0.72], [0.88, 0.935, 0.88, 0.935, 0.88]),
+      track('spine.rotation[x]', [0, 0.36, 0.72], [0.11, 0.11, 0.11]),
+    ]),
+    sit: new THREE.AnimationClip('sit', 1.8, [
+      track('leftLeg.rotation[x]', [0, 0.9, 1.8], [0, 0.8, 0.8]),
+      track('rightLeg.rotation[x]', [0, 0.9, 1.8], [0, 0.8, 0.8]),
+      track('leftArm.rotation[x]', [0, 0.9, 1.8], [0, 0.22, 0.22]),
+      track('rightArm.rotation[x]', [0, 0.9, 1.8], [0, 0.22, 0.22]),
+      track('spine.rotation[x]', [0, 0.9, 1.8], [0, -0.045, -0.045]),
+    ]),
+    converse: new THREE.AnimationClip('converse', 2.2, [
+      track('rightArm.rotation[x]', [0, 0.35, 0.8, 1.2, 1.7, 2.2], [-0.05, -0.5, -0.72, -0.34, -0.58, -0.05]),
+      track('leftArm.rotation[x]', [0, 0.55, 1.1, 1.65, 2.2], [0, -0.16, -0.3, -0.12, 0]),
+      track('head.rotation[x]', [0, 0.55, 1.1, 1.65, 2.2], [0, -0.045, 0.035, -0.025, 0]),
+      track('spine.rotation[z]', [0, 1.1, 2.2], [0, 0.018, 0]),
+    ]),
+    greet: new THREE.AnimationClip('greet', 1.25, [
+      track('rightArm.rotation[x]', [0, 0.2, 0.55, 0.9, 1.25], [0, -1.75, -2.05, -1.78, -0.15]),
+      track('rightArm.rotation[z]', [0, 0.2, 0.55, 0.9, 1.25], [0, -0.08, 0.07, -0.06, 0]),
+      track('head.rotation[x]', [0, 0.6, 1.25], [0, -0.04, 0]),
+    ]),
+  };
+  const animationActions = Object.fromEntries(
+    Object.entries(clips).map(([name, clip]) => [
+      name,
+      mixer.clipAction(clip).setLoop(THREE.LoopRepeat, Infinity),
+    ])
+  ) as Record<HumanAnimationState, THREE.AnimationAction>;
+
+  return {
+    root, skeleton, mixer, animationActions, activeAnimation: null,
+    leftLeg, rightLeg, leftArm, rightArm, torso, headBone,
+    eyeMeshes, pupilMeshes, browMeshes, handMeshes, mouthMesh, jawMesh,
+    blinkOffset: root.id * 0.37,
+  };
+}
+
+
+export function updateHumanRigAnimation(rig: ArticulatedHuman, sample: HumanAnimationSample): void {
+  const action = rig.animationActions[sample.state];
+  if (rig.activeAnimation !== sample.state) {
+    const previous = rig.activeAnimation ? rig.animationActions[rig.activeAnimation] : null;
+    action.reset().setEffectiveTimeScale(1).setEffectiveWeight(1).fadeIn(0.22).play();
+    previous?.fadeOut(0.22);
+    rig.activeAnimation = sample.state;
+  }
+  rig.mixer.update(Math.max(0, Math.min(sample.deltaSeconds, 0.1)));
+
+  const time = sample.time;
+  const blinkPhase = (time + rig.blinkOffset) % 4.6;
+  const blinkEnvelope = blinkPhase < 0.14 ? Math.sin((blinkPhase / 0.14) * Math.PI) : 0;
+  for (const eye of rig.eyeMeshes) {
+    const openScaleY = eye.userData.openScaleY as number;
+    eye.scale.y = openScaleY * (1 - blinkEnvelope * 0.94);
+  }
+
+  const gazeYaw = THREE.MathUtils.clamp(sample.gazeYaw ?? 0, -0.42, 0.42);
+  const gazePitch = THREE.MathUtils.clamp(sample.gazePitch ?? 0, -0.24, 0.24);
+  rig.headBone.rotation.y = THREE.MathUtils.damp(rig.headBone.rotation.y, gazeYaw * 0.42, 8, sample.deltaSeconds);
+  rig.headBone.rotation.x = THREE.MathUtils.damp(rig.headBone.rotation.x, gazePitch * 0.28, 8, sample.deltaSeconds);
+  for (const pupil of rig.pupilMeshes) {
+    const base = pupil.userData.basePosition as THREE.Vector3;
+    pupil.position.set(base.x + gazeYaw * 0.012, base.y + gazePitch * 0.009, base.z);
+  }
+
+  const talkIntensity = THREE.MathUtils.clamp(sample.talkIntensity ?? 0, 0, 1);
+  if (rig.mouthMesh) {
+    rig.mouthMesh.scale.y = 1 + talkIntensity * (0.35 + Math.abs(Math.sin(time * 13.5)) * 0.9);
+  }
+  if (rig.jawMesh) {
+    rig.jawMesh.rotation.x = -talkIntensity * (0.035 + Math.abs(Math.sin(time * 13.5)) * 0.09);
+  }
+  rig.browMeshes.forEach((brow, index) => {
+    const side = index === 0 ? -1 : 1;
+    const target = side * -0.08 + talkIntensity * (index === 0 ? 0.035 : -0.035);
+    brow.rotation.z = THREE.MathUtils.damp(brow.rotation.z, target, 10, sample.deltaSeconds);
+  });
 }
 
 export function createStreetLamp(): THREE.Group {
