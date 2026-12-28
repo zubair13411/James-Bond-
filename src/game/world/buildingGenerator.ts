@@ -24,6 +24,7 @@ export interface BuildingArchitectureSpec {
   hasStorefront: boolean;
   hasAwning: boolean;
   hasCornice: boolean;
+  hasBalconies: boolean;
   hasRooftopUnits: boolean;
   materialStyle: BuildingMaterialStyle;
   roofVariation: RoofVariation;
@@ -119,6 +120,7 @@ export function computeBuildingArchitectureSpec(
       hasStorefront: false,
       hasAwning: false,
       hasCornice: false,
+      hasBalconies: false,
       hasRooftopUnits: false,
       materialStyle: 'portland-stone',
       roofVariation: 'flat-parapet',
@@ -213,6 +215,10 @@ export function computeBuildingArchitectureSpec(
     hasStorefront: isCommercial && height >= 6.5,
     hasAwning: isCommercial && Boolean(entranceEdge && entranceEdge.width >= 2.2),
     hasCornice: height >= 7.0,
+    hasBalconies:
+      (building.category === 'residential' || building.category === 'hotel') &&
+      height >= 10.5 &&
+      seed % 3 !== 1,
     hasRooftopUnits: height >= 8.0 && seed % 2 === 0,
     materialStyle,
     roofVariation,
@@ -242,6 +248,10 @@ function addDetailedFacadeWindows(
   const frameMatrices: THREE.Matrix4[] = [];
   const glassMatrices: THREE.Matrix4[] = [];
   const sillMatrices: THREE.Matrix4[] = [];
+  const balconySlabMatrices: THREE.Matrix4[] = [];
+  const balconyFrontRailMatrices: THREE.Matrix4[] = [];
+  const balconySideRailMatrices: THREE.Matrix4[] = [];
+  const balconyPostMatrices: THREE.Matrix4[] = [];
   const up = new THREE.Vector3(0, 1, 0);
   const position = new THREE.Vector3();
   const quaternion = new THREE.Quaternion();
@@ -287,6 +297,54 @@ function addDetailedFacadeWindows(
         scale.set(scaleX * 1.2, 0.075, 0.24);
         matrix.compose(position, quaternion, scale);
         sillMatrices.push(matrix.clone());
+
+        // Select a restrained subset of upper-floor residential/hotel windows for balconies.
+        if (spec.hasBalconies && floor > 0 && (spec.seed + index + floor * 2) % 4 === 0) {
+          const balconyWidth = Math.max(1.05, scaleX * 1.34);
+          const balconyDepth = 0.62;
+          const balconyY = y - scaleY * 0.58 - 0.055;
+          const balconyX = x + nx * 0.42;
+          const balconyZ = z + nz * 0.42;
+          const tangentX = Math.cos(yaw);
+          const tangentZ = -Math.sin(yaw);
+
+          position.set(balconyX, balconyY, balconyZ);
+          scale.set(balconyWidth, 0.075, balconyDepth);
+          matrix.compose(position, quaternion, scale);
+          balconySlabMatrices.push(matrix.clone());
+
+          position.set(
+            balconyX + nx * balconyDepth * 0.46,
+            balconyY + 0.52,
+            balconyZ + nz * balconyDepth * 0.46
+          );
+          scale.set(balconyWidth, 0.06, 0.045);
+          matrix.compose(position, quaternion, scale);
+          balconyFrontRailMatrices.push(matrix.clone());
+
+          for (const side of [-1, 1]) {
+            position.set(
+              balconyX + tangentX * side * balconyWidth * 0.5,
+              balconyY + 0.27,
+              balconyZ + tangentZ * side * balconyWidth * 0.5
+            );
+            scale.set(0.045, 0.055, balconyDepth);
+            matrix.compose(position, quaternion, scale);
+            balconySideRailMatrices.push(matrix.clone());
+          }
+
+          for (let post = 0; post <= 4; post++) {
+            const offset = (post / 4 - 0.5) * balconyWidth;
+            position.set(
+              balconyX + tangentX * offset + nx * balconyDepth * 0.46,
+              balconyY + 0.27,
+              balconyZ + tangentZ * offset + nz * balconyDepth * 0.46
+            );
+            scale.set(0.038, 0.54, 0.038);
+            matrix.compose(position, quaternion, scale);
+            balconyPostMatrices.push(matrix.clone());
+          }
+        }
       }
     }
   }
@@ -298,19 +356,37 @@ function addDetailedFacadeWindows(
   const frames = new THREE.InstancedMesh(frameGeo, materials.corniceTrim, frameMatrices.length);
   const glazing = new THREE.InstancedMesh(glassGeo, materials.modernGlass, glassMatrices.length);
   const sills = new THREE.InstancedMesh(sillGeo, materials.plinthStone, sillMatrices.length);
+  const balconySlabs = balconySlabMatrices.length
+    ? new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), materials.plinthStone, balconySlabMatrices.length)
+    : null;
+  const balconyFrontRails = balconyFrontRailMatrices.length
+    ? new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), materials.ironMetal, balconyFrontRailMatrices.length)
+    : null;
+  const balconySideRails = balconySideRailMatrices.length
+    ? new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), materials.ironMetal, balconySideRailMatrices.length)
+    : null;
+  const balconyPosts = balconyPostMatrices.length
+    ? new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), materials.ironMetal, balconyPostMatrices.length)
+    : null;
   frames.name = `facade-window-frames-${spec.id}`;
   glazing.name = `facade-glazing-${spec.id}`;
   sills.name = `facade-window-sills-${spec.id}`;
   frameMatrices.forEach((entry, index) => frames.setMatrixAt(index, entry));
   glassMatrices.forEach((entry, index) => glazing.setMatrixAt(index, entry));
   sillMatrices.forEach((entry, index) => sills.setMatrixAt(index, entry));
-  for (const mesh of [frames, glazing, sills]) {
+  balconySlabMatrices.forEach((entry, index) => balconySlabs?.setMatrixAt(index, entry));
+  balconyFrontRailMatrices.forEach((entry, index) => balconyFrontRails?.setMatrixAt(index, entry));
+  balconySideRailMatrices.forEach((entry, index) => balconySideRails?.setMatrixAt(index, entry));
+  balconyPostMatrices.forEach((entry, index) => balconyPosts?.setMatrixAt(index, entry));
+  const meshes = [frames, glazing, sills, balconySlabs, balconyFrontRails, balconySideRails, balconyPosts]
+    .filter((mesh): mesh is THREE.InstancedMesh => mesh !== null);
+  for (const mesh of meshes) {
     mesh.instanceMatrix.needsUpdate = true;
     mesh.castShadow = castShadows;
     mesh.receiveShadow = true;
     mesh.userData.photorealisticDetailObject = true;
   }
-  return [frames, glazing, sills];
+  return meshes;
 }
 
 function makeShapeFromFootprint(
