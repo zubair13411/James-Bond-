@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { CinematicPostProcessing, DynamicReflectionProbe } from './CinematicRenderPipeline';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { clone as cloneSkinnedScene } from 'three/addons/utils/SkeletonUtils.js';
 import type {
   CameraMode,
   ChunkLoadState,
@@ -47,7 +48,11 @@ import { computeAtmosphereState, resolveEffectiveGraphics } from '../world/graph
 import { AssetPipeline } from '../assets/assetPipeline';
 import {
   type ArticulatedHuman,
+  type HumanAnimationState,
   createHumanRig,
+  disposeHumanRig,
+  sampleTextViseme,
+  updateHumanRigAnimation,
 } from '../world/models';
 import {
   PLAYER_PRIMARY_VEHICLE_ID,
@@ -187,6 +192,13 @@ export class AtlasEngine {
   private sharedMaterials = new Set<THREE.Material>();
   private sharedGeometries = new Set<THREE.BufferGeometry>();
   private highDetailCharacterTemplates: THREE.Object3D[] = [];
+  private highDetailCharacterAnimationClips: THREE.AnimationClip[][] = [];
+  private farCharacterAnimationMixers = new Map<string, {
+    root: THREE.Object3D;
+    mixer: THREE.AnimationMixer;
+    actions: Map<string, THREE.AnimationAction>;
+    activeAction: THREE.AnimationAction | null;
+  }>();
   private highDetailVehicleTemplate: THREE.Object3D | null = null;
   private highDetailBuildingTemplate: THREE.Object3D | null = null;
   private highDetailHotelRoomTemplate: THREE.Object3D | null = null;
@@ -241,7 +253,11 @@ export class AtlasEngine {
   private trafficController = new VehicleTrafficController(8);
   private vehicleRigs = new Map<string, ArticulatedVehicleRig>();
   private indicatorBlinkAccum = 0;
-  private playerBlinkAccum = 0;
+  private dialogueCameraElapsed = 0;
+  private dialogueSpeechUntilSec = 0;
+  private dialogueSpeechStartedAtSec = 0;
+  private dialogueSpeechText = '';
+  private playerGestureUntilSec = 0;
 
   private activeChunk: WorldChunkData;
   private worldOrigin: { lat: number; lon: number };
@@ -977,6 +993,9 @@ export class AtlasEngine {
   public loadChunk(chunk: WorldChunkData): void {
     this.endDialogue();
     this.exitBuildingImmediate();
+    this.clearCharacterAnimationRuntimes();
+    this.disposeGroupChildren(this.interiorGroup);
+    this.activeInteriorHotelVisual = null;
     this.activeChunk = chunk;
     this.worldOrigin = { lat: chunk.origin.lat, lon: chunk.origin.lon };
     this.disposeGroupChildren(this.exteriorGroup);
@@ -1670,6 +1689,7 @@ export class AtlasEngine {
     const returnX = this.player.x;
     const returnZ = this.player.z;
 
+    for (const npc of this.interiorNpcs) disposeHumanRig(npc.rig);
     this.disposeGroupChildren(this.interiorGroup);
     this.interiorNpcs = [];
     this.activeInteriorHotelVisual = null;
@@ -2252,6 +2272,7 @@ export class AtlasEngine {
 
       if (result.id.startsWith('character-')) {
         this.highDetailCharacterTemplates.push(result.object);
+        this.highDetailCharacterAnimationClips.push(result.animations ?? []);
       } else if (result.id === 'vehicle-realistic-modern-sedan') {
         this.highDetailVehicleTemplate = result.object;
       } else if (result.id === 'building-realistic-city') {
@@ -2279,7 +2300,7 @@ export class AtlasEngine {
     targetSize: number,
     measureLength = false
   ): THREE.Group {
-    const model = template.clone(true);
+    const model = cloneSkinnedScene(template);
     model.updateMatrixWorld(true);
     const initialBounds = new THREE.Box3().setFromObject(model);
     const initialSize = initialBounds.getSize(new THREE.Vector3());
@@ -2309,14 +2330,79 @@ export class AtlasEngine {
 
     this.exteriorNpcs.forEach((npc, index) => {
       if (npc.visualRoot) return;
-      const template = this.highDetailCharacterTemplates[index % this.highDetailCharacterTemplates.length];
+      const templateIndex = index % this.highDetailCharacterTemplates.length;
+      const template = this.highDetailCharacterTemplates[templateIndex];
       const visual = this.createNormalizedAssetVisual(template, 1.74);
       if (visual.children.length === 0) return;
       visual.name = `npc-high-detail-lod-${npc.id}`;
       visual.visible = false;
       npc.visualRoot = visual;
+      const importedClips = this.highDetailCharacterAnimationClips[templateIndex] ?? [];
+      if (importedClips.length > 0) {
+        const animatedModel = visual.children[0];
+        const mixer = new THREE.AnimationMixer(animatedModel);
+        const actions = new Map<string, THREE.AnimationAction>();
+        for (const clip of importedClips) {
+          actions.set(clip.name.toLowerCase(), mixer.clipAction(clip));
+        }
+        const idleAction =
+          actions.get('idle') ??
+          Array.from(actions.entries()).find(([name]) => name.includes('idle'))?.[1] ??
+          actions.values().next().value as THREE.AnimationAction | undefined;
+        if (idleAction) idleAction.reset().fadeIn(0.2).play();
+        this.farCharacterAnimationMixers.set(npc.id, {
+          root: animatedModel,
+          mixer,
+          actions,
+          activeAction: idleAction ?? null,
+        });
+      }
       this.exteriorGroup.add(visual);
     });
+  }
+
+  private clearCharacterAnimationRuntimes(): void {
+    for (const npc of this.exteriorNpcs) {
+      disposeHumanRig(npc.rig);
+    }
+    for (const npc of this.interiorNpcs) {
+      disposeHumanRig(npc.rig);
+    }
+    for (const runtime of this.farCharacterAnimationMixers.values()) {
+      runtime.mixer.stopAllAction();
+      runtime.mixer.uncacheRoot(runtime.root);
+    }
+    this.farCharacterAnimationMixers.clear();
+    this.exteriorNpcs = [];
+    this.interiorNpcs = [];
+  }
+
+  private updateFarCharacterAnimation(
+    npcId: string,
+    requestedState: 'idle' | 'walk' | 'run' | 'sit' | 'greet' | 'talk',
+    deltaSeconds: number
+  ): void {
+    const rig = this.farCharacterAnimationMixers.get(npcId);
+    if (!rig) return;
+
+    const matches = (state: string) =>
+      rig.actions.get(state) ??
+      Array.from(rig.actions.entries()).find(([name]) => name.includes(state))?.[1] ??
+      null;
+    const nextAction =
+      matches(requestedState) ??
+      (requestedState === 'talk' ? matches('converse') : null) ??
+      (requestedState === 'greet' ? matches('wave') : null) ??
+      matches('idle') ??
+      rig.actions.values().next().value ??
+      null;
+
+    if (nextAction && nextAction !== rig.activeAction) {
+      nextAction.reset().setEffectiveTimeScale(1).setEffectiveWeight(1).fadeIn(0.22).play();
+      rig.activeAction?.fadeOut(0.22);
+      rig.activeAction = nextAction;
+    }
+    rig.mixer.update(Math.max(0, Math.min(deltaSeconds, 0.1)));
   }
 
   private attachPhotorealisticBuildingAssets(): void {
@@ -2555,12 +2641,16 @@ export class AtlasEngine {
 
     this.npcSim.beginPlayerInteraction(entity.id, this.player.x, this.player.z);
     this.activeDialogueNpcId = entity.id;
+    this.dialogueCameraElapsed = 0;
     const view = this.npcDialogueEngine.startConversation(
       entity,
       npc.greeting,
       profile?.followUp ?? 'Quiet stretch of the district today. Let me know if you need bearings.',
       this.settings.gameTimeMinutes
     );
+    this.dialogueSpeechStartedAtSec = this.elapsedSec;
+    this.dialogueSpeechText = view.text;
+    this.dialogueSpeechUntilSec = this.elapsedSec + THREE.MathUtils.clamp(view.text.length / 13, 1.6, 5.2);
     this.callbacks.onTalkNpc({
       npcId: npc.id,
       name: npc.name,
@@ -2588,6 +2678,11 @@ export class AtlasEngine {
     if (!result) return null;
 
     this.audio.playUiTick();
+    this.playerGestureUntilSec = this.elapsedSec + 1.05;
+    const responseText = result.view?.text ?? result.outcome.responseText ?? '';
+    this.dialogueSpeechStartedAtSec = this.elapsedSec;
+    this.dialogueSpeechText = responseText;
+    this.dialogueSpeechUntilSec = this.elapsedSec + THREE.MathUtils.clamp(responseText.length / 13, 1.4, 4.8);
     this.callbacks.onDialogueOutcome?.(result, entity.id, entity.profileId);
 
     if (result.ended) {
@@ -2610,6 +2705,11 @@ export class AtlasEngine {
       this.npcSim.endPlayerInteraction(this.activeDialogueNpcId);
       this.activeDialogueNpcId = null;
     }
+    this.dialogueSpeechUntilSec = 0;
+    this.dialogueSpeechStartedAtSec = 0;
+    this.dialogueSpeechText = '';
+    this.dialogueCameraElapsed = 0;
+    this.playerGestureUntilSec = 0;
     this.npcDialogueEngine.endConversation();
     this.callbacks.onDialogueUpdate?.(null);
   }
@@ -2924,14 +3024,6 @@ export class AtlasEngine {
 
   private updateSimulation(dt: number): void {
     this.elapsedSec += dt;
-    this.playerBlinkAccum = (this.playerBlinkAccum + dt) % 4.8;
-    const blinkCycle = (this.playerBlinkAccum + 2.4) % 4.8;
-    const blinkEnvelope =
-      blinkCycle < 0.16 ? Math.sin((blinkCycle / 0.16) * Math.PI) : 0;
-    for (const eye of this.playerRig.eyeMeshes) {
-      const openScaleY = eye.userData.openScaleY as number;
-      eye.scale.y = openScaleY * (1 - blinkEnvelope * 0.92);
-    }
     this.buildingLodAccum += dt;
     if (this.buildingLodAccum >= 0.35) {
       this.buildingLodAccum = 0;
@@ -3027,7 +3119,6 @@ export class AtlasEngine {
     }
 
     const npcs = this.activeInterior ? this.interiorNpcs : this.exteriorNpcs;
-    const blendAlpha = 1 - Math.exp(-8 * dt);
     for (const npc of npcs) {
       if (!this.activeInterior) {
         const entity = this.npcSim.getEntity(npc.id);
@@ -3049,7 +3140,16 @@ export class AtlasEngine {
             npc.visualRoot.rotation.y = npc.yaw + Math.PI;
           }
           if (!populationVisible) continue;
-          if (useFarVisual) continue;
+          if (useFarVisual) {
+            const importedState =
+              entity.animation === 'run' ? 'run' :
+              entity.animation === 'walk' ? 'walk' :
+              entity.animation === 'sit' ? 'sit' :
+              entity.animation === 'greet' ? 'greet' :
+              entity.animation === 'converse' ? 'talk' : 'idle';
+            this.updateFarCharacterAnimation(npc.id, importedState, dt);
+            continue;
+          }
 
           npc.rig.root.position.set(
             npc.x,
@@ -3060,43 +3160,40 @@ export class AtlasEngine {
 
           if (entity.lod === 'FAR') continue;
 
-          // Smooth blended limb targets derived from actual behaviour/animation state
-          let tLeftLeg = 0;
-          let tRightLeg = 0;
-          let tLeftArm = 0;
-          let tRightArm = 0;
-          let tTorsoY = 0.88;
-
-          if (entity.animation === 'walk' || entity.animation === 'run') {
-            const amp = entity.animation === 'run' ? 0.62 : 0.46;
-            const s = Math.sin(entity.walkPhase) * amp;
-            tLeftLeg = s;
-            tRightLeg = -s;
-            tLeftArm = -s * 0.72;
-            tRightArm = s * 0.72;
-            tTorsoY = 0.88 + Math.abs(Math.sin(entity.walkPhase)) * 0.032;
-          } else if (entity.animation === 'sit') {
-            tLeftLeg = Math.PI * 0.44;
-            tRightLeg = Math.PI * 0.44;
-            tLeftArm = 0.25;
-            tRightArm = 0.25;
-          } else if (entity.animation === 'converse') {
-            const gesture = Math.sin(this.elapsedSec * 2.6 + npc.walkPhase) * 0.28;
-            tRightArm = -0.35 + gesture;
-            tLeftArm = -0.18 - gesture * 0.5;
-            tTorsoY = 0.88 + Math.sin(this.elapsedSec * 1.8 + npc.walkPhase) * 0.012;
-          } else if (entity.animation === 'greet') {
-            tRightArm = -2.2 + Math.sin(this.elapsedSec * 6.5) * 0.24;
-          } else {
-            npc.walkPhase += dt * 1.2;
-            tTorsoY = 0.88 + Math.sin(npc.walkPhase) * 0.012;
-          }
-
-          npc.rig.leftLeg.rotation.x += (tLeftLeg - npc.rig.leftLeg.rotation.x) * blendAlpha;
-          npc.rig.rightLeg.rotation.x += (tRightLeg - npc.rig.rightLeg.rotation.x) * blendAlpha;
-          npc.rig.leftArm.rotation.x += (tLeftArm - npc.rig.leftArm.rotation.x) * blendAlpha;
-          npc.rig.rightArm.rotation.x += (tRightArm - npc.rig.rightArm.rotation.x) * blendAlpha;
-          npc.rig.torso.position.y += (tTorsoY - npc.rig.torso.position.y) * blendAlpha;
+          const animationState: HumanAnimationState =
+            entity.animation === 'run' ? 'run' :
+            entity.animation === 'walk' || entity.animation === 'turn' ? 'walk' :
+            entity.animation === 'sit' ? 'sit' :
+            entity.animation === 'greet' ? 'greet' :
+            entity.animation === 'converse' ? 'converse' : 'idle';
+          const partner = entity.conversationPartnerId
+            ? this.npcSim.getEntity(entity.conversationPartnerId)
+            : null;
+          const gazeTargetX = this.activeDialogueNpcId === npc.id || !partner ? this.player.x : partner.x;
+          const gazeTargetZ = this.activeDialogueNpcId === npc.id || !partner ? this.player.z : partner.z;
+          const targetYaw = Math.atan2(-(gazeTargetX - npc.x), -(gazeTargetZ - npc.z));
+          const gazeYaw = THREE.MathUtils.euclideanModulo(targetYaw - npc.yaw + Math.PI, Math.PI * 2) - Math.PI;
+          const isSpeaking =
+            (this.activeDialogueNpcId === npc.id && this.elapsedSec < this.dialogueSpeechUntilSec) ||
+            (entity.animation === 'converse' && Math.sin(this.elapsedSec * 4 + npc.walkPhase) > 0.15);
+          updateHumanRigAnimation(npc.rig, {
+            state: animationState,
+            time: this.elapsedSec + npc.rig.blinkOffset,
+            deltaSeconds: dt,
+            talkIntensity: isSpeaking ? 0.55 : 0,
+            viseme: this.activeDialogueNpcId === npc.id
+              ? sampleTextViseme(
+                  this.dialogueSpeechText,
+                  this.elapsedSec - this.dialogueSpeechStartedAtSec,
+                  this.dialogueSpeechUntilSec - this.dialogueSpeechStartedAtSec
+                )
+              : 'rest',
+            gazeYaw,
+            gazePitch: 0.015,
+            expression: isSpeaking || entity.animation === 'greet' || entity.animation === 'converse'
+              ? 'friendly'
+              : 'neutral',
+          });
           continue;
         }
       }
@@ -3107,7 +3204,22 @@ export class AtlasEngine {
         : null;
       const idleRate = block?.activity === 'resting' ? 0.9 : block?.activity === 'patrolling' ? 2.1 : 1.4;
       npc.walkPhase += dt * idleRate;
-      npc.rig.torso.position.y = 0.88 + Math.sin(npc.walkPhase) * 0.012;
+      const isSpeaking = this.activeDialogueNpcId === npc.id && this.elapsedSec < this.dialogueSpeechUntilSec;
+      updateHumanRigAnimation(npc.rig, {
+        state: npc.pose === 'sit' ? 'sit' : 'idle',
+        time: this.elapsedSec + npc.rig.blinkOffset,
+        deltaSeconds: dt,
+        talkIntensity: isSpeaking ? 0.55 : 0,
+        viseme: this.activeDialogueNpcId === npc.id
+          ? sampleTextViseme(
+              this.dialogueSpeechText,
+              this.elapsedSec - this.dialogueSpeechStartedAtSec,
+              this.dialogueSpeechUntilSec - this.dialogueSpeechStartedAtSec
+            )
+          : 'rest',
+        gazeYaw: this.activeDialogueNpcId === npc.id ? -npc.yaw : 0,
+        expression: isSpeaking ? 'friendly' : 'neutral',
+      });
     }
 
     if (this.mode === 'title') {
@@ -3244,18 +3356,22 @@ export class AtlasEngine {
           }
         }
 
-        const swing = Math.sin(this.player.walkPhase) * (isRunning ? 0.65 : 0.42);
-        this.playerRig.leftLeg.rotation.x = swing;
-        this.playerRig.rightLeg.rotation.x = -swing;
-        this.playerRig.leftArm.rotation.x = -swing * 0.75;
-        this.playerRig.rightArm.rotation.x = swing * 0.75;
-        this.playerRig.torso.position.y = 0.88 + (this.player.grounded ? Math.abs(Math.sin(this.player.walkPhase)) * 0.04 : 0.02);
+        updateHumanRigAnimation(this.playerRig, {
+          state: isRunning ? 'run' : 'walk',
+          time: this.elapsedSec,
+          deltaSeconds: dt,
+          talkIntensity: 0,
+          gazeYaw: this.getPlayerDialogueGazeYaw(),
+        });
       } else {
-        const damp = 1 - Math.exp(-10 * dt);
-        this.playerRig.leftLeg.rotation.x *= 1 - damp;
-        this.playerRig.rightLeg.rotation.x *= 1 - damp;
-        this.playerRig.leftArm.rotation.x *= 1 - damp;
-        this.playerRig.rightArm.rotation.x *= 1 - damp;
+        updateHumanRigAnimation(this.playerRig, {
+          state: this.elapsedSec < this.playerGestureUntilSec ? 'converse' : 'idle',
+          time: this.elapsedSec,
+          deltaSeconds: dt,
+          talkIntensity: 0,
+          gazeYaw: this.getPlayerDialogueGazeYaw(),
+          expression: this.elapsedSec < this.playerGestureUntilSec ? 'friendly' : 'neutral',
+        });
       }
 
       // Gravity and ground height detection (y = 0 street/floor plane)
@@ -3404,6 +3520,62 @@ export class AtlasEngine {
       this.camera.position.copy(this.camPos);
       this.camera.lookAt(this.camLook);
     }
+
+    if (this.activeDialogueNpcId) {
+      this.updateDialogueCamera(dt);
+    }
+  }
+
+  private getPlayerDialogueGazeYaw(): number {
+    if (!this.activeDialogueNpcId) return 0;
+    const npc = (this.activeInterior ? this.interiorNpcs : this.exteriorNpcs)
+      .find((candidate) => candidate.id === this.activeDialogueNpcId);
+    if (!npc) return 0;
+    const desiredYaw = Math.atan2(-(npc.x - this.player.x), -(npc.z - this.player.z));
+    return THREE.MathUtils.euclideanModulo(desiredYaw - this.player.yaw + Math.PI, Math.PI * 2) - Math.PI;
+  }
+
+  private updateDialogueCamera(dt: number): void {
+    const npc = (this.activeInterior ? this.interiorNpcs : this.exteriorNpcs)
+      .find((candidate) => candidate.id === this.activeDialogueNpcId);
+    if (!npc) return;
+
+    this.dialogueCameraElapsed += dt;
+    const shotIndex = Math.floor(this.dialogueCameraElapsed / 5.4) % 3;
+    let dx = npc.x - this.player.x;
+    let dz = npc.z - this.player.z;
+    let distance = Math.hypot(dx, dz);
+    if (distance < 0.1) {
+      dx = -Math.sin(this.player.yaw);
+      dz = -Math.cos(this.player.yaw);
+      distance = 1;
+    }
+    dx /= distance;
+    dz /= distance;
+    const sideX = -dz;
+    const sideZ = dx;
+    const midpointX = (this.player.x + npc.x) * 0.5;
+    const midpointZ = (this.player.z + npc.z) * 0.5;
+
+    if (shotIndex === 0) {
+      // Establishing two-shot: both speakers remain visible in the frame.
+      this._vA.set(midpointX + sideX * 3.7 - dx * 0.35, 2.15, midpointZ + sideZ * 3.7 - dz * 0.35);
+      this._vB.set(midpointX, 1.35, midpointZ);
+    } else if (shotIndex === 1) {
+      // Player over-the-shoulder shot, focused on the speaking NPC.
+      this._vA.set(this.player.x - dx * 1.75 + sideX * 0.62, 1.78, this.player.z - dz * 1.75 + sideZ * 0.62);
+      this._vB.set(npc.x, 1.58, npc.z);
+    } else {
+      // Reverse close-up from the NPC side, with a gentle conversational angle.
+      this._vA.set(npc.x + dx * 2.25 - sideX * 0.5, 1.72, npc.z + dz * 2.25 - sideZ * 0.5);
+      this._vB.set(npc.x - dx * 0.18, 1.53, npc.z - dz * 0.18);
+    }
+
+    const cameraBlend = 1 - Math.exp(-3.6 * Math.max(0, dt));
+    this.camPos.lerp(this._vA, cameraBlend);
+    this.camLook.lerp(this._vB, cameraBlend);
+    this.camera.position.copy(this.camPos);
+    this.camera.lookAt(this.camLook);
   }
 
   private detectInteraction(): void {
@@ -3604,6 +3776,8 @@ export class AtlasEngine {
     const canvas = this.renderer.domElement;
     canvas.removeEventListener('webglcontextlost', this.handleContextLost);
     canvas.removeEventListener('webglcontextrestored', this.handleContextRestored);
+    this.clearCharacterAnimationRuntimes();
+    disposeHumanRig(this.playerRig);
     this.disposeGroupChildren(this.exteriorGroup);
     this.clearAllVehicleRigs();
     this.vehicleRegistry.clear();

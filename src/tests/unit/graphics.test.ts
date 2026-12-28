@@ -21,6 +21,8 @@ import {
 } from '../../game/assets/assetPipeline';
 import { DEFAULT_SETTINGS, loadLocalSettings, migrateSavePayload } from '../../game/state';
 import type { OsmBuilding } from '../../shared/types/atlas';
+import { createHumanRig, disposeHumanRig, sampleTextViseme, updateHumanRigAnimation } from '../../game/world/models';
+
 
 function makeBuilding(overrides: Partial<OsmBuilding> = {}): OsmBuilding {
   return {
@@ -295,6 +297,74 @@ test('AssetPipeline validates manifest, deduplicates loads, retries failures, fa
   pipeline.dispose();
   assert.equal(pipeline.getStats().disposed, true);
   assert.equal(pipeline.getStats().cachedGltfCount, 0);
+});
+
+test('dialogue text maps to distinct timed facial viseme shapes', () => {
+  assert.equal(sampleTextViseme('a', 0.05, 1), 'open');
+  assert.equal(sampleTextViseme('i', 0.05, 1), 'wide');
+  assert.equal(sampleTextViseme('you', 0.5, 1), 'round');
+  assert.equal(sampleTextViseme('me', 0.05, 1), 'closed');
+  assert.equal(sampleTextViseme('a', 1.1, 1), 'rest');
+  assert.equal(sampleTextViseme('', 0.2, 1), 'rest');
+});
+
+test('humanoid bone rig blends locomotion, conversational gestures, gaze and facial speech', () => {
+  const rig = createHumanRig({
+    coatColor: 0x26313a,
+    trouserColor: 0x17191e,
+  });
+
+  assert.equal(rig.skeleton.bones.length, 12);
+  assert.ok(rig.leftCalf.isBone);
+  assert.ok(rig.rightCalf.isBone);
+  assert.ok(rig.leftForearm.isBone);
+  assert.ok(rig.rightForearm.isBone);
+  assert.ok(rig.eyeMeshes.length >= 2);
+  assert.ok(rig.pupilMeshes.length >= 4);
+  assert.ok(rig.mouthMesh);
+  assert.ok(rig.jawMesh);
+
+  updateHumanRigAnimation(rig, {
+    state: 'walk',
+    time: 0.25,
+    deltaSeconds: 0.25,
+  });
+  assert.equal(rig.activeAnimation, 'walk');
+  assert.ok(rig.animationActions.walk.time > 0);
+  assert.notEqual(rig.leftLeg.rotation.x, 0);
+
+  updateHumanRigAnimation(rig, {
+    state: 'converse',
+    time: 0.8,
+    deltaSeconds: 0.1,
+    talkIntensity: 0.85,
+    gazeYaw: 0.3,
+    gazePitch: -0.12,
+  });
+  assert.equal(rig.activeAnimation, 'converse');
+  assert.ok(rig.headBone.rotation.y > 0);
+  assert.ok(rig.mouthMesh && rig.mouthMesh.scale.y > 1);
+  assert.ok(rig.jawMesh && rig.jawMesh.rotation.x < 0);
+  const speakingEyeScale = rig.eyeMeshes[0].scale.y;
+
+  updateHumanRigAnimation(rig, {
+    state: 'idle',
+    time: 1.2,
+    deltaSeconds: 0.1,
+    expression: 'surprised',
+  });
+  assert.ok(rig.eyeMeshes[0].scale.y > speakingEyeScale);
+  assert.ok(rig.browMeshes[0].position.y > 0.895);
+
+  updateHumanRigAnimation(rig, {
+    state: 'sit',
+    time: 1.4,
+    deltaSeconds: 0.1,
+    expression: 'friendly',
+  });
+  assert.equal(rig.activeAnimation, 'sit');
+  assert.ok(rig.browMeshes[0].rotation.z !== 0);
+  disposeHumanRig(rig);
 });
 
 test('Settings clamping and save migration preserve AUTO, viewDistance, cloudy, and mist', () => {

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader, type GLTF } from 'three/addons/loaders/GLTFLoader.js';
+import { clone as cloneSkinnedScene } from 'three/addons/utils/SkeletonUtils.js';
 
 export type AssetCategory =
   | 'building'
@@ -38,6 +39,7 @@ export interface AssetLoadResult {
   object: THREE.Object3D;
   source: 'gltf' | 'procedural-fallback';
   attempts: number;
+  animations?: THREE.AnimationClip[];
   error?: string;
 }
 
@@ -281,6 +283,8 @@ export function disposeObject3DResources(root: THREE.Object3D): void {
 export class AssetPipeline {
   private registry = new Map<string, AssetManifestEntry>();
   private cache = new Map<string, THREE.Object3D>();
+  private animationCache = new Map<string, THREE.AnimationClip[]>();
+  private gltfAnimations = new WeakMap<THREE.Object3D, THREE.AnimationClip[]>();
   private inFlight = new Map<string, Promise<AssetLoadResult>>();
   private failedIds = new Set<string>();
   private maxRetries: number;
@@ -308,7 +312,10 @@ export class AssetPipeline {
     return new Promise<THREE.Object3D>((resolve, reject) => {
       this.gltfLoader!.load(
         url,
-        (gltf: GLTF) => resolve(gltf.scene),
+        (gltf: GLTF) => {
+          this.gltfAnimations.set(gltf.scene, gltf.animations.map((clip) => clip.clone()));
+          resolve(gltf.scene);
+        },
         undefined,
         (err: unknown) => reject(err instanceof Error ? err : new Error(String(err)))
       );
@@ -362,6 +369,7 @@ export class AssetPipeline {
         object: this.fallbackFactory(synthetic),
         source: 'procedural-fallback',
         attempts: 0,
+        animations: [],
         error: `Asset "${id}" not found in manifest`,
       };
     }
@@ -373,6 +381,7 @@ export class AssetPipeline {
         object: this.fallbackFactory(entry),
         source: 'procedural-fallback',
         attempts: 1,
+        animations: [],
       };
     }
 
@@ -381,9 +390,10 @@ export class AssetPipeline {
     if (cached) {
       return {
         id,
-        object: cached.clone(true),
+        object: cloneSkinnedScene(cached),
         source: 'gltf',
         attempts: 0,
+        animations: (this.animationCache.get(id) ?? []).map((clip) => clip.clone()),
       };
     }
 
@@ -393,7 +403,8 @@ export class AssetPipeline {
       const res = await existing;
       return {
         ...res,
-        object: res.source === 'gltf' ? res.object.clone(true) : this.fallbackFactory(entry),
+        object: res.source === 'gltf' ? cloneSkinnedScene(res.object) : this.fallbackFactory(entry),
+        animations: (res.animations ?? []).map((clip) => clip.clone()),
       };
     }
 
@@ -403,7 +414,8 @@ export class AssetPipeline {
       const res = await promise;
       return {
         ...res,
-        object: res.source === 'gltf' ? res.object.clone(true) : res.object,
+        object: res.source === 'gltf' ? cloneSkinnedScene(res.object) : res.object,
+        animations: (res.animations ?? []).map((clip) => clip.clone()),
       };
     } finally {
       this.inFlight.delete(id);
@@ -421,7 +433,9 @@ export class AssetPipeline {
           disposeObject3DResources(obj);
           throw new Error('AssetPipeline disposed during load');
         }
+        const animations = this.gltfAnimations.get(obj) ?? [];
         this.cache.set(entry.id, obj);
+        this.animationCache.set(entry.id, animations);
         this.failedIds.delete(entry.id);
         this.onProgress?.({
           loaded: this.cache.size,
@@ -433,6 +447,7 @@ export class AssetPipeline {
           object: obj,
           source: 'gltf',
           attempts: attempt,
+          animations: animations.map((clip) => clip.clone()),
         };
       } catch (err) {
         lastError = err instanceof Error ? err.message : String(err);
@@ -445,6 +460,7 @@ export class AssetPipeline {
       object: this.fallbackFactory(entry),
       source: 'procedural-fallback',
       attempts: maxAttempts,
+      animations: [],
       error: lastError,
     };
   }
@@ -455,6 +471,7 @@ export class AssetPipeline {
       disposeObject3DResources(obj);
     }
     this.cache.clear();
+    this.animationCache.clear();
     this.inFlight.clear();
     this.failedIds.clear();
   }

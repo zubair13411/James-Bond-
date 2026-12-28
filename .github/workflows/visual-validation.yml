@@ -27,5 +27,8 @@ jobs:
       - name: TypeScript validation
         run: bun run lint
 
+      - name: Humanoid animation and graphics unit tests
+        run: node --import tsx --test src/tests/unit/graphics.test.ts
+
       - name: Production build
         run: bun run build
