@@ -420,6 +420,11 @@ test('humanoid bone rig blends locomotion, conversational gestures, gaze and fac
   rig.blinkOffset = 0;
 
   assert.equal(rig.skeleton.bones.length, 12);
+  assert.equal(rig.animationActions.transition.loop, THREE.LoopOnce);
+  assert.equal(rig.animationActions.transition.getClip().duration, 0.58);
+  assert.equal(rig.animationActions.sit.getClip().duration, 3.6);
+  assert.equal(rig.animationActions.converse.getClip().duration, 3.2);
+  assert.ok(rig.animationActions.converse.getClip().tracks.length >= 9);
   assert.ok(rig.skinnedMeshes.length > 0);
   assert.ok(rig.skinnedMeshes.every((mesh) => mesh.isSkinnedMesh));
   let blendedVertexCount = 0;
