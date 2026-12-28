@@ -190,6 +190,47 @@ export function createHumanRig(options: {
   torso.add(coatSkirt, chest, shoulderLeft, shoulderRight, lapel, collar, neck);
   faceRoot.add(head, hair);
 
+  // Every near-field NPC receives readable eyes, brows, nose and mouth geometry.
+  // The protagonist adds higher-density facial planes and tailored detail below.
+  if (!options.isProtagonist) {
+    const eyeWhite = new THREE.MeshPhysicalMaterial({ color: 0xe5e0d7, roughness: 0.3, clearcoat: 0.12 });
+    const iris = new THREE.MeshPhysicalMaterial({ color: 0x58635b, roughness: 0.24 });
+    const pupil = new THREE.MeshBasicMaterial({ color: 0x101216 });
+    const brow = new THREE.MeshStandardMaterial({ color: options.hairColor ?? 0x26211e, roughness: 0.92 });
+    for (const side of [-1, 1]) {
+      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.021, 12, 10), eyeWhite);
+      eye.position.set(side * 0.044, 0.86, -0.106);
+      eye.scale.set(1, 0.76, 0.54);
+      eye.userData.openScaleY = 0.76;
+      eyeMeshes.push(eye);
+      const irisMesh = new THREE.Mesh(new THREE.SphereGeometry(0.011, 10, 8), iris);
+      irisMesh.position.set(side * 0.044, 0.86, -0.12);
+      irisMesh.userData.basePosition = irisMesh.position.clone();
+      const pupilMesh = new THREE.Mesh(new THREE.SphereGeometry(0.0055, 8, 6), pupil);
+      pupilMesh.position.set(side * 0.044, 0.86, -0.13);
+      pupilMesh.userData.basePosition = pupilMesh.position.clone();
+      pupilMeshes.push(irisMesh, pupilMesh);
+      const browMesh = new THREE.Mesh(new THREE.BoxGeometry(0.056, 0.011, 0.016), brow);
+      browMesh.position.set(side * 0.045, 0.895, -0.105);
+      browMesh.rotation.z = side * -0.07;
+      browMeshes.push(browMesh);
+      faceRoot.add(eye, irisMesh, pupilMesh, browMesh);
+    }
+    const nose = new THREE.Mesh(new THREE.SphereGeometry(0.025, 12, 10), skinMat);
+    nose.position.set(0, 0.818, -0.14);
+    nose.scale.set(0.75, 0.9, 0.72);
+    jawMesh = new THREE.Mesh(new THREE.SphereGeometry(0.086, 14, 10), skinMat);
+    jawMesh.scale.set(0.82, 0.56, 0.7);
+    jawMesh.position.set(0, 0.79, -0.035);
+    mouthMesh = new THREE.Mesh(
+      new THREE.CapsuleGeometry(0.0045, 0.03, 3, 8),
+      new THREE.MeshStandardMaterial({ color: 0x593c36, roughness: 0.8 })
+    );
+    mouthMesh.rotation.z = Math.PI / 2;
+    mouthMesh.position.set(0, 0.775, -0.13);
+    faceRoot.add(nose, jawMesh, mouthMesh);
+  }
+
   // Distinct facial planes and features keep close-up characters from reading as
   // featureless spheres. The protagonist receives the full bespoke detail pass.
   if (options.isProtagonist) {
