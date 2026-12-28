@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { CinematicPostProcessing, DynamicReflectionProbe } from './CinematicRenderPipeline';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import type {
   CameraMode,
@@ -177,6 +178,10 @@ export class AtlasEngine {
   private scene: THREE.Scene;
   private camera: THREE.PerspectiveCamera;
   private envRT: THREE.WebGLRenderTarget | null = null;
+  private postProcessing: CinematicPostProcessing | null = null;
+  private reflectionProbe: DynamicReflectionProbe | null = null;
+  private reflectionProbeAccum = 0;
+  private reflectionsEnabled = false;
   private materials: WorldMaterialLibrary;
   private sharedMaterials = new Set<THREE.Material>();
   private sharedGeometries = new Set<THREE.BufferGeometry>();
@@ -409,6 +414,20 @@ export class AtlasEngine {
 
     const aspect = Math.max(1, container.clientWidth) / Math.max(1, container.clientHeight);
     this.camera = new THREE.PerspectiveCamera(60, aspect, 0.15, 650);
+
+    if (!this.isSoftwareGl) {
+      try {
+        const width = Math.max(1, container.clientWidth);
+        const height = Math.max(1, container.clientHeight);
+        this.postProcessing = new CinematicPostProcessing(this.renderer, this.scene, this.camera, width, height);
+        this.reflectionProbe = new DynamicReflectionProbe(this.renderer, this.scene, 128);
+      } catch {
+        this.postProcessing?.dispose();
+        this.postProcessing = null;
+        this.reflectionProbe?.dispose(this.envRT?.texture ?? null);
+        this.reflectionProbe = null;
+      }
+    }
 
     // Warm/cool 3-point lighting rig
     this.hemiLight = new THREE.HemisphereLight(0x88a2c4, 0x2a241e, 0.78);
@@ -2428,6 +2447,9 @@ export class AtlasEngine {
 
     this.materials.setAnisotropy(resolved.anisotropyTarget);
     this.renderer.toneMappingExposure = resolved.exposure;
+    this.postProcessing?.setQuality(resolved.effectivePreset);
+    this.reflectionsEnabled =
+      !this.isSoftwareGl && (resolved.effectivePreset === 'HIGH' || resolved.effectivePreset === 'ULTRA');
     this.rimLight.visible = resolved.lightingQuality !== 'low';
 
     // Apply environment detail visibility to architectural trim & street furniture
@@ -2444,6 +2466,7 @@ export class AtlasEngine {
 
     if (this.isSoftwareGl) {
       this.renderer.setPixelRatio(Math.min(1, resolved.renderScale));
+      this.postProcessing?.setPixelRatio(this.renderer.getPixelRatio());
       this.renderer.shadowMap.enabled = false;
       this.sunLight.castShadow = false;
       return;
@@ -2451,6 +2474,7 @@ export class AtlasEngine {
 
     const dpr = window.devicePixelRatio || 1;
     this.renderer.setPixelRatio(Math.max(0.5, Math.min(dpr, resolved.pixelRatioCap) * resolved.renderScale));
+    this.postProcessing?.setPixelRatio(this.renderer.getPixelRatio());
 
     const shadowEnabled = resolved.shadowQuality !== 'off';
     const mapSize = resolved.shadowMapSize;
@@ -2614,6 +2638,7 @@ export class AtlasEngine {
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(w, h);
+    this.postProcessing?.setSize(w, h);
   };
 
   private handleContextLost = (e: Event): void => {
@@ -2662,11 +2687,27 @@ export class AtlasEngine {
       this.updatePhotorealisticBuildingLod();
     }
 
-    // Animate water surface ripples & sky dome clouds
+    // Animate water and refresh a local PMREM reflection probe at a low cadence.
+    // The six-face capture runs only on HIGH/ULTRA and genuinely wet exteriors.
     if (!this.activeInterior) {
       this.materials.updateWater(this.elapsedSec);
       const atmo = computeAtmosphereState(this.settings.gameTimeMinutes, this.settings.weather);
       this.skyDome.update(atmo, this.elapsedSec, this.camera.position);
+      if (this.reflectionProbe && this.reflectionsEnabled && atmo.wetness >= 0.55) {
+        this.reflectionProbeAccum += dt;
+        if (this.reflectionProbeAccum >= 5.0) {
+          this.reflectionProbeAccum = 0;
+          this._vA.set(this.player.x, 1.15, this.player.z);
+          try {
+            this.reflectionProbe.update(this._vA, this.playerRig.root);
+          } catch {
+            // Keep the static RoomEnvironment map if a GPU cannot refresh the probe.
+            this.reflectionsEnabled = false;
+          }
+        }
+      } else {
+        this.reflectionProbeAccum = 0;
+      }
     }
 
     // Advance in-game clock gently when playing
@@ -3262,7 +3303,8 @@ export class AtlasEngine {
     const dt = Math.min(Math.max(rawDt, 0.001), maxStepDt);
 
     this.updateSimulation(dt);
-    this.renderer.render(this.scene, this.camera);
+    if (this.postProcessing) this.postProcessing.render(dt);
+    else this.renderer.render(this.scene, this.camera);
 
     this.hudAccum += dt;
     if (this.hudAccum >= 0.08) {
@@ -3327,6 +3369,10 @@ export class AtlasEngine {
     }
     this.skyDome.dispose();
     this.assetPipeline.dispose();
+    this.reflectionProbe?.dispose(this.envRT?.texture ?? null);
+    this.reflectionProbe = null;
+    this.postProcessing?.dispose();
+    this.postProcessing = null;
     this.envRT?.dispose();
     this.envRT = null;
     this.materials.dispose();
