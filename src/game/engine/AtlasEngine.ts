@@ -1510,7 +1510,48 @@ export class AtlasEngine {
             addBox('monitor-screen', 0.65, 0.37, 0.012, 0, topY + 0.29, -prop.d * 0.175,
               new THREE.MeshStandardMaterial({ color: 0x243340, emissive: 0x14212a, emissiveIntensity: 0.18, roughness: 0.28 }));
             addBox('keyboard', 0.48, 0.025, 0.16, 0, topY + 0.085, prop.d * 0.2, darkMat);
+            const documentMat = new THREE.MeshStandardMaterial({ color: 0xe1ddd3, roughness: 0.94 });
+            addBox('paper-stack', 0.32, 0.025, 0.24, -prop.w * 0.29, topY + 0.085, prop.d * 0.16, documentMat);
+            addBox('closed-notebook', 0.34, 0.035, 0.25, prop.w * 0.29, topY + 0.095, prop.d * 0.15,
+              new THREE.MeshStandardMaterial({ color: 0x35424a, roughness: 0.88 }));
+            const pen = new THREE.Mesh(
+              new THREE.CylinderGeometry(0.008, 0.008, 0.25, 7),
+              new THREE.MeshStandardMaterial({ color: 0xb59a6b, metalness: 0.72, roughness: 0.28 })
+            );
+            pen.rotation.z = Math.PI * 0.46;
+            pen.position.set(-prop.w * 0.29, topY + 0.11, prop.d * 0.16);
+            root.add(pen);
+          } else {
+            addBox('reception-sign-base', 0.48, 0.06, 0.22, prop.w * 0.2, topY + 0.1, -prop.d * 0.12, darkMat);
+            addBox('reception-sign-face', 0.44, 0.25, 0.025, prop.w * 0.2, topY + 0.25, -prop.d * 0.12,
+              new THREE.MeshStandardMaterial({ color: 0x27323a, roughness: 0.8, emissive: 0x11191e, emissiveIntensity: 0.12 }));
           }
+        }
+        if (prop.kind === 'table') {
+          const ceramicMat = new THREE.MeshPhysicalMaterial({ color: 0xe5e0d6, roughness: 0.24, clearcoat: 0.28 });
+          const saucer = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.13, 0.018, 16), ceramicMat);
+          saucer.position.set(prop.w * 0.2, topY + topThickness * 0.5 + 0.01, -prop.d * 0.12);
+          const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.078, 0.068, 0.14, 14), ceramicMat);
+          cup.position.set(prop.w * 0.2, topY + topThickness * 0.5 + 0.085, -prop.d * 0.12);
+          const handle = new THREE.Mesh(new THREE.TorusGeometry(0.043, 0.012, 6, 12), ceramicMat);
+          handle.position.set(prop.w * 0.2 + 0.082, topY + topThickness * 0.5 + 0.09, -prop.d * 0.12);
+          const menu = addBox(
+            'table-menu-card',
+            0.22,
+            0.012,
+            0.3,
+            -prop.w * 0.22,
+            topY + topThickness * 0.5 + 0.014,
+            prop.d * 0.12,
+            new THREE.MeshStandardMaterial({ color: 0x51453a, roughness: 0.88 })
+          );
+          menu.rotation.y = 0.18;
+          root.add(saucer, cup, handle);
+        }
+        if (prop.kind === 'counter') {
+          addBox('counter-payment-terminal', 0.2, 0.22, 0.24, prop.w * 0.3, topY + 0.18, -prop.d * 0.1, darkMat);
+          addBox('counter-terminal-screen', 0.16, 0.11, 0.012, prop.w * 0.3, topY + 0.23, -prop.d * 0.1 - 0.13,
+            new THREE.MeshStandardMaterial({ color: 0x30464c, emissive: 0x1c3035, emissiveIntensity: 0.22, roughness: 0.24 }));
         }
         break;
       }
