@@ -1388,6 +1388,7 @@ export class AtlasEngine {
 
     this.disposeGroupChildren(this.interiorGroup);
     this.interiorNpcs = [];
+    this.activeInteriorHotelVisual = null;
 
     const hw = layout.width * 0.5;
     const hd = layout.depth * 0.5;
@@ -1455,6 +1456,9 @@ export class AtlasEngine {
         metalness: prop.kind === 'pillar' ? 0.15 : 0.08,
       });
       const mesh = new THREE.Mesh(new THREE.BoxGeometry(prop.w, prop.h, prop.d), mat);
+      if (layout.templateId === 'residential' && prop.kind === 'bed') {
+        mesh.name = 'procedural-residential-bed-placeholder';
+      }
       mesh.position.set(prop.x, prop.h * 0.5, prop.z);
       mesh.castShadow = !this.isSoftwareGl;
       mesh.receiveShadow = true;
@@ -1501,6 +1505,7 @@ export class AtlasEngine {
     });
 
     this.activeInterior = { building, layout, returnX, returnZ };
+    this.attachPhotorealisticHotelRoom();
     this.exteriorGroup.visible = false;
     this.vehicleLayerGroup.visible = false;
     this.interiorGroup.visible = true;
@@ -1533,6 +1538,7 @@ export class AtlasEngine {
     const { building, returnX, returnZ } = this.activeInterior;
     const safe = resolveBuildingExitPoint(building, returnX, returnZ, this.allStreamedBuildings);
     this.activeInterior = null;
+    this.activeInteriorHotelVisual = null;
     this.interiorGroup.visible = false;
     this.exteriorGroup.visible = true;
     this.vehicleLayerGroup.visible = true;
