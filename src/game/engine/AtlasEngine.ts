@@ -52,6 +52,7 @@ import {
   type HumanAnimationState,
   createHumanRig,
   disposeHumanRig,
+  sampleSpeechBoundaryViseme,
   sampleTextViseme,
   updateHumanRigAnimation,
 } from '../world/models';
@@ -260,7 +261,13 @@ export class AtlasEngine {
   private dialogueSpeechUntilSec = 0;
   private dialogueSpeechStartedAtSec = 0;
   private dialogueSpeechText = '';
+  private dialogueSpeechAudioActive = false;
+  private dialogueSpeechNpcId: string | null = null;
+  private dialogueSpeechBoundaryCount = 0;
+  private dialogueSpeechBoundaryIndex = 0;
+  private dialogueSpeechBoundaryAtSec = 0;
   private playerGestureUntilSec = 0;
+  private playerLocomotionTransitionUntilSec = 0;
 
   private activeChunk: WorldChunkData;
   private worldOrigin: { lat: number; lon: number };
@@ -622,6 +629,43 @@ export class AtlasEngine {
   private apply100StyleMocapToRig(rig: ArticulatedHuman): void {
     if (!this.mocapAnimationClips.idle && !this.mocapAnimationClips.walk) return;
     bindMocapClipsToHumanRig(rig, this.mocapAnimationClips);
+  }
+
+  private startDialogueSpeech(text: string): void {
+    this.audio.stopDialogueSpeech();
+    this.dialogueSpeechAudioActive = false;
+    this.dialogueSpeechNpcId = text.trim() ? this.activeDialogueNpcId : null;
+    this.dialogueSpeechBoundaryCount = 0;
+    this.dialogueSpeechBoundaryIndex = 0;
+    this.dialogueSpeechBoundaryAtSec = this.elapsedSec;
+    if (!text.trim()) return;
+    this.dialogueSpeechAudioActive = this.audio.speakDialogue(text, {
+      onBoundary: ({ charIndex }) => {
+        this.dialogueSpeechBoundaryIndex = charIndex;
+        this.dialogueSpeechBoundaryAtSec = this.elapsedSec;
+        this.dialogueSpeechBoundaryCount++;
+      },
+      onEnd: () => {
+        this.dialogueSpeechAudioActive = false;
+        this.dialogueSpeechNpcId = null;
+        this.dialogueSpeechUntilSec = Math.min(this.dialogueSpeechUntilSec, this.elapsedSec);
+      },
+    });
+  }
+
+  private getDialogueViseme() {
+    if (this.dialogueSpeechAudioActive && this.dialogueSpeechBoundaryCount > 0) {
+      return sampleSpeechBoundaryViseme(
+        this.dialogueSpeechText,
+        this.dialogueSpeechBoundaryIndex,
+        Math.max(0, this.elapsedSec - this.dialogueSpeechBoundaryAtSec)
+      );
+    }
+    return sampleTextViseme(
+      this.dialogueSpeechText,
+      this.elapsedSec - this.dialogueSpeechStartedAtSec,
+      this.dialogueSpeechUntilSec - this.dialogueSpeechStartedAtSec
+    );
   }
 
   private async probeWebGpuCapability(): Promise<void> {
@@ -2715,6 +2759,7 @@ export class AtlasEngine {
     this.dialogueSpeechStartedAtSec = this.elapsedSec;
     this.dialogueSpeechText = view.text;
     this.dialogueSpeechUntilSec = this.elapsedSec + THREE.MathUtils.clamp(view.text.length / 13, 1.6, 5.2);
+    this.startDialogueSpeech(view.text);
     this.callbacks.onTalkNpc({
       npcId: npc.id,
       name: npc.name,
@@ -2747,6 +2792,7 @@ export class AtlasEngine {
     this.dialogueSpeechStartedAtSec = this.elapsedSec;
     this.dialogueSpeechText = responseText;
     this.dialogueSpeechUntilSec = this.elapsedSec + THREE.MathUtils.clamp(responseText.length / 13, 1.4, 4.8);
+    this.startDialogueSpeech(responseText);
     this.callbacks.onDialogueOutcome?.(result, entity.id, entity.profileId);
 
     if (result.ended) {
@@ -2769,6 +2815,10 @@ export class AtlasEngine {
       this.npcSim.endPlayerInteraction(this.activeDialogueNpcId);
       this.activeDialogueNpcId = null;
     }
+    this.audio.stopDialogueSpeech();
+    this.dialogueSpeechAudioActive = false;
+    this.dialogueSpeechNpcId = null;
+    this.dialogueSpeechBoundaryCount = 0;
     this.dialogueSpeechUntilSec = 0;
     this.dialogueSpeechStartedAtSec = 0;
     this.dialogueSpeechText = '';
@@ -3238,20 +3288,14 @@ export class AtlasEngine {
           const targetYaw = Math.atan2(-(gazeTargetX - npc.x), -(gazeTargetZ - npc.z));
           const gazeYaw = THREE.MathUtils.euclideanModulo(targetYaw - npc.yaw + Math.PI, Math.PI * 2) - Math.PI;
           const isSpeaking =
-            (this.activeDialogueNpcId === npc.id && this.elapsedSec < this.dialogueSpeechUntilSec) ||
+            (this.dialogueSpeechNpcId === npc.id && (this.dialogueSpeechAudioActive || this.elapsedSec < this.dialogueSpeechUntilSec)) ||
             (entity.animation === 'converse' && Math.sin(this.elapsedSec * 4 + npc.walkPhase) > 0.15);
           updateHumanRigAnimation(npc.rig, {
             state: animationState,
             time: this.elapsedSec + npc.rig.blinkOffset,
             deltaSeconds: dt,
             talkIntensity: isSpeaking ? 0.55 : 0,
-            viseme: this.activeDialogueNpcId === npc.id
-              ? sampleTextViseme(
-                  this.dialogueSpeechText,
-                  this.elapsedSec - this.dialogueSpeechStartedAtSec,
-                  this.dialogueSpeechUntilSec - this.dialogueSpeechStartedAtSec
-                )
-              : 'rest',
+            viseme: this.dialogueSpeechNpcId === npc.id ? this.getDialogueViseme() : 'rest',
             gazeYaw,
             gazePitch: 0.015,
             expression: isSpeaking || entity.animation === 'greet' || entity.animation === 'converse'
@@ -3268,19 +3312,13 @@ export class AtlasEngine {
         : null;
       const idleRate = block?.activity === 'resting' ? 0.9 : block?.activity === 'patrolling' ? 2.1 : 1.4;
       npc.walkPhase += dt * idleRate;
-      const isSpeaking = this.activeDialogueNpcId === npc.id && this.elapsedSec < this.dialogueSpeechUntilSec;
+      const isSpeaking = this.dialogueSpeechNpcId === npc.id && (this.dialogueSpeechAudioActive || this.elapsedSec < this.dialogueSpeechUntilSec);
       updateHumanRigAnimation(npc.rig, {
         state: npc.pose === 'sit' ? 'sit' : 'idle',
         time: this.elapsedSec + npc.rig.blinkOffset,
         deltaSeconds: dt,
         talkIntensity: isSpeaking ? 0.55 : 0,
-        viseme: this.activeDialogueNpcId === npc.id
-          ? sampleTextViseme(
-              this.dialogueSpeechText,
-              this.elapsedSec - this.dialogueSpeechStartedAtSec,
-              this.dialogueSpeechUntilSec - this.dialogueSpeechStartedAtSec
-            )
-          : 'rest',
+        viseme: this.dialogueSpeechNpcId === npc.id ? this.getDialogueViseme() : 'rest',
         gazeYaw: this.activeDialogueNpcId === npc.id ? -npc.yaw : 0,
         expression: isSpeaking ? 'friendly' : 'neutral',
       });
@@ -3372,7 +3410,9 @@ export class AtlasEngine {
       this.player.vz += (targetVz - this.player.vz) * accelK;
 
       const speedHoriz = Math.hypot(this.player.vx, this.player.vz);
+      const wasMoving = this.player.moving;
       this.player.moving = speedHoriz > 0.12;
+      if (this.player.moving && !wasMoving) this.playerLocomotionTransitionUntilSec = this.elapsedSec + 0.58;
       if (this.player.moving) {
         const dx = this.player.vx * dt;
         const dz = this.player.vz * dt;
@@ -3421,7 +3461,7 @@ export class AtlasEngine {
         }
 
         updateHumanRigAnimation(this.playerRig, {
-          state: isRunning ? 'run' : 'walk',
+          state: this.elapsedSec < this.playerLocomotionTransitionUntilSec ? 'transition' : isRunning ? 'run' : 'walk',
           time: this.elapsedSec,
           deltaSeconds: dt,
           talkIntensity: 0,

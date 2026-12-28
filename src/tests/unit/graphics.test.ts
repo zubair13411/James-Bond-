@@ -23,7 +23,7 @@ import {
 } from '../../game/assets/assetPipeline';
 import { DEFAULT_SETTINGS, loadLocalSettings, migrateSavePayload } from '../../game/state';
 import type { OsmBuilding } from '../../shared/types/atlas';
-import { createHumanRig, disposeHumanRig, sampleTextViseme, updateHumanRigAnimation } from '../../game/world/models';
+import { createHumanRig, disposeHumanRig, sampleSpeechBoundaryViseme, sampleTextViseme, updateHumanRigAnimation } from '../../game/world/models';
 
 
 function makeBuilding(overrides: Partial<OsmBuilding> = {}): OsmBuilding {
@@ -393,13 +393,22 @@ test('100STYLE captured waving gesture retargets body, head and both arm chains 
   }
 });
 
-test('dialogue text maps to distinct timed facial viseme shapes', () => {
+test('dialogue text maps to weighted fallback mouth shapes', () => {
   assert.equal(sampleTextViseme('a', 0.05, 1), 'open');
   assert.equal(sampleTextViseme('i', 0.05, 1), 'wide');
   assert.equal(sampleTextViseme('you', 0.5, 1), 'round');
   assert.equal(sampleTextViseme('me', 0.05, 1), 'closed');
   assert.equal(sampleTextViseme('a', 1.1, 1), 'rest');
   assert.equal(sampleTextViseme('', 0.2, 1), 'rest');
+  assert.equal(sampleTextViseme('...', 0.2, 1), 'rest');
+});
+
+test('speech boundary offsets sample mouth shapes within each spoken word', () => {
+  assert.equal(sampleSpeechBoundaryViseme('hello there', 0, 0), 'rest');
+  assert.equal(sampleSpeechBoundaryViseme('hello there', 0, 0.12), 'open');
+  assert.equal(sampleSpeechBoundaryViseme('hello there', 6, 0), 'rest');
+  assert.equal(sampleSpeechBoundaryViseme('hello there', 6, 0.16), 'open');
+  assert.equal(sampleSpeechBoundaryViseme('hello there', 99, 0.2), 'rest');
 });
 
 test('humanoid bone rig blends locomotion, conversational gestures, gaze and facial speech', () => {
@@ -411,6 +420,11 @@ test('humanoid bone rig blends locomotion, conversational gestures, gaze and fac
   rig.blinkOffset = 0;
 
   assert.equal(rig.skeleton.bones.length, 12);
+  assert.equal(rig.animationActions.transition.loop, THREE.LoopOnce);
+  assert.equal(rig.animationActions.transition.getClip().duration, 0.58);
+  assert.equal(rig.animationActions.sit.getClip().duration, 3.6);
+  assert.equal(rig.animationActions.converse.getClip().duration, 3.2);
+  assert.ok(rig.animationActions.converse.getClip().tracks.length >= 9);
   assert.ok(rig.skinnedMeshes.length > 0);
   assert.ok(rig.skinnedMeshes.every((mesh) => mesh.isSkinnedMesh));
   let blendedVertexCount = 0;
@@ -448,6 +462,14 @@ test('humanoid bone rig blends locomotion, conversational gestures, gaze and fac
   assert.ok(rig.pupilMeshes.length >= 4);
   assert.ok(rig.mouthMesh);
   assert.ok(rig.jawMesh);
+
+  updateHumanRigAnimation(rig, {
+    state: 'transition',
+    time: 0.1,
+    deltaSeconds: 0.1,
+  });
+  assert.equal(rig.activeAnimation, 'transition');
+  assert.ok(rig.animationActions.transition.isRunning(), 'the idle-to-locomotion transition must start');
 
   updateHumanRigAnimation(rig, {
     state: 'walk',
