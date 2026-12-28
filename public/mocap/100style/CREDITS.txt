@@ -2,6 +2,7 @@
 
 Included files:
 - neutral-forward-walk.bvh (Neutral_FW)
+- neutral-forward-run.bvh (Neutral_FR, 79-frame forward-run segment; imported unchanged)
 - neutral-idle.bvh (Neutral_ID)
 - neutral-transition.bvh (Neutral_TR1)
 
@@ -10,5 +11,6 @@ Dataset page: https://www.ianxmason.com/100style/
 CC BY 4.0: https://creativecommons.org/licenses/by/4.0/
 Required attribution: The 100STYLE Dataset - Ian Mason.
 
-The source clips were modified by the upstream Simple_Motion_Matching repository: trimmed to the published frame cuts / first 40 seconds and rounded to 0.01. This project redistributes the selected neutral locomotion clips with the original attribution.
-Upstream source files: https://github.com/tomcatmew/Simple_Motion_Matching/tree/main/data/100style
+The walk, idle and transition clips were modified by the upstream Simple_Motion_Matching repository: trimmed to the published frame cuts / first 40 seconds and rounded to 0.01. The run clip is a 79-frame excerpt of Neutral_FR (frames 499–577), preserved unchanged from the upstream copy noted in its accompanying license/provenance file. This project redistributes these selected neutral locomotion clips with the original attribution.
+Upstream walk/idle/transition source files: https://github.com/tomcatmew/Simple_Motion_Matching/tree/main/data/100style
+Run clip provenance: https://github.com/rywible/wrela-legacy/tree/7ae6711ef088d3e343c8f17720e96e6743360d4d/content/humanoid/assets

@@ -304,33 +304,48 @@ test('AssetPipeline validates manifest, deduplicates loads, retries failures, fa
 test('100STYLE BVH mocap retargets real neutral walk and idle recordings onto the production humanoid rig', () => {
   const walkText = readFileSync(new URL('../../../public/mocap/100style/neutral-forward-walk.bvh', import.meta.url), 'utf8');
   const idleText = readFileSync(new URL('../../../public/mocap/100style/neutral-idle.bvh', import.meta.url), 'utf8');
+  const runText = readFileSync(new URL('../../../public/mocap/100style/neutral-forward-run.bvh', import.meta.url), 'utf8');
   const rig = createHumanRig({ coatColor: 0x26313a, trouserColor: 0x17191e });
 
   try {
     const walk = retarget100StyleBvhClip(walkText, rig, 'test-100style-walk', 30);
     const idle = retarget100StyleBvhClip(idleText, rig, 'test-100style-idle', 30);
+    const run = retarget100StyleBvhClip(runText, rig, 'test-100style-run', 30);
     assert.equal(walk.sourceFrameRate, 60);
     assert.equal(idle.sourceFrameRate, 60);
+    assert.equal(run.sourceFrameRate, 60);
     assert.equal(walk.mappedJointCount, 12);
     assert.equal(idle.mappedJointCount, 12);
+    assert.equal(run.mappedJointCount, 12);
     assert.equal(walk.sourceJointCount, 28);
     assert.equal(idle.sourceJointCount, 28);
+    assert.equal(run.sourceJointCount, 28);
     assert.ok(walk.durationSeconds > 39 && walk.durationSeconds < 41);
     assert.ok(idle.durationSeconds > 14 && idle.durationSeconds < 16);
+    assert.ok(run.durationSeconds > 1.2 && run.durationSeconds < 1.5);
     assert.ok(walk.clip.tracks.some((track) => track.name.includes('bones[spine]')));
     assert.ok(walk.clip.tracks.some((track) => track.name.includes('bones[leftLeg]')));
     assert.ok(walk.clip.tracks.some((track) => track.name.includes('bones[rightCalf]')));
     assert.ok(idle.clip.tracks.length > 0);
+    assert.ok(run.clip.tracks.some((track) => track.name.includes('bones[leftLeg]')));
+    assert.ok(run.clip.tracks.some((track) => track.name.includes('bones[rightCalf]')));
 
-    bindMocapClipsToHumanRig(rig, { walk: walk.clip, idle: idle.clip });
+    bindMocapClipsToHumanRig(rig, { walk: walk.clip, idle: idle.clip, run: run.clip });
     assert.equal(rig.animationActions.walk.getClip().name, 'test-100style-walk');
     assert.equal(rig.animationActions.idle.getClip().name, 'test-100style-idle');
+    assert.equal(rig.animationActions.run.getClip().name, 'test-100style-run');
 
     const leftLegBefore = rig.leftLeg.quaternion.clone();
     rig.animationActions.walk.reset().play();
     rig.mixer.update(0.35);
     assert.ok(rig.animationActions.walk.isRunning(), 'retargeted walk action must play on the bound character skeleton');
     assert.ok(rig.leftLeg.quaternion.angleTo(leftLegBefore) > 0.001, 'retargeted mocap must change a mapped target joint rotation');
+
+    const leftLegBeforeRun = rig.leftLeg.quaternion.clone();
+    rig.animationActions.run.reset().play();
+    rig.mixer.update(0.22);
+    assert.ok(rig.animationActions.run.isRunning(), 'retargeted run action must play on the bound character skeleton');
+    assert.ok(rig.leftLeg.quaternion.angleTo(leftLegBeforeRun) > 0.001, 'run mocap must change a mapped target joint rotation');
   } finally {
     disposeHumanRig(rig);
   }
