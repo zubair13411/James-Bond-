@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import type {
   AppScreen,
   CameraMode,
@@ -51,13 +51,15 @@ import {
   saveSlotAsync,
   type LocalStorageBackend,
 } from './game/persistence/saveStore';
-import { AtlasEngine } from './game/engine/AtlasEngine';
+import type { AtlasEngine } from './game/engine/AtlasEngine';
 import type { DialogueChoiceExecutionResult } from './game/npc/npcDialogue';
 import type { NpcDialogueSessionView } from './game/npc/npcTypes';
 import type { InteriorLayout } from './game/interiors/templates';
 import { MainMenu } from './ui/main-menu/MainMenu';
 import { InGameHud } from './ui/hud/InGameHud';
-import { WorldMapPanel } from './ui/world-map/WorldMapPanel';
+const WorldMapPanel = lazy(() =>
+  import('./ui/world-map/WorldMapPanel').then((module) => ({ default: module.WorldMapPanel }))
+);
 import { MissionPanel } from './ui/panels/MissionPanel';
 import { JournalPanel } from './ui/panels/JournalPanel';
 import { PlayerPanel } from './ui/panels/PlayerPanel';
@@ -343,58 +345,75 @@ export default function App() {
     },
   });
 
-  // Mount Three.js engine ONCE inside isolated sibling ref
+  // Load the heavy Three.js runtime only after the React shell has mounted.
   useEffect(() => {
     const mount = canvasMountRef.current;
     if (!mount) return;
+
     let engine: AtlasEngine | null = null;
-    try {
-      engine = new AtlasEngine(
-        mount,
-        LONDON_CHUNK,
-        settings,
-        INITIAL_NPC_PROFILES,
-        {
-          onHudUpdate: (h) => callbacksRef.current.onHudUpdate(h),
-          onTelemetry: (t) => callbacksRef.current.onTelemetry(t),
-          onEnterBuilding: (b, l) => callbacksRef.current.onEnterBuilding(b, l),
-          onExitBuilding: () => callbacksRef.current.onExitBuilding(),
-          onTalkNpc: (p) => callbacksRef.current.onTalkNpc(p),
-          onDialogueUpdate: (v) => callbacksRef.current.onDialogueUpdate(v),
-          onDialogueOutcome: (res, id, pid) => callbacksRef.current.onDialogueOutcome(res, id, pid),
-          onChunkChanged: (c) => callbacksRef.current.onChunkChanged(c),
-          onPauseToggle: () => callbacksRef.current.onPauseToggle(),
-          onMapToggle: () => callbacksRef.current.onMapToggle(),
-          onTimeSync: (m) => callbacksRef.current.onTimeSync(m),
-          onCameraModeSync: (mode) => callbacksRef.current.onCameraModeSync(mode),
-          onRendererError: (msg) => setRendererError(msg),
-          onInputDeviceChange: (status) => {
-            setInputDevice(status);
-            showToast(status.gamepadConnected ? `Controller connected: ${status.gamepadName ?? 'Gamepad'}` : 'Controller disconnected');
-          },
-          onCapabilitiesDetected: (info) => setCapabilities(info),
+    let cancelled = false;
+
+    void import('./game/engine/AtlasEngine')
+      .then(({ AtlasEngine: Engine }) => {
+        if (cancelled) return;
+        try {
+          engine = new Engine(
+            mount,
+            LONDON_CHUNK,
+            settings,
+            INITIAL_NPC_PROFILES,
+            {
+              onHudUpdate: (h) => callbacksRef.current.onHudUpdate(h),
+              onTelemetry: (t) => callbacksRef.current.onTelemetry(t),
+              onEnterBuilding: (b, l) => callbacksRef.current.onEnterBuilding(b, l),
+              onExitBuilding: () => callbacksRef.current.onExitBuilding(),
+              onTalkNpc: (p) => callbacksRef.current.onTalkNpc(p),
+              onDialogueUpdate: (v) => callbacksRef.current.onDialogueUpdate(v),
+              onDialogueOutcome: (res, id, pid) => callbacksRef.current.onDialogueOutcome(res, id, pid),
+              onChunkChanged: (c) => callbacksRef.current.onChunkChanged(c),
+              onPauseToggle: () => callbacksRef.current.onPauseToggle(),
+              onMapToggle: () => callbacksRef.current.onMapToggle(),
+              onTimeSync: (m) => callbacksRef.current.onTimeSync(m),
+              onCameraModeSync: (mode) => callbacksRef.current.onCameraModeSync(mode),
+              onRendererError: (msg) => setRendererError(msg),
+              onInputDeviceChange: (status) => {
+                setInputDevice(status);
+                showToast(status.gamepadConnected ? `Controller connected: ${status.gamepadName ?? 'Gamepad'}` : 'Controller disconnected');
+              },
+              onCapabilitiesDetected: (info) => setCapabilities(info),
+            }
+          );
+          if (cancelled) {
+            engine.dispose();
+            engine = null;
+            return;
+          }
+          engineRef.current = engine;
+          engine.setStreamingCandidates(ALL_CHUNKS_LIST);
+          setCapabilities(engine.getRendererCapabilities());
+          setInputDevice(engine.getInputDeviceStatus());
+          const initialMode =
+            new URLSearchParams(window.location.search).get('autostart') === '1' ? 'playing' : 'title';
+          engine.setMode(initialMode);
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : 'Unable to initialize 3D WebGL renderer.';
+          setRendererError(`3D Renderer Error: ${msg}`);
         }
-      );
-      engineRef.current = engine;
-      engine.setStreamingCandidates(ALL_CHUNKS_LIST);
-      setCapabilities(engine.getRendererCapabilities());
-      setInputDevice(engine.getInputDeviceStatus());
-      const initialMode =
-        new URLSearchParams(window.location.search).get('autostart') === '1' ? 'playing' : 'title';
-      engine.setMode(initialMode);
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Unable to initialize 3D WebGL renderer.';
-      setRendererError(`3D Renderer Error: ${msg}`);
-    }
+      })
+      .catch((err: unknown) => {
+        if (cancelled) return;
+        const msg = err instanceof Error ? err.message : 'Unable to load the 3D game engine.';
+        setRendererError(`3D Engine Load Error: ${msg}`);
+      });
 
     return () => {
+      cancelled = true;
       engine?.dispose();
       engineRef.current = null;
     };
-    // Intentionally mounted once so HUD state updates never recreate WebGL context
+    // Intentionally mounted once so HUD state updates never recreate the WebGL context
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-
   const openOverlay = useCallback(
     (target: AppScreen) => {
       if (screen !== target) {
@@ -692,7 +711,8 @@ export default function App() {
 
       {/* Full World Map (MapLibre GL JS) */}
       {screen === 'world-map' && (
-        <WorldMapPanel
+        <Suspense fallback={<div role="status" className="fixed inset-0 z-50 flex items-center justify-center bg-[#08090B]/90 text-[#F1ECE2]">Loading atlas map…</div>}>
+          <WorldMapPanel
           activeChunkId={hud.chunkId}
           playerLat={hud.lat}
           playerLon={hud.lon}
@@ -705,7 +725,8 @@ export default function App() {
           }}
           onDeployChunk={handleDeployChunk}
           onClose={closeOverlay}
-        />
+          />
+        </Suspense>
       )}
 
       {screen === 'missions' && (
