@@ -1,0 +1,14 @@
+100STYLE locomotion motion-capture assets
+
+Included files:
+- neutral-forward-walk.bvh (Neutral_FW)
+- neutral-idle.bvh (Neutral_ID)
+- neutral-transition.bvh (Neutral_TR1)
+
+Source dataset: 100STYLE by Ian Mason, Sebastian Starke and Taku Komura.
+Dataset page: https://www.ianxmason.com/100style/
+CC BY 4.0: https://creativecommons.org/licenses/by/4.0/
+Required attribution: The 100STYLE Dataset - Ian Mason.
+
+The source clips were modified by the upstream Simple_Motion_Matching repository: trimmed to the published frame cuts / first 40 seconds and rounded to 0.01. This project redistributes the selected neutral locomotion clips with the original attribution.
+Upstream source files: https://github.com/tomcatmew/Simple_Motion_Matching/tree/main/data/100style
