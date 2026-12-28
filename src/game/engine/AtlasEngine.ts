@@ -1877,6 +1877,61 @@ export class AtlasEngine {
     });
   }
 
+  private attachPhotorealisticBuildingAssets(): void {
+    if (!this.highDetailBuildingTemplate) return;
+
+    for (const batch of this.buildingVisualBatches) {
+      for (const entry of batch.entries) {
+        if (entry.visual) continue;
+
+        const visual = this.createNormalizedAssetVisual(this.highDetailBuildingTemplate, entry.record.height);
+        if (visual.children.length === 0) continue;
+
+        visual.name = `building-high-detail-lod-${entry.record.osmId}`;
+        visual.visible = false;
+        visual.position.set(entry.record.center[0], 0, entry.record.center[1]);
+        visual.rotation.y = entry.record.yaw;
+        visual.traverse((node) => {
+          const mesh = node as THREE.Mesh;
+          if (!mesh.isMesh) return;
+          mesh.castShadow = !this.isSoftwareGl && this.settings.shadowQuality !== 'off';
+          mesh.receiveShadow = true;
+        });
+
+        entry.record.sourceObjects.forEach((source) => {
+          source.userData.photorealisticLodLinked = true;
+        });
+        entry.visual = visual;
+        batch.chunkGroup.add(visual);
+      }
+    }
+
+    this.updatePhotorealisticBuildingLod();
+  }
+
+  private updatePhotorealisticBuildingLod(): void {
+    const showDetails = this.settings.environmentDetail !== 'low';
+
+    for (const batch of this.buildingVisualBatches) {
+      for (const entry of batch.entries) {
+        const visual = entry.visual;
+        if (!visual) continue;
+
+        const distance = Math.hypot(
+          entry.record.center[0] - this.player.x,
+          entry.record.center[1] - this.player.z
+        );
+        const useHighDetailVisual = !this.activeInterior && showDetails && distance > 90;
+        visual.visible = useHighDetailVisual;
+
+        for (const source of entry.record.sourceObjects) {
+          const decorative = Boolean(source.userData.photorealisticDetailObject);
+          source.visible = !useHighDetailVisual && (!decorative || showDetails);
+        }
+      }
+    }
+  }
+
   private attachPhotorealisticStreetAssets(): void {
     for (const batch of this.streetVisualBatches) {
       if (this.highDetailStreetLampTemplate && !batch.lampsAttached) {
@@ -2198,8 +2253,10 @@ export class AtlasEngine {
     // Apply environment detail visibility to architectural trim & street furniture
     const showDetails = resolved.environmentDetail !== 'low';
     for (const obj of this.detailObjects) {
+      if (obj.userData.photorealisticLodLinked) continue;
       obj.visible = showDetails;
     }
+    this.updatePhotorealisticBuildingLod();
 
     this.camera.far = Math.max(240, Math.min(900, resolved.viewDistance));
     this.camera.updateProjectionMatrix();
@@ -2419,6 +2476,11 @@ export class AtlasEngine {
 
   private updateSimulation(dt: number): void {
     this.elapsedSec += dt;
+    this.buildingLodAccum += dt;
+    if (this.buildingLodAccum >= 0.35) {
+      this.buildingLodAccum = 0;
+      this.updatePhotorealisticBuildingLod();
+    }
 
     // Animate water surface ripples & sky dome clouds
     if (!this.activeInterior) {
