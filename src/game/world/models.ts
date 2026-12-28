@@ -514,6 +514,12 @@ export function createHumanRig(options: {
 }
 
 
+export function disposeHumanRig(rig: ArticulatedHuman): void {
+  rig.mixer.stopAllAction();
+  rig.mixer.uncacheRoot(rig.root);
+  rig.skeleton.dispose();
+}
+
 export function updateHumanRigAnimation(rig: ArticulatedHuman, sample: HumanAnimationSample): void {
   const action = rig.animationActions[sample.state];
   if (rig.activeAnimation !== sample.state) {
