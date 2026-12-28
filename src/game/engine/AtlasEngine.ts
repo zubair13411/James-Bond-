@@ -424,7 +424,13 @@ export class AtlasEngine {
         this.postProcessing = new CinematicPostProcessing(this.renderer, this.scene, this.camera, width, height);
         const effectivePreset = resolveEffectiveGraphics(
           initialSettings,
-          this.capabilities,
+          {
+            isSoftwareGl: this.capabilities.isSoftwareGl,
+            maxTextureSize: this.capabilities.maxTextureSize,
+            devicePixelRatio: window.devicePixelRatio || 1,
+            viewportWidth: width,
+            viewportHeight: height,
+          },
           this.renderer.capabilities.getMaxAnisotropy() || 1
         ).effectivePreset;
         const reflectionResolution = effectivePreset === 'ULTRA' ? 256 : effectivePreset === 'HIGH' ? 192 : 128;
