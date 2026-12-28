@@ -193,6 +193,15 @@ function composeSourceFrames(parent: Frame3, child: Frame3): Frame3 {
   return [localToWorld(parent, child[0]), localToWorld(parent, child[1]), localToWorld(parent, child[2])];
 }
 
+function quaternionFromRawSourceFrame(frame: Frame3): THREE.Quaternion {
+  const source = new THREE.Matrix4().makeBasis(
+    new THREE.Vector3(...frame[0]),
+    new THREE.Vector3(...frame[1]),
+    new THREE.Vector3(...frame[2])
+  );
+  return new THREE.Quaternion().setFromRotationMatrix(source).normalize();
+}
+
 function quaternionFromSourceFrame(frame: Frame3): THREE.Quaternion {
   // C maps the 100STYLE (forward, right, up) frame to this game's (right, up, backward)
   // frame. Conjugating by C handles the handedness change without creating a reflection quaternion.
@@ -268,7 +277,8 @@ function decodeWaveArm(
   rig: ArticulatedHuman,
   frame: Frame3,
   key: Style100WaveKey,
-  side: 'L' | 'R'
+  side: 'L' | 'R',
+  sourceRest: Style100Rest
 ): { upper: THREE.Quaternion; forearm: THREE.Quaternion } {
   const sign: -1 | 1 = side === 'L' ? -1 : 1;
   const data = side === 'L' ? key.armL : key.armR;
@@ -277,8 +287,7 @@ function decodeWaveArm(
   const poleWorld = sourceArmPole(frame, sourceDirection, sign, data[4] ?? 0);
   const poleLocal = worldToLocal(frame, poleWorld);
 
-  const torso = buildWaveTorso(rig, key);
-  const sourceRest = torso.rest;
+  const torso = buildWaveTorso(rig, key, sourceRest);
   const sourceLowerLength = sourceRest.fore + sourceRest.fist;
   const bendDegrees = THREE.MathUtils.clamp(data[3] ?? 0, 0, 180);
   const sourceReach = Math.sqrt(Math.max(
@@ -286,8 +295,8 @@ function decodeWaveArm(
     sourceRest.up * sourceRest.up + sourceLowerLength * sourceLowerLength +
       2 * sourceRest.up * sourceLowerLength * Math.cos(bendDegrees * DEG)
   ));
-  const sourceEnd = localToWorld(frame, mul3(sourceDirection, sourceReach));
   const shoulderVector = torso.shoulders[side];
+  const sourceEnd = add3(shoulderVector, localToWorld(frame, mul3(sourceDirection, sourceReach)));
   const sourceEndRelative = sub3(sourceEnd, shoulderVector);
 
   const armBone = side === 'L' ? rig.leftArm : rig.rightArm;
@@ -320,17 +329,17 @@ function decodeWaveArm(
 
 function buildWaveTorso(
   rig: ArticulatedHuman,
-  key: Style100WaveKey
+  key: Style100WaveKey,
+  data: Style100Rest
 ): {
   rest: Style100Rest;
   shoulders: Record<'L' | 'R', Vec3>;
 } {
-  const data = waveRest;
   const hips = mul3(key.hips.map((value) => value) as Vec3, data.H0 / 100);
   const pelvisFrame = sourceFrameFromEuler(key.body);
   const chestFrame = composeSourceFrames(pelvisFrame, sourceFrameFromEuler(key.chest));
-  const pelvisQuaternion = quaternionFromSourceFrame(pelvisFrame);
-  const chestQuaternion = quaternionFromSourceFrame(chestFrame);
+  const pelvisQuaternion = quaternionFromRawSourceFrame(pelvisFrame);
+  const chestQuaternion = quaternionFromRawSourceFrame(chestFrame);
   const spine = [hips];
   for (let i = 0; i < 4; i++) {
     const segmentRotation = pelvisQuaternion.clone().slerp(chestQuaternion, data.spineW[i] ?? 1);
@@ -361,8 +370,6 @@ function buildWaveTorso(
   return { rest: data, shoulders };
 }
 
-let waveRest: Style100Rest | null = null;
-
 export function retarget100StyleWavingClip(jsonText: string, rig: ArticulatedHuman): RetargetedMocapClip {
   let data: Style100WaveData;
   try {
@@ -381,7 +388,6 @@ export function retarget100StyleWavingClip(jsonText: string, rig: ArticulatedHum
   ) {
     throw new Error('The 100STYLE waving file has missing or unexpected provenance/keyframe metadata.');
   }
-  waveRest = data.rest;
   const keys = data.keys;
   const times = keys.map((key) => key.t);
   if (
@@ -403,8 +409,8 @@ export function retarget100StyleWavingClip(jsonText: string, rig: ArticulatedHum
     const pelvisFrame = sourceFrameFromEuler(key.body);
     const chestFrame = composeSourceFrames(pelvisFrame, sourceFrameFromEuler(key.chest));
     const headFrame = sourceFrameFromEuler(key.head);
-    const { upper: leftUpper, forearm: leftLower } = decodeWaveArm(rig, chestFrame, key, 'L');
-    const { upper: rightUpper, forearm: rightLower } = decodeWaveArm(rig, chestFrame, key, 'R');
+    const { upper: leftUpper, forearm: leftLower } = decodeWaveArm(rig, chestFrame, key, 'L', data.rest);
+    const { upper: rightUpper, forearm: rightLower } = decodeWaveArm(rig, chestFrame, key, 'R', data.rest);
     const spineQuaternion = quaternionFromSourceFrame(chestFrame);
     const headQuaternion = quaternionFromSourceFrame(headFrame);
     spineValues.push(spineQuaternion.x, spineQuaternion.y, spineQuaternion.z, spineQuaternion.w);
