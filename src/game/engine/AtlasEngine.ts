@@ -37,7 +37,7 @@ import {
   ChunkStreamManager,
   getPlatformStreamingBudget,
 } from '../../geospatial/chunkStreamManager';
-import { generateInteriorLayout, type InteriorLayout } from '../interiors/templates';
+import { generateInteriorLayout, type InteriorLayout, type InteriorProp } from '../interiors/templates';
 import { createWorldMaterialLibrary, type WorldMaterialLibrary } from '../world/materials';
 import { createSkyDome, type SkyDomeController } from '../world/skyAtmosphere';
 import { buildBuildingsForChunk, type BuildingVisualRecord } from '../world/buildingGenerator';
@@ -1397,6 +1397,199 @@ export class AtlasEngine {
     return geo;
   }
 
+  private createInteriorPropVisual(prop: InteriorProp, accentColor: number): THREE.Group {
+    const root = new THREE.Group();
+    root.name = `interior-prop-${prop.id}`;
+    root.position.set(prop.x, 0, prop.z);
+    root.rotation.y = prop.rotY ?? 0;
+
+    const isUpholstered = prop.kind === 'sofa' || prop.kind === 'chair' || prop.kind === 'bed';
+    const mainMat = new THREE.MeshPhysicalMaterial({
+      color: prop.color,
+      roughness: isUpholstered ? 0.88 : 0.58,
+      metalness: prop.kind === 'pillar' ? 0.16 : 0.035,
+      sheen: isUpholstered ? 0.18 : 0.04,
+      sheenRoughness: 0.9,
+      clearcoat: prop.kind === 'counter' || prop.kind === 'reception' ? 0.22 : 0.04,
+    });
+    const trimMat = new THREE.MeshPhysicalMaterial({
+      color: accentColor,
+      metalness: 0.68,
+      roughness: 0.32,
+      clearcoat: 0.28,
+    });
+    const darkMat = new THREE.MeshStandardMaterial({ color: 0x17191d, roughness: 0.84 });
+    const softMat = new THREE.MeshStandardMaterial({
+      color: prop.kind === 'bed' ? 0xd5d0c5 : 0x68635b,
+      roughness: 0.92,
+    });
+
+    const addBox = (
+      name: string,
+      width: number,
+      height: number,
+      depth: number,
+      x: number,
+      y: number,
+      z: number,
+      material: THREE.Material
+    ): THREE.Mesh => {
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(width, height, depth), material);
+      mesh.name = name;
+      mesh.position.set(x, y, z);
+      mesh.castShadow = !this.isSoftwareGl;
+      mesh.receiveShadow = true;
+      root.add(mesh);
+      return mesh;
+    };
+    const addLegs = (width: number, depth: number, height: number, thickness: number, material: THREE.Material) => {
+      for (const x of [-1, 1]) {
+        for (const z of [-1, 1]) {
+          addBox('furniture-leg', thickness, height, thickness,
+            x * (width * 0.5 - thickness), height * 0.5,
+            z * (depth * 0.5 - thickness), material);
+        }
+      }
+    };
+
+    switch (prop.kind) {
+      case 'chair': {
+        const seatY = Math.min(0.52, prop.h);
+        addLegs(prop.w, prop.d, Math.max(0.34, seatY - 0.07), 0.065, darkMat);
+        addBox('chair-seat', prop.w, 0.12, prop.d, 0, seatY, 0, mainMat);
+        addBox('chair-back', prop.w * 0.9, Math.max(0.42, prop.h - seatY), 0.095,
+          0, seatY + Math.max(0.42, prop.h - seatY) * 0.5, prop.d * 0.42, mainMat);
+        for (const x of [-1, 1]) {
+          addBox('chair-back-slat', 0.055, Math.max(0.28, prop.h - seatY - 0.08), 0.045,
+            x * prop.w * 0.29, seatY + Math.max(0.42, prop.h - seatY) * 0.5, prop.d * 0.32, trimMat);
+        }
+        break;
+      }
+      case 'table':
+      case 'desk':
+      case 'counter':
+      case 'reception': {
+        const topThickness = prop.kind === 'table' ? 0.12 : 0.14;
+        const topY = Math.max(0.48, prop.h - topThickness * 0.5);
+        addLegs(prop.w, prop.d, Math.max(0.34, prop.h - topThickness), prop.kind === 'table' ? 0.075 : 0.1, darkMat);
+        addBox('furniture-top', prop.w, topThickness, prop.d, 0, topY, 0, mainMat);
+        addBox('furniture-edge-inlay', prop.w * 0.98, 0.025, prop.d * 0.98, 0, topY + topThickness * 0.42, 0, trimMat);
+        if (prop.kind === 'desk' || prop.kind === 'reception') {
+          addBox('drawer-unit', Math.min(0.72, prop.w * 0.3), 0.34, prop.d * 0.72,
+            -prop.w * 0.28, topY - 0.23, 0, mainMat);
+          if (prop.kind === 'desk') {
+            addBox('monitor-housing', 0.72, 0.46, 0.075, 0, topY + 0.28, -prop.d * 0.22, darkMat);
+            addBox('monitor-screen', 0.65, 0.37, 0.012, 0, topY + 0.29, -prop.d * 0.175,
+              new THREE.MeshStandardMaterial({ color: 0x243340, emissive: 0x14212a, emissiveIntensity: 0.18, roughness: 0.28 }));
+            addBox('keyboard', 0.48, 0.025, 0.16, 0, topY + 0.085, prop.d * 0.2, darkMat);
+          }
+        }
+        break;
+      }
+      case 'shelf': {
+        addBox('shelf-back-panel', prop.w, prop.h, 0.09, 0, prop.h * 0.5, prop.d * 0.43, mainMat);
+        for (const x of [-1, 1]) {
+          addBox('shelf-upright', 0.11, prop.h, prop.d, x * (prop.w * 0.5 - 0.055), prop.h * 0.5, 0, mainMat);
+        }
+        const levels = Math.max(3, Math.min(6, Math.floor(prop.h / 0.38)));
+        for (let level = 0; level < levels; level++) {
+          const y = 0.12 + (level / Math.max(1, levels - 1)) * (prop.h - 0.24);
+          addBox('shelf-board', prop.w, 0.075, prop.d, 0, y, 0, trimMat);
+          for (let book = 0; book < 4; book++) {
+            const bookWidth = prop.w * 0.085;
+            const palette = [0x6c3935, 0x394b54, 0x8b7653, 0x3f493c];
+            const material = new THREE.MeshStandardMaterial({ color: palette[(book + level) % palette.length], roughness: 0.82 });
+            addBox('shelf-book', bookWidth, 0.22 + ((book + level) % 3) * 0.045, Math.max(0.12, prop.d * 0.48),
+              -prop.w * 0.32 + book * prop.w * 0.19, y + 0.13, -prop.d * 0.05, material);
+          }
+        }
+        break;
+      }
+      case 'sofa': {
+        const armW = Math.min(0.22, prop.w * 0.2);
+        addBox('sofa-base', prop.w, prop.h * 0.52, prop.d, 0, prop.h * 0.28, 0, mainMat);
+        addBox('sofa-back', prop.w, prop.h * 0.72, 0.28, 0, prop.h * 0.64, prop.d * 0.36, mainMat);
+        for (const x of [-1, 1]) {
+          addBox('sofa-arm', armW, prop.h * 0.82, prop.d, x * (prop.w * 0.5 - armW * 0.5), prop.h * 0.5, 0, mainMat);
+          addBox('sofa-cushion', prop.w * 0.42, prop.h * 0.14, prop.d * 0.64,
+            x * prop.w * 0.23, prop.h * 0.58, -prop.d * 0.08, softMat);
+        }
+        addBox('sofa-seat-cushion', prop.w * 0.72, prop.h * 0.15, prop.d * 0.72, 0, prop.h * 0.57, -prop.d * 0.08, softMat);
+        break;
+      }
+      case 'bed': {
+        addBox('bed-frame', prop.w, 0.28, prop.d, 0, 0.28, 0, darkMat);
+        addBox('bed-mattress', prop.w * 0.98, 0.26, prop.d * 0.96, 0, 0.53, 0, softMat);
+        addBox('bed-duvet', prop.w * 0.96, 0.11, prop.d * 0.68, 0, 0.69, prop.d * 0.12,
+          new THREE.MeshStandardMaterial({ color: 0xc8c4bb, roughness: 0.96 }));
+        for (const x of [-1, 1]) {
+          addBox('bed-pillow', prop.w * 0.39, 0.13, prop.d * 0.2, x * prop.w * 0.24, 0.73, -prop.d * 0.34, softMat);
+        }
+        addBox('bed-headboard', prop.w * 1.04, Math.max(0.7, prop.h * 0.75), 0.16, 0, prop.h * 0.56, -prop.d * 0.48, mainMat);
+        break;
+      }
+      case 'lamp': {
+        const metal = new THREE.MeshStandardMaterial({ color: 0x26282c, metalness: 0.82, roughness: 0.3 });
+        const base = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.28, 0.08, 16), metal);
+        base.position.y = 0.04;
+        root.add(base);
+        const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.045, Math.max(0.5, prop.h - 0.45), 10), metal);
+        stem.position.y = Math.max(0.3, prop.h * 0.48);
+        root.add(stem);
+        const shade = new THREE.Mesh(new THREE.ConeGeometry(0.28, 0.32, 14, 1, true), trimMat);
+        shade.position.y = Math.max(0.6, prop.h - 0.16);
+        root.add(shade);
+        const glow = new THREE.Mesh(new THREE.SphereGeometry(0.09, 10, 8),
+          new THREE.MeshBasicMaterial({ color: 0xffd99a }));
+        glow.position.y = Math.max(0.52, prop.h - 0.34);
+        root.add(glow);
+        break;
+      }
+      case 'plant': {
+        const potMat = new THREE.MeshStandardMaterial({ color: 0x75665a, roughness: 0.88 });
+        const pot = new THREE.Mesh(new THREE.CylinderGeometry(prop.w * 0.28, prop.w * 0.34, prop.h * 0.28, 12), potMat);
+        pot.position.y = prop.h * 0.14;
+        root.add(pot);
+        const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.055, prop.h * 0.62, 7),
+          new THREE.MeshStandardMaterial({ color: 0x463a2c, roughness: 0.95 }));
+        trunk.position.y = prop.h * 0.58;
+        root.add(trunk);
+        const leafMat = new THREE.MeshStandardMaterial({ color: 0x3c5941, roughness: 0.92 });
+        for (let i = 0; i < 7; i++) {
+          const angle = (i / 7) * Math.PI * 2;
+          const leaf = new THREE.Mesh(new THREE.SphereGeometry(prop.w * 0.22, 8, 7), leafMat);
+          leaf.position.set(Math.cos(angle) * prop.w * 0.22, prop.h * 0.64 + (i % 3) * 0.12, Math.sin(angle) * prop.d * 0.22);
+          leaf.scale.set(0.8, 1.45, 0.8);
+          root.add(leaf);
+        }
+        break;
+      }
+      case 'plinth': {
+        addBox('display-plinth', prop.w, prop.h, prop.d, 0, prop.h * 0.5, 0, mainMat);
+        addBox('display-cap', prop.w * 1.08, 0.08, prop.d * 1.08, 0, prop.h + 0.04, 0, trimMat);
+        const caseMat = new THREE.MeshPhysicalMaterial({ color: 0x9bb4c5, transparent: true, opacity: 0.14, roughness: 0.08, metalness: 0.02, transmission: 0.34, thickness: 0.12, depthWrite: false });
+        const glassCase = new THREE.Mesh(new THREE.BoxGeometry(prop.w * 0.78, 0.48, prop.d * 0.78), caseMat);
+        glassCase.position.y = prop.h + 0.32;
+        root.add(glassCase);
+        break;
+      }
+      case 'pillar': {
+        const shaft = new THREE.Mesh(new THREE.CylinderGeometry(prop.w * 0.43, prop.w * 0.5, prop.h * 0.86, 16), mainMat);
+        shaft.position.y = prop.h * 0.5;
+        root.add(shaft);
+        addBox('pillar-base', prop.w * 1.24, 0.16, prop.d * 1.24, 0, 0.08, 0, trimMat);
+        addBox('pillar-capital', prop.w * 1.3, 0.18, prop.d * 1.3, 0, prop.h * 0.92, 0, trimMat);
+        break;
+      }
+      default: {
+        addBox('furniture-body', prop.w, prop.h, prop.d, 0, prop.h * 0.5, 0, mainMat);
+        break;
+      }
+    }
+
+    return root;
+  }
+
   public enterBuilding(building: OsmBuilding): void {
     const layout = generateInteriorLayout(building);
     const returnX = this.player.x;
@@ -1464,27 +1657,14 @@ export class AtlasEngine {
       this.interiorGroup.add(shade);
     }
 
-    // Procedural furniture props
+    // Modular multi-part furniture: seating, cabinetry, desks, beds, display cases,
+    // lamps, shelving and plants are built as reusable visual assemblies instead of boxes.
     for (const prop of layout.props) {
-      const mat = new THREE.MeshStandardMaterial({
-        color: prop.color,
-        roughness: prop.kind === 'counter' || prop.kind === 'reception' ? 0.45 : 0.78,
-        metalness: prop.kind === 'pillar' ? 0.15 : 0.08,
-      });
-      const mesh = new THREE.Mesh(new THREE.BoxGeometry(prop.w, prop.h, prop.d), mat);
+      const visual = this.createInteriorPropVisual(prop, layout.accentColor);
       if (layout.templateId === 'residential' && prop.kind === 'bed') {
-        mesh.name = 'procedural-residential-bed-placeholder';
+        visual.name = 'procedural-residential-bed-placeholder';
       }
-      mesh.position.set(prop.x, prop.h * 0.5, prop.z);
-      mesh.castShadow = !this.isSoftwareGl;
-      mesh.receiveShadow = true;
-      this.interiorGroup.add(mesh);
-
-      if (prop.kind === 'reception' || prop.kind === 'counter') {
-        const trim = new THREE.Mesh(new THREE.BoxGeometry(prop.w + 0.08, 0.06, prop.d + 0.08), frameMat);
-        trim.position.set(prop.x, prop.h + 0.03, prop.z);
-        this.interiorGroup.add(trim);
-      }
+      this.interiorGroup.add(visual);
     }
 
     // Interior NPCs
