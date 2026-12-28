@@ -50,6 +50,7 @@ import {
   type ArticulatedHuman,
   type HumanAnimationState,
   createHumanRig,
+  disposeHumanRig,
   updateHumanRigAnimation,
 } from '../world/models';
 import {
@@ -192,6 +193,7 @@ export class AtlasEngine {
   private highDetailCharacterTemplates: THREE.Object3D[] = [];
   private highDetailCharacterAnimationClips: THREE.AnimationClip[][] = [];
   private farCharacterAnimationMixers = new Map<string, {
+    root: THREE.Object3D;
     mixer: THREE.AnimationMixer;
     actions: Map<string, THREE.AnimationAction>;
     activeAction: THREE.AnimationAction | null;
@@ -988,6 +990,7 @@ export class AtlasEngine {
   public loadChunk(chunk: WorldChunkData): void {
     this.endDialogue();
     this.exitBuildingImmediate();
+    this.clearCharacterAnimationRuntimes();
     this.activeChunk = chunk;
     this.worldOrigin = { lat: chunk.origin.lat, lon: chunk.origin.lon };
     this.disposeGroupChildren(this.exteriorGroup);
@@ -1681,6 +1684,7 @@ export class AtlasEngine {
     const returnX = this.player.x;
     const returnZ = this.player.z;
 
+    for (const npc of this.interiorNpcs) disposeHumanRig(npc.rig);
     this.disposeGroupChildren(this.interiorGroup);
     this.interiorNpcs = [];
     this.activeInteriorHotelVisual = null;
@@ -2342,6 +2346,7 @@ export class AtlasEngine {
           actions.values().next().value as THREE.AnimationAction | undefined;
         if (idleAction) idleAction.reset().fadeIn(0.2).play();
         this.farCharacterAnimationMixers.set(npc.id, {
+          root: animatedModel,
           mixer,
           actions,
           activeAction: idleAction ?? null,
@@ -2349,6 +2354,20 @@ export class AtlasEngine {
       }
       this.exteriorGroup.add(visual);
     });
+  }
+
+  private clearCharacterAnimationRuntimes(): void {
+    for (const npc of this.exteriorNpcs) {
+      disposeHumanRig(npc.rig);
+    }
+    for (const npc of this.interiorNpcs) {
+      disposeHumanRig(npc.rig);
+    }
+    for (const runtime of this.farCharacterAnimationMixers.values()) {
+      runtime.mixer.stopAllAction();
+      runtime.mixer.uncacheRoot(runtime.root);
+    }
+    this.farCharacterAnimationMixers.clear();
   }
 
   private updateFarCharacterAnimation(
@@ -3717,6 +3736,8 @@ export class AtlasEngine {
     this.disposeGroupChildren(this.exteriorGroup);
     this.clearAllVehicleRigs();
     this.vehicleRegistry.clear();
+    this.clearCharacterAnimationRuntimes();
+    disposeHumanRig(this.playerRig);
     this.disposeGroupChildren(this.interiorGroup);
     if (this.rainLines) {
       this.rainLines.geometry.dispose();
