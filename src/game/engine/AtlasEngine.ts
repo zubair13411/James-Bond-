@@ -182,6 +182,18 @@ export class AtlasEngine {
   private sharedGeometries = new Set<THREE.BufferGeometry>();
   private highDetailCharacterTemplates: THREE.Object3D[] = [];
   private highDetailVehicleTemplate: THREE.Object3D | null = null;
+  private highDetailHotelRoomTemplate: THREE.Object3D | null = null;
+  private highDetailStreetLampTemplate: THREE.Object3D | null = null;
+  private highDetailParkBenchTemplate: THREE.Object3D | null = null;
+  private activeInteriorHotelVisual: THREE.Group | null = null;
+  private streetVisualBatches: Array<{
+    chunkGroup: THREE.Group;
+    streetGroup: THREE.Group;
+    lamps: Array<{ x: number; z: number; yaw: number }>;
+    benches: Array<{ x: number; z: number; yaw: number }>;
+    lampsAttached: boolean;
+    benchesAttached: boolean;
+  }> = [];
   private farVehicleVisuals = new Map<string, THREE.Group>();
   private skyDome: SkyDomeController;
   private assetPipeline: AssetPipeline;
