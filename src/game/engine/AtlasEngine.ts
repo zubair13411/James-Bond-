@@ -3429,7 +3429,7 @@ export class AtlasEngine {
         });
       } else {
         updateHumanRigAnimation(this.playerRig, {
-          state: this.elapsedSec < this.playerGestureUntilSec ? 'converse' : 'idle',
+          state: this.elapsedSec < this.playerGestureUntilSec ? 'greet' : 'idle',
           time: this.elapsedSec,
           deltaSeconds: dt,
           talkIntensity: 0,
