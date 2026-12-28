@@ -6,7 +6,7 @@ import * as THREE from 'three';
  * and vehicles, while keeping triangle budgets lean for WebGL performance.
  */
 
-export type HumanAnimationState = 'idle' | 'walk' | 'run' | 'sit' | 'converse' | 'greet';
+export type HumanAnimationState = 'idle' | 'walk' | 'run' | 'transition' | 'sit' | 'converse' | 'greet';
 
 export type FacialViseme = 'rest' | 'open' | 'wide' | 'round' | 'closed';
 
@@ -49,22 +49,60 @@ export interface ArticulatedHuman {
   blinkOffset: number;
 }
 
-export function sampleTextViseme(
-  text: string,
-  elapsedSeconds: number,
-  durationSeconds: number
-): FacialViseme {
+export function sampleTextViseme(text: string, elapsedSeconds: number, durationSeconds: number): FacialViseme {
   if (!text || durationSeconds <= 0 || elapsedSeconds < 0 || elapsedSeconds >= durationSeconds) return 'rest';
-  const spoken = text.replace(/\s+/g, ' ').toLowerCase();
-  if (!spoken.trim()) return 'rest';
-  const progress = THREE.MathUtils.clamp(elapsedSeconds / durationSeconds, 0, 0.999999);
-  const character = spoken[Math.min(spoken.length - 1, Math.floor(progress * spoken.length))];
-  if (character === ' ' || /[.,!?;:]/.test(character)) return 'rest';
-  if (/[bmp]/.test(character)) return 'closed';
-  if (/[iy]/.test(character)) return 'wide';
-  if (/[ouw]/.test(character)) return 'round';
-  if (/[ae]/.test(character)) return 'open';
+  const spoken = text.toLowerCase().replace(/\s+/g, ' ').trim();
+  if (!spoken) return 'rest';
+
+  // Weighted grapheme groups improve the text-only fallback when audio boundary
+  // events are unavailable. This remains an approximation, not phoneme analysis.
+  const units: Array<{ viseme: FacialViseme; weight: number }> = [];
+  const pairs: Record<string, FacialViseme> = {
+    oo: 'round', ou: 'round', ow: 'round', oa: 'round', ue: 'round',
+    ee: 'wide', ea: 'wide', ie: 'wide', ai: 'wide', ay: 'wide', oi: 'wide', oy: 'wide',
+  };
+  for (let i = 0; i < spoken.length;) {
+    const ch = spoken[i]!;
+    if (/\s/.test(ch)) { units.push({ viseme: 'rest', weight: 0.34 }); i++; continue; }
+    if (/[,.!?;:]/.test(ch)) { units.push({ viseme: 'rest', weight: /[,;:]/.test(ch) ? 0.62 : 0.9 }); i++; continue; }
+    const pair = pairs[spoken.slice(i, i + 2)];
+    if (pair) { units.push({ viseme: pair, weight: 1.12 }); i += 2; continue; }
+    if (/[aeiou]/.test(ch)) {
+      units.push({ viseme: ch === 'i' ? 'wide' : ch === 'o' || ch === 'u' ? 'round' : 'open', weight: 1.08 });
+    } else if (/[bmp]/.test(ch)) {
+      units.push({ viseme: 'closed', weight: 0.72 });
+    } else if (/[fv]/.test(ch) || ch === 'y') {
+      units.push({ viseme: 'wide', weight: 0.66 });
+    } else {
+      units.push({ viseme: 'rest', weight: 0.48 });
+    }
+    i++;
+  }
+  const total = units.reduce((sum, unit) => sum + unit.weight, 0);
+  const target = THREE.MathUtils.clamp(elapsedSeconds / durationSeconds, 0, 0.999999) * total;
+  let cursor = 0;
+  for (const unit of units) { cursor += unit.weight; if (target < cursor) return unit.viseme; }
   return 'rest';
+}
+
+export function sampleSpeechBoundaryViseme(
+  text: string,
+  characterIndex: number,
+  elapsedSinceBoundarySeconds: number,
+  estimatedCharactersPerSecond = 13
+): FacialViseme {
+  if (!text || !Number.isFinite(characterIndex) || characterIndex < 0 ||
+      characterIndex >= text.length || elapsedSinceBoundarySeconds < 0) return 'rest';
+  let start = Math.floor(characterIndex);
+  while (start < text.length && /\s/.test(text[start]!)) start++;
+  if (start >= text.length || /[,.!?;:]/.test(text[start]!)) return 'rest';
+  let end = start;
+  while (end < text.length && !/[\s,.!?;:]/.test(text[end]!)) end++;
+  const word = text.slice(start, end);
+  const rate = Number.isFinite(estimatedCharactersPerSecond)
+    ? THREE.MathUtils.clamp(estimatedCharactersPerSecond, 4, 24) : 13;
+  const duration = Math.max(0.12, word.length / rate);
+  return sampleTextViseme(word, Math.min(elapsedSinceBoundarySeconds, duration * 0.999), duration);
 }
 
 function bindBoneWeightedSkinnedMeshes(
@@ -650,24 +688,39 @@ export function createHumanRig(options: {
       track('spine.position[y]', [0, 0.18, 0.36, 0.54, 0.72], [0.88, 0.935, 0.88, 0.935, 0.88]),
       track('spine.rotation[x]', [0, 0.36, 0.72], [0.11, 0.11, 0.11]),
     ]),
-    sit: new THREE.AnimationClip('sit', 1.8, [
-      track('leftLeg.rotation[x]', [0, 0.9, 1.8], [0, 0.8, 0.8]),
-      track('rightLeg.rotation[x]', [0, 0.9, 1.8], [0, 0.8, 0.8]),
-      track('leftArm.rotation[x]', [0, 0.9, 1.8], [0, 0.22, 0.22]),
-      track('rightArm.rotation[x]', [0, 0.9, 1.8], [0, 0.22, 0.22]),
-      track('leftCalf.rotation[x]', [0, 0.9, 1.8], [0, 0.56, 0.56]),
-      track('rightCalf.rotation[x]', [0, 0.9, 1.8], [0, 0.56, 0.56]),
-      track('leftForearm.rotation[x]', [0, 0.9, 1.8], [0, -0.24, -0.24]),
-      track('rightForearm.rotation[x]', [0, 0.9, 1.8], [0, -0.24, -0.24]),
-      track('spine.rotation[x]', [0, 0.9, 1.8], [0, -0.045, -0.045]),
+    transition: new THREE.AnimationClip('transition', 0.58, [
+      track('leftLeg.rotation[x]', [0, 0.16, 0.34, 0.58], [0, 0.12, 0.24, 0.08]),
+      track('rightLeg.rotation[x]', [0, 0.16, 0.34, 0.58], [0, -0.1, -0.2, -0.06]),
+      track('leftArm.rotation[x]', [0, 0.28, 0.58], [0, -0.12, -0.24]),
+      track('rightArm.rotation[x]', [0, 0.28, 0.58], [0, 0.12, 0.24]),
+      track('spine.position[y]', [0, 0.2, 0.58], [0.88, 0.908, 0.89]),
+      track('spine.rotation[x]', [0, 0.28, 0.58], [0, 0.075, 0.045]),
     ]),
-    converse: new THREE.AnimationClip('converse', 2.2, [
-      track('rightArm.rotation[x]', [0, 0.35, 0.8, 1.2, 1.7, 2.2], [-0.05, -0.5, -0.72, -0.34, -0.58, -0.05]),
-      track('leftArm.rotation[x]', [0, 0.55, 1.1, 1.65, 2.2], [0, -0.16, -0.3, -0.12, 0]),
-      track('rightForearm.rotation[x]', [0, 0.55, 1.1, 1.65, 2.2], [0, -0.58, -0.36, -0.52, 0]),
-      track('leftForearm.rotation[x]', [0, 0.55, 1.1, 1.65, 2.2], [0, -0.22, -0.42, -0.18, 0]),
-      track('head.rotation[x]', [0, 0.55, 1.1, 1.65, 2.2], [0, -0.045, 0.035, -0.025, 0]),
-      track('spine.rotation[z]', [0, 1.1, 2.2], [0, 0.018, 0]),
+    sit: new THREE.AnimationClip('sit', 3.6, [
+      track('leftLeg.rotation[x]', [0, 0.8, 1.8, 2.8, 3.6], [0.74, 0.75, 0.74, 0.73, 0.74]),
+      track('rightLeg.rotation[x]', [0, 0.8, 1.8, 2.8, 3.6], [0.74, 0.75, 0.74, 0.73, 0.74]),
+      track('leftCalf.rotation[x]', [0, 0.8, 1.8, 2.8, 3.6], [0.58, 0.6, 0.58, 0.57, 0.58]),
+      track('rightCalf.rotation[x]', [0, 0.8, 1.8, 2.8, 3.6], [0.58, 0.6, 0.58, 0.57, 0.58]),
+      track('leftArm.rotation[x]', [0, 0.9, 1.8, 2.7, 3.6], [0.2, 0.24, 0.2, 0.17, 0.2]),
+      track('rightArm.rotation[x]', [0, 0.9, 1.8, 2.7, 3.6], [0.2, 0.17, 0.2, 0.24, 0.2]),
+      track('leftForearm.rotation[x]', [0, 0.9, 1.8, 2.7, 3.6], [-0.22, -0.28, -0.22, -0.18, -0.22]),
+      track('rightForearm.rotation[x]', [0, 0.9, 1.8, 2.7, 3.6], [-0.22, -0.18, -0.22, -0.28, -0.22]),
+      track('spine.position[y]', [0, 0.9, 1.8, 2.7, 3.6], [0.88, 0.895, 0.88, 0.892, 0.88]),
+      track('spine.rotation[x]', [0, 0.9, 1.8, 2.7, 3.6], [-0.045, -0.052, -0.045, -0.04, -0.045]),
+      track('spine.rotation[z]', [0, 0.9, 1.8, 2.7, 3.6], [0, 0.012, 0, -0.01, 0]),
+      track('head.rotation[x]', [0, 0.9, 1.8, 2.7, 3.6], [0, -0.018, 0.012, -0.008, 0]),
+    ]),
+    converse: new THREE.AnimationClip('converse', 3.2, [
+      track('rightArm.rotation[x]', [0, 0.32, 0.72, 1.12, 1.62, 2.15, 2.68, 3.2], [-0.05, -0.42, -0.78, -0.34, -0.62, -0.24, -0.48, -0.05]),
+      track('leftArm.rotation[x]', [0, 0.45, 0.92, 1.42, 1.94, 2.55, 3.2], [0, -0.14, -0.32, -0.18, -0.36, -0.1, 0]),
+      track('rightArm.rotation[z]', [0, 0.72, 1.42, 2.12, 2.72, 3.2], [0, -0.09, 0.04, -0.1, 0.025, 0]),
+      track('leftArm.rotation[z]', [0, 0.92, 1.72, 2.48, 3.2], [0, 0.035, -0.055, 0.025, 0]),
+      track('rightForearm.rotation[x]', [0, 0.52, 1.05, 1.58, 2.12, 2.68, 3.2], [0, -0.44, -0.72, -0.34, -0.56, -0.3, 0]),
+      track('leftForearm.rotation[x]', [0, 0.52, 1.05, 1.58, 2.12, 2.68, 3.2], [0, -0.16, -0.38, -0.18, -0.46, -0.2, 0]),
+      track('head.rotation[x]', [0, 0.52, 1.05, 1.58, 2.12, 2.68, 3.2], [0, -0.045, 0.025, -0.03, 0.045, -0.018, 0]),
+      track('head.rotation[y]', [0, 0.8, 1.6, 2.4, 3.2], [0, -0.035, 0.03, -0.02, 0]),
+      track('spine.rotation[z]', [0, 0.8, 1.6, 2.4, 3.2], [0, 0.018, -0.012, 0.015, 0]),
+      track('spine.position[y]', [0, 0.8, 1.6, 2.4, 3.2], [0.88, 0.895, 0.88, 0.892, 0.88]),
     ]),
     greet: new THREE.AnimationClip('greet', 1.25, [
       track('rightArm.rotation[x]', [0, 0.2, 0.55, 0.9, 1.25], [0, -1.75, -2.05, -1.78, -0.15]),
@@ -677,10 +730,16 @@ export function createHumanRig(options: {
     ]),
   };
   const animationActions = Object.fromEntries(
-    Object.entries(clips).map(([name, clip]) => [
-      name,
-      mixer.clipAction(clip).setLoop(THREE.LoopRepeat, Infinity),
-    ])
+    Object.entries(clips).map(([name, clip]) => {
+      const action = mixer.clipAction(clip);
+      if (name === 'transition') {
+        action.setLoop(THREE.LoopOnce, 1);
+        action.clampWhenFinished = true;
+      } else {
+        action.setLoop(THREE.LoopRepeat, Infinity);
+      }
+      return [name, action];
+    })
   ) as Record<HumanAnimationState, THREE.AnimationAction>;
 
   return {
