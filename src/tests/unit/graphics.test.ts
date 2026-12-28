@@ -21,7 +21,7 @@ import {
 } from '../../game/assets/assetPipeline';
 import { DEFAULT_SETTINGS, loadLocalSettings, migrateSavePayload } from '../../game/state';
 import type { OsmBuilding } from '../../shared/types/atlas';
-import { createHumanRig, updateHumanRigAnimation } from '../../game/world/models';
+import { createHumanRig, disposeHumanRig, updateHumanRigAnimation } from '../../game/world/models';
 
 
 function makeBuilding(overrides: Partial<OsmBuilding> = {}): OsmBuilding {
@@ -336,15 +336,26 @@ test('humanoid bone rig blends locomotion, conversational gestures, gaze and fac
   assert.ok(rig.headBone.rotation.y > 0);
   assert.ok(rig.mouthMesh && rig.mouthMesh.scale.y > 1);
   assert.ok(rig.jawMesh && rig.jawMesh.rotation.x < 0);
+  const speakingEyeScale = rig.eyeMeshes[0].scale.y;
+
+  updateHumanRigAnimation(rig, {
+    state: 'idle',
+    time: 1.2,
+    deltaSeconds: 0.1,
+    expression: 'surprised',
+  });
+  assert.ok(rig.eyeMeshes[0].scale.y > speakingEyeScale);
+  assert.ok(rig.browMeshes[0].position.y > 0.895);
 
   updateHumanRigAnimation(rig, {
     state: 'sit',
-    time: 1.1,
+    time: 1.4,
     deltaSeconds: 0.1,
+    expression: 'friendly',
   });
   assert.equal(rig.activeAnimation, 'sit');
-  rig.mixer.stopAllAction();
-  rig.skeleton.dispose();
+  assert.ok(rig.browMeshes[0].rotation.z !== 0);
+  disposeHumanRig(rig);
 });
 
 test('Settings clamping and save migration preserve AUTO, viewDistance, cloudy, and mist', () => {
