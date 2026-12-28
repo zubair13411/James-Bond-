@@ -1646,6 +1646,102 @@ export class AtlasEngine {
     ceil.position.y = h;
     this.interiorGroup.add(floor, ceil);
 
+    // Architectural finishing: continuous skirting, ceiling coving and a glazed feature window.
+    const baseboardHeight = 0.16;
+    const baseboardDepth = 0.09;
+    const covingHeight = 0.13;
+    const covingDepth = 0.12;
+    const trimMeshes: THREE.Mesh[] = [
+      new THREE.Mesh(new THREE.BoxGeometry(layout.width, baseboardHeight, baseboardDepth), this.materials.corniceTrim),
+      new THREE.Mesh(new THREE.BoxGeometry(layout.width, baseboardHeight, baseboardDepth), this.materials.corniceTrim),
+      new THREE.Mesh(new THREE.BoxGeometry(baseboardDepth, baseboardHeight, layout.depth), this.materials.corniceTrim),
+      new THREE.Mesh(new THREE.BoxGeometry(baseboardDepth, baseboardHeight, layout.depth), this.materials.corniceTrim),
+      new THREE.Mesh(new THREE.BoxGeometry(layout.width, covingHeight, covingDepth), this.materials.corniceTrim),
+      new THREE.Mesh(new THREE.BoxGeometry(layout.width, covingHeight, covingDepth), this.materials.corniceTrim),
+      new THREE.Mesh(new THREE.BoxGeometry(covingDepth, covingHeight, layout.depth), this.materials.corniceTrim),
+      new THREE.Mesh(new THREE.BoxGeometry(covingDepth, covingHeight, layout.depth), this.materials.corniceTrim),
+    ];
+    const trimPositions: Array<[number, number, number]> = [
+      [0, baseboardHeight * 0.5, -hd + 0.19],
+      [0, baseboardHeight * 0.5, hd - 0.19],
+      [-hw + 0.19, baseboardHeight * 0.5, 0],
+      [hw - 0.19, baseboardHeight * 0.5, 0],
+      [0, h - covingHeight * 0.5, -hd + 0.19],
+      [0, h - covingHeight * 0.5, hd - 0.19],
+      [-hw + 0.19, h - covingHeight * 0.5, 0],
+      [hw - 0.19, h - covingHeight * 0.5, 0],
+    ];
+    trimMeshes.forEach((mesh, index) => {
+      mesh.position.set(...trimPositions[index]);
+      mesh.receiveShadow = true;
+      this.interiorGroup.add(mesh);
+    });
+
+    const featureWindowWidth = Math.min(4.2, layout.width * 0.42);
+    const featureWindowHeight = Math.min(1.65, h * 0.46);
+    const featureWindowY = Math.max(1.6, h * 0.58);
+    const featureWindowZ = -hd + 0.205;
+    const featureWindow = new THREE.Mesh(
+      new THREE.BoxGeometry(featureWindowWidth, featureWindowHeight, 0.045),
+      this.materials.modernGlass
+    );
+    featureWindow.position.set(0, featureWindowY, featureWindowZ);
+    featureWindow.receiveShadow = true;
+    const windowFrameParts = [
+      { w: 0.12, h: featureWindowHeight + 0.2, d: 0.1, x: -featureWindowWidth * 0.5, y: featureWindowY, z: featureWindowZ + 0.04 },
+      { w: 0.12, h: featureWindowHeight + 0.2, d: 0.1, x: featureWindowWidth * 0.5, y: featureWindowY, z: featureWindowZ + 0.04 },
+      { w: featureWindowWidth + 0.24, h: 0.12, d: 0.1, x: 0, y: featureWindowY - featureWindowHeight * 0.5 - 0.04, z: featureWindowZ + 0.04 },
+      { w: featureWindowWidth + 0.24, h: 0.12, d: 0.1, x: 0, y: featureWindowY + featureWindowHeight * 0.5 + 0.04, z: featureWindowZ + 0.04 },
+      { w: 0.065, h: featureWindowHeight, d: 0.08, x: 0, y: featureWindowY, z: featureWindowZ + 0.075 },
+      { w: featureWindowWidth, h: 0.055, d: 0.08, x: 0, y: featureWindowY, z: featureWindowZ + 0.075 },
+    ];
+    const featureWindowFrames = windowFrameParts.map((part) => {
+      const frame = new THREE.Mesh(
+        new THREE.BoxGeometry(part.w, part.h, part.d),
+        this.materials.corniceTrim
+      );
+      frame.position.set(part.x, part.y, part.z);
+      frame.castShadow = true;
+      return frame;
+    });
+    this.interiorGroup.add(featureWindow, ...featureWindowFrames);
+
+    // Category-aware soft floor dressing makes residential and hospitality rooms feel occupied.
+    if (
+      layout.templateId === 'cafe' ||
+      layout.templateId === 'restaurant' ||
+      layout.templateId === 'hotel' ||
+      layout.templateId === 'residential'
+    ) {
+      const rugWidth = Math.min(layout.width * 0.66, 7.4);
+      const rugDepth = Math.min(layout.depth * 0.52, 5.4);
+      const rugMaterial = new THREE.MeshStandardMaterial({
+        color: layout.templateId === 'hotel' ? 0x4b4240 : 0x51463c,
+        roughness: 0.98,
+        metalness: 0.0,
+      });
+      const rug = new THREE.Mesh(new THREE.PlaneGeometry(rugWidth, rugDepth), rugMaterial);
+      rug.rotation.x = -Math.PI / 2;
+      rug.position.set(0, 0.024, 0.15);
+      rug.receiveShadow = true;
+      const rugBorderMaterial = this.materials.brassAccent;
+      const rugBorderParts = [
+        [rugWidth, 0.035, 0, 0.045],
+        [rugWidth, 0.035, 0, rugDepth - 0.045],
+        [0.035, rugDepth, -rugWidth * 0.5 + 0.02, rugDepth * 0.5],
+        [0.035, rugDepth, rugWidth * 0.5 - 0.02, rugDepth * 0.5],
+      ];
+      const rugBorders = rugBorderParts.map(([width, depth, x, z]) => {
+        const border = new THREE.Mesh(
+          new THREE.BoxGeometry(width, 0.012, depth),
+          rugBorderMaterial
+        );
+        border.position.set(x, 0.038, z + 0.15);
+        return border;
+      });
+      this.interiorGroup.add(rug, ...rugBorders);
+    }
+
     // 4 walls
     const wallN = new THREE.Mesh(new THREE.BoxGeometry(layout.width, h, 0.35), wallMat);
     wallN.position.set(0, h / 2, -hd);
