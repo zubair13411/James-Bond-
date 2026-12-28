@@ -299,7 +299,6 @@ function decodeWaveArm(
   const sourceEnd = add3(shoulderVector, localToWorld(frame, mul3(sourceDirection, sourceReach)));
   const sourceEndRelative = sub3(sourceEnd, shoulderVector);
 
-  const armBone = side === 'L' ? rig.leftArm : rig.rightArm;
   const forearmBone = side === 'L' ? rig.leftForearm : rig.rightForearm;
   const handMesh = side === 'L' ? rig.handMeshes[0] : rig.handMeshes[1];
   const upperLength = Math.max(0.05, forearmBone.position.length());
