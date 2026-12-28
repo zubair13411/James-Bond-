@@ -703,7 +703,23 @@ export function createWorldMaterialLibrary(
   const victorianBrick = makeFacadeMat(brickTex, 0.92, 0.02, 0.95);
   const edinburghSandstone = makeFacadeMat(edinburghTex, 0.92, 0.03, 0.9);
   const stuccoPlaster = makeFacadeMat(stuccoTex, 0.88, 0.02, 0.55);
-  const modernGlass = makeFacadeMat(glassTex, 0.36, 0.52, 0.65);
+  const modernGlass = new THREE.MeshPhysicalMaterial({
+    map: glassTex.albedo,
+    normalMap: glassTex.normal,
+    normalScale: new THREE.Vector2(0.28, 0.28),
+    roughnessMap: glassTex.roughness,
+    emissiveMap: glassTex.emissive,
+    color: 0xd9e5ee,
+    emissive: new THREE.Color(0xffffff),
+    emissiveIntensity: 0.52,
+    roughness: 0.22,
+    metalness: 0.42,
+    clearcoat: 0.92,
+    clearcoatRoughness: 0.12,
+    reflectivity: 0.86,
+    envMapIntensity: 1.0,
+    side: THREE.DoubleSide,
+  });
 
   const commercialStorefront = new THREE.MeshStandardMaterial({
     map: storefrontTex.albedo,
