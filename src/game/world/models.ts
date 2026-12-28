@@ -8,10 +8,13 @@ import * as THREE from 'three';
 
 export type HumanAnimationState = 'idle' | 'walk' | 'run' | 'sit' | 'converse' | 'greet';
 
+export type FacialViseme = 'rest' | 'open' | 'wide' | 'round' | 'closed';
+
 export interface HumanAnimationSample {
   state: HumanAnimationState;
   time: number;
   deltaSeconds: number;
+  viseme?: FacialViseme;
   talkIntensity?: number;
   gazeYaw?: number;
   gazePitch?: number;
@@ -43,6 +46,24 @@ export interface ArticulatedHuman {
   mouthMesh: THREE.Mesh | null;
   jawMesh: THREE.Mesh | null;
   blinkOffset: number;
+}
+
+export function sampleTextViseme(
+  text: string,
+  elapsedSeconds: number,
+  durationSeconds: number
+): FacialViseme {
+  if (!text || durationSeconds <= 0 || elapsedSeconds < 0 || elapsedSeconds >= durationSeconds) return 'rest';
+  const spoken = text.replace(/\s+/g, ' ').toLowerCase();
+  if (!spoken.trim()) return 'rest';
+  const progress = THREE.MathUtils.clamp(elapsedSeconds / durationSeconds, 0, 0.999999);
+  const character = spoken[Math.min(spoken.length - 1, Math.floor(progress * spoken.length))];
+  if (character === ' ' || /[.,!?;:]/.test(character)) return 'rest';
+  if (/[bmp]/.test(character)) return 'closed';
+  if (/[iy]/.test(character)) return 'wide';
+  if (/[ouw]/.test(character)) return 'round';
+  if (/[ae]/.test(character)) return 'open';
+  return 'rest';
 }
 
 export function createHumanRig(options: {
@@ -571,10 +592,22 @@ export function updateHumanRigAnimation(rig: ArticulatedHuman, sample: HumanAnim
     eye.scale.y = openScaleY * expressionOpen * (1 - blinkEnvelope * 0.94);
   }
   if (rig.mouthMesh) {
-    rig.mouthMesh.scale.y = 1 + talkIntensity * (0.35 + Math.abs(Math.sin(time * 13.5)) * 0.9);
+    const viseme = sample.viseme ?? 'rest';
+    const speechPulse = 0.35 + Math.abs(Math.sin(time * 13.5)) * 0.9;
+    rig.mouthMesh.scale.set(
+      viseme === 'wide' ? 1.38 : viseme === 'round' ? 0.72 : viseme === 'open' ? 1.08 : 1,
+      viseme === 'open' ? 2.2 : viseme === 'round' ? 1.45 : viseme === 'wide' ? 0.82 : viseme === 'closed' ? 0.28 : 1 + talkIntensity * speechPulse,
+      1
+    );
   }
   if (rig.jawMesh) {
-    rig.jawMesh.rotation.x = -talkIntensity * (0.035 + Math.abs(Math.sin(time * 13.5)) * 0.09);
+    const viseme = sample.viseme ?? 'rest';
+    const phonemeOpen =
+      viseme === 'open' ? 0.14 :
+      viseme === 'round' ? 0.09 :
+      viseme === 'wide' ? 0.045 :
+      viseme === 'closed' ? -0.008 : 0;
+    rig.jawMesh.rotation.x = -(phonemeOpen + talkIntensity * (0.035 + Math.abs(Math.sin(time * 13.5)) * 0.09));
   }
 }
 
