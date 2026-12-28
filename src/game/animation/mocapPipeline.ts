@@ -44,7 +44,7 @@ export function retarget100StyleBvhClip(
     throw new Error('Humanoid rig has no bound SkinnedMesh for BVH retargeting.');
   }
 
-  const frameTime = Number(bvhText.match(/Frame Time:\\s*([0-9.]+)/)?.[1] ?? 0);
+  const frameTime = Number(bvhText.match(/Frame Time:\s*([0-9.]+)/)?.[1] ?? 0);
   if (!Number.isFinite(frameTime) || frameTime <= 0) throw new Error('100STYLE BVH has an invalid frame time.');
   const parsed = new BVHLoader().parse(bvhText);
   const sourceBones = new Set(parsed.skeleton.bones.map((bone) => bone.name));
