@@ -255,7 +255,7 @@ function solveTwoBoneElbow(end: Vec3, upperLength: number, lowerLength: number, 
   if (length3(bend) < 1e-6) {
     bend = projectPerpendicular(Math.abs(direction[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0], direction);
   }
-  return add3(add3(mul3(direction, along), mul3(normalize3(bend), perpendicularLength)), [0, 0, 0]);
+  return add3(mul3(direction, along), mul3(normalize3(bend), perpendicularLength));
 }
 
 function decodeWaveArm(
@@ -334,7 +334,11 @@ export function retarget100StyleWavingClip(jsonText: string, rig: ArticulatedHum
     !Array.isArray(data.keys) ||
     data.keys.length < 3 ||
     !Number.isFinite(data.dur) ||
-    data.dur <= 0
+    data.dur <= 0 ||
+    !Number.isFinite(data.fps) ||
+    data.fps <= 0 ||
+    !Number.isFinite(data.rest?.H0) ||
+    data.rest.H0 <= 0
   ) {
     throw new Error('The 100STYLE waving file has missing or unexpected provenance/keyframe metadata.');
   }
