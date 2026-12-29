@@ -441,7 +441,7 @@ export async function handleWorkerRequest(request: Request, env: Env): Promise<R
         return json(
           { chunk: persistentChunk, sourceMode: 'ON_DEMAND_OSM', providerVersion: LIVE_WORLD_SECTOR_PROVIDER_VERSION, attribution: '© OpenStreetMap contributors', licence: 'ODbL 1.0', cached: true, cacheLayer: 'workers-kv' },
           200,
-          { ...corsHeaders, 'Cache-Control': 'public, max-age=3600' }
+          { ...sectorHeaders, 'Cache-Control': 'public, max-age=3600' }
         );
       }
 
@@ -466,7 +466,7 @@ export async function handleWorkerRequest(request: Request, env: Env): Promise<R
         return json(
           { chunk, sourceMode: 'ON_DEMAND_OSM', providerVersion: LIVE_WORLD_SECTOR_PROVIDER_VERSION, attribution: '© OpenStreetMap contributors', licence: 'ODbL 1.0', cached: false, cachePersisted: persisted },
           200,
-          { ...corsHeaders, 'Cache-Control': 'public, max-age=3600' }
+          { ...sectorHeaders, 'Cache-Control': 'public, max-age=3600' }
         );
       } catch (error) {
         const status = error instanceof NearbyOsmChunkError ? error.status : 502;
