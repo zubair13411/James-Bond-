@@ -9,7 +9,9 @@ export type BuildingMaterialStyle =
   | 'victorian-brick'
   | 'edinburgh-sandstone'
   | 'stucco-plaster'
-  | 'modern-glass';
+  | 'modern-glass'
+  | 'concrete'
+  | 'timber-clad';
 
 export type RoofVariation = 'flat-parapet' | 'mansard-slate' | 'terracotta-cap' | 'zinc-crown';
 
@@ -99,6 +101,34 @@ export function sanitizeFootprint(footprint: Array<[number, number]>): Array<[nu
   return cleaned;
 }
 
+/**
+ * Resolve explicit OpenStreetMap building:material values before applying
+ * city-style variation. Unknown or generic values deliberately return null.
+ */
+export function mapOsmMaterialToStyle(
+  materialTag: string | null | undefined,
+  regionId: RegionId
+): BuildingMaterialStyle | null {
+  const value = String(materialTag ?? '').trim().toLowerCase().replace(/[_-]+/g, ' ');
+  if (!value || ['yes', 'building', 'unknown', 'stone'].includes(value)) return null;
+
+  if (/brick|terracotta|clay masonry/.test(value)) return 'victorian-brick';
+  if (/portland limestone|portland stone|limestone|ashlar/.test(value)) return 'portland-stone';
+  if (/bath stone|oolitic/.test(value)) return 'bath-stone';
+  if (/sandstone|granite|whinstone|slate masonry/.test(value)) return 'edinburgh-sandstone';
+  if (/concrete|reinforced concrete|precast|brutalist/.test(value)) return 'concrete';
+  if (/timber|wood|cedar|shingle|larch|oak cladding/.test(value)) return 'timber-clad';
+  if (/glass|curtain wall|glazed/.test(value)) return 'modern-glass';
+  if (/plaster|stucco|render|roughcast/.test(value)) return 'stucco-plaster';
+  if (/aluminium|aluminum|metal|steel|zinc/.test(value)) return 'modern-glass';
+
+  // Generic regional stone tags keep the local architectural palette.
+  if (/masonry|stonework/.test(value)) {
+    return regionId === 'scotland' ? 'edinburgh-sandstone' : 'portland-stone';
+  }
+  return null;
+}
+
 export function computeBuildingArchitectureSpec(
   building: OsmBuilding,
   regionId: RegionId,
@@ -142,7 +172,10 @@ export function computeBuildingArchitectureSpec(
 
   const cityProfile = getCityIdentityProfile(cityName ?? '', regionId);
   let materialStyle: BuildingMaterialStyle;
-  if (cityName) {
+  const explicitMaterialStyle = mapOsmMaterialToStyle(building.material, regionId);
+  if (explicitMaterialStyle) {
+    materialStyle = explicitMaterialStyle;
+  } else if (cityName) {
     const materials = cityProfile.facadeMaterials;
     if (building.category === 'office' && seed % 3 !== 0 && materials.includes('modern-glass')) {
       materialStyle = 'modern-glass';
@@ -626,6 +659,8 @@ export function buildBuildingsForChunk(
     'edinburgh-sandstone': materials.edinburghSandstone,
     'stucco-plaster': materials.stuccoPlaster,
     'modern-glass': materials.modernGlass,
+    concrete: materials.concrete,
+    'timber-clad': materials.wood,
   };
   const roofMap: Record<RoofVariation, THREE.MeshStandardMaterial> = {
     'flat-parapet': materials.roofSlate,
