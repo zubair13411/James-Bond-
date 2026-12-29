@@ -707,19 +707,29 @@ function computeOrientedFootprintBounds(footprint: Array<[number, number]>): Ori
 }
 
 /**
- * Select the closest compatible OSM building footprints for authored high-detail
- * GLB replacement. Stable OSM-id tie-breaking keeps chunk results deterministic.
+ * Select the closest LOD-eligible OSM buildings for the authored GLB tier.
+ * Near-field procedural geometry remains canonical; the imported replacement
+ * is mounted only beyond the engine's 90m transition threshold.
  */
 export function selectNearestBuildingVisualRecords(
   records: readonly BuildingVisualRecord[],
   playerX: number,
   playerZ: number,
-  limit = 6
+  limit = 6,
+  minimumDistance = 90
 ): BuildingVisualRecord[] {
-  if (!Number.isFinite(playerX) || !Number.isFinite(playerZ) || !Number.isFinite(limit) || limit <= 0) {
+  if (
+    !Number.isFinite(playerX) ||
+    !Number.isFinite(playerZ) ||
+    !Number.isFinite(limit) ||
+    limit <= 0 ||
+    !Number.isFinite(minimumDistance) ||
+    minimumDistance < 0
+  ) {
     return [];
   }
   const maxRecords = Math.floor(limit);
+  const minimumDistanceSquared = minimumDistance * minimumDistance;
   return records
     .filter((record) =>
       Number.isFinite(record.center[0]) &&
@@ -731,6 +741,7 @@ export function selectNearestBuildingVisualRecords(
       const dz = record.center[1] - playerZ;
       return { record, distanceSquared: dx * dx + dz * dz };
     })
+    .filter(({ distanceSquared }) => distanceSquared >= minimumDistanceSquared)
     .sort((a, b) =>
       a.distanceSquared - b.distanceSquared ||
       a.record.osmId - b.record.osmId
