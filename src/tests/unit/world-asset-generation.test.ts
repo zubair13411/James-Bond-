@@ -458,6 +458,33 @@ test('London safehouse control-wall GLB includes embedded PBR display, evidence-
   assert.ok(maxZ - minZ >= 0.85 && maxZ - minZ <= 1.0, 'safehouse wall should remain a shallow wall-mounted assembly');
 });
 
+test('London executive office interior GLB contains embedded PBR boardroom, workstation and reception geometry', () => {
+  const file = path.resolve(process.cwd(), 'public/models/london-modern-office-interior.glb');
+  assert.equal(existsSync(file), true, 'pretest should generate the original office interior GLB');
+  const bytes = readFileSync(file);
+  assert.ok(bytes.length > 70_000, 'office asset should include furniture geometry and embedded PBR material maps');
+  const gltf = readGeneratedGlbJson(file);
+  assert.equal(gltf.asset.version, '2.0');
+  assert.ok(gltf.meshes.length >= 7);
+  assert.ok(gltf.materials.length >= 7);
+  assert.equal(gltf.nodes[0].children.length, gltf.meshes.length);
+  assert.ok(gltf.images.length >= gltf.materials.length * 3);
+  assert.ok(gltf.materials.every((material) =>
+    material.pbrMetallicRoughness?.baseColorTexture &&
+    material.pbrMetallicRoughness?.metallicRoughnessTexture &&
+    material.normalTexture
+  ));
+  const positions = gltf.accessors.filter((accessor) => accessor.type === 'VEC3');
+  const minX = Math.min(...positions.map((accessor) => accessor.min?.[0] ?? 0));
+  const maxX = Math.max(...positions.map((accessor) => accessor.max?.[0] ?? 0));
+  const maxY = Math.max(...positions.map((accessor) => accessor.max?.[1] ?? 0));
+  const minZ = Math.min(...positions.map((accessor) => accessor.min?.[2] ?? 0));
+  const maxZ = Math.max(...positions.map((accessor) => accessor.max?.[2] ?? 0));
+  assert.ok(maxX - minX >= 7.7 && maxX - minX <= 8.0, 'office furniture should fit within an 8m span');
+  assert.ok(maxY >= 3.0 && maxY <= 3.5, 'office lighting should fit a 3.8m room ceiling');
+  assert.ok(maxZ - minZ >= 5.0 && maxZ - minZ <= 6.0, 'office set should preserve boardroom and reception depth');
+});
+
 test('London architectural, bedroom and street-furniture manifest entries are same-origin assets', () => {
   const expected = new Map([
     ['building-realistic-city', '/models/london-luxury-hotel.glb'],
@@ -479,6 +506,7 @@ test('London architectural, bedroom and street-furniture manifest entries are sa
     ['interior-restaurant-dining', '/models/london-restaurant-dining-set.glb'],
     ['interior-underground-station', '/models/london-underground-concourse-set.glb'],
     ['interior-safehouse-control-wall', '/models/london-safehouse-control-wall.glb'],
+    ['interior-modern-office', '/models/london-modern-office-interior.glb'],
     ['street-victorian-lamp', '/models/london-victorian-street-lamp.glb'],
     ['street-park-bench', '/models/london-park-bench.glb'],
   ]);
