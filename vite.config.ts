@@ -42,6 +42,28 @@ export default defineConfig(() => {
         output: {
           codeSplitting: {
             groups: [
+              // Keep the largest GPU/map dependencies in bounded, separately
+              // cacheable chunks. Rolldown can split these groups near maxSize.
+              {
+                name: 'maplibre-vendor',
+                test: /node_modules[\\/]maplibre-gl[\\/]/,
+                maxSize: 450 * 1024,
+                priority: 30,
+                entriesAware: true,
+              },
+              {
+                name: 'pmtiles-vendor',
+                test: /node_modules[\\/]pmtiles[\\/]/,
+                priority: 30,
+                entriesAware: true,
+              },
+              {
+                name: 'three-vendor',
+                test: /node_modules[\\/]three[\\/]/,
+                maxSize: 450 * 1024,
+                priority: 30,
+                entriesAware: true,
+              },
               { name: 'world-london-whitehall', test: /chunk_london_whitehall[.]json$/ },
               { name: 'world-london-trafalgar', test: /chunk_london_trafalgar[.]json$/ },
               { name: 'world-edinburgh-oldtown', test: /chunk_edinburgh_oldtown[.]json$/ },
