@@ -1,0 +1,33 @@
+name: Campaign verification
+
+on:
+  push:
+    branches:
+      - main
+      - feature/original-cinematic-campaign
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+      - name: Type-check
+        run: npm run lint
+      - name: Run unit tests
+        run: npm test
+      - name: Build production bundle
+        run: npm run build
