@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { OsmBuilding, RegionId } from '../../shared/types/atlas';
 import type { WorldMaterialLibrary } from './materials';
+import { getCityIdentityProfile } from './cityIdentity';
 
 export type BuildingMaterialStyle =
   | 'portland-stone'
@@ -100,7 +101,8 @@ export function sanitizeFootprint(footprint: Array<[number, number]>): Array<[nu
 
 export function computeBuildingArchitectureSpec(
   building: OsmBuilding,
-  regionId: RegionId
+  regionId: RegionId,
+  cityName?: string
 ): BuildingArchitectureSpec {
   const seed = hashSeed(building.osmId || building.id.length * 131);
   const footprint = sanitizeFootprint(building.footprint);
@@ -138,8 +140,20 @@ export function computeBuildingArchitectureSpec(
   const baseHeight = Math.min(height * 0.42, isCommercial ? 4.2 : 3.4);
   const upperHeight = Math.max(1.2, height - baseHeight);
 
+  const cityProfile = getCityIdentityProfile(cityName ?? '', regionId);
   let materialStyle: BuildingMaterialStyle;
-  if (building.category === 'office' && (seed % 3 !== 0)) {
+  if (cityName) {
+    const materials = cityProfile.facadeMaterials;
+    if (building.category === 'office' && seed % 3 !== 0 && materials.includes('modern-glass')) {
+      materialStyle = 'modern-glass';
+    } else if (building.category === 'government' || building.category === 'civic' || building.category === 'museum') {
+      const civic = materials.filter((style) => style === 'portland-stone' || style === 'bath-stone' || style === 'edinburgh-sandstone');
+      const palette = civic.length > 0 ? civic : materials;
+      materialStyle = palette[seed % palette.length] as BuildingMaterialStyle;
+    } else {
+      materialStyle = materials[seed % materials.length] as BuildingMaterialStyle;
+    }
+  } else if (building.category === 'office' && (seed % 3 !== 0)) {
     materialStyle = 'modern-glass';
   } else if (regionId === 'scotland') {
     materialStyle = seed % 5 === 0 ? 'victorian-brick' : 'edinburgh-sandstone';
@@ -156,6 +170,12 @@ export function computeBuildingArchitectureSpec(
   let roofVariation: RoofVariation = 'flat-parapet';
   if (materialStyle === 'modern-glass') {
     roofVariation = 'zinc-crown';
+  } else if (cityName) {
+    const roofs = cityProfile.roofStyles;
+    const shapedRoof = building.roofShape === 'mansard' || building.roofShape === 'hipped' || building.roofShape === 'gabled';
+    const preferred = shapedRoof ? roofs.filter((style) => style === 'mansard-slate' || style === 'terracotta-cap') : roofs;
+    const palette = preferred.length > 0 ? preferred : roofs;
+    roofVariation = palette[seed % palette.length] as RoofVariation;
   } else if (building.roofShape === 'mansard' || building.roofShape === 'hipped' || building.roofShape === 'gabled') {
     roofVariation = seed % 3 === 0 ? 'terracotta-cap' : 'mansard-slate';
   } else if (seed % 3 === 0) {
@@ -513,7 +533,8 @@ export function buildBuildingsForChunk(
   buildings: OsmBuilding[],
   regionId: RegionId,
   materials: WorldMaterialLibrary,
-  castShadows: boolean
+  castShadows: boolean,
+  cityName?: string
 ): BuiltBuildingsResult {
   const group = new THREE.Group();
   group.name = 'chunk-buildings';
@@ -552,7 +573,7 @@ export function buildBuildingsForChunk(
   const _s = new THREE.Vector3();
 
   for (const b of buildings) {
-    const spec = computeBuildingArchitectureSpec(b, regionId);
+    const spec = computeBuildingArchitectureSpec(b, regionId, cityName);
     if (!spec.valid) {
       skippedCount++;
       continue;

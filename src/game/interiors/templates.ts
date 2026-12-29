@@ -1,4 +1,5 @@
-import type { InteriorTemplateId, OsmBuilding } from '../../shared/types/atlas';
+import type { InteriorTemplateId, OsmBuilding, RegionId } from '../../shared/types/atlas';
+import { getCityIdentityProfile, getCityNpcName } from '../world/cityIdentity';
 import { footprintDimensions } from '../../geospatial/transforms';
 
 export interface InteriorProp {
@@ -70,10 +71,16 @@ export function findNearbyInvestigationClue(
  * Generates a deterministic category-specific fictional interior layout
  * scaled to the actual imported OpenStreetMap building footprint.
  */
-export function generateInteriorLayout(building: OsmBuilding, chunkId?: string): InteriorLayout {
+export function generateInteriorLayout(
+  building: OsmBuilding,
+  chunkId?: string,
+  cityName = '',
+  regionId: RegionId = 'england'
+): InteriorLayout {
   const dims = footprintDimensions(building);
   const width = Math.max(12, Math.min(26, Math.round(dims.width * 0.72)));
   const depth = Math.max(12, Math.min(26, Math.round(dims.depth * 0.72)));
+  const cityProfile = getCityIdentityProfile(cityName, regionId);
   const templateId: InteriorTemplateId = building.interiorTemplate ?? 'office';
   const buildingName = building.name ?? `${building.category.charAt(0).toUpperCase() + building.category.slice(1)} Building`;
   const hw = width / 2;
@@ -104,8 +111,8 @@ export function generateInteriorLayout(building: OsmBuilding, chunkId?: string):
       );
     }
     npcs.push(
-      { id: `${building.id}-barista`, name: 'Harriet Cole', role: 'Barista', x: 0, z: -hd + 1.9, yaw: 0, pose: 'stand', greeting: 'Welcome in — take any table near the window if you are waiting on someone.' },
-      { id: `${building.id}-patron`, name: 'Thomas Reid', role: 'Café Regular', x: -3.0, z: 0.5, yaw: Math.PI / 2, pose: 'sit', greeting: 'Always quiet this hour before the evening commute picks up.' }
+      { id: `${building.id}-barista`, name: getCityNpcName(cityName, regionId, building.osmId + 0), role: 'Barista', x: 0, z: -hd + 1.9, yaw: 0, pose: 'stand', greeting: 'Welcome in — take any table near the window if you are waiting on someone.' },
+      { id: `${building.id}-patron`, name: getCityNpcName(cityName, regionId, building.osmId + 1), role: 'Café Regular', x: -3.0, z: 0.5, yaw: Math.PI / 2, pose: 'sit', greeting: 'Always quiet this hour before the evening commute picks up.' }
     );
   } else if (templateId === 'restaurant') {
     ceilingHeight = 4.4;
@@ -120,7 +127,7 @@ export function generateInteriorLayout(building: OsmBuilding, chunkId?: string):
         props.push({ id: `r-t-${rx}-${rz}`, kind: 'table', x: rx, z: rz, w: 1.8, d: 1.1, h: 0.78, color: 0xd8d1c5, collidable: true });
       }
     }
-    npcs.push({ id: `${building.id}-host`, name: 'Martin Doyle', role: 'Floor Host', x: -hw + 2.4, z: hd - 2.1, yaw: 0, pose: 'stand', greeting: 'Evening service is open. Please keep to the main dining aisle.' });
+    npcs.push({ id: `${building.id}-host`, name: getCityNpcName(cityName, regionId, building.osmId + 2), role: 'Floor Host', x: -hw + 2.4, z: hd - 2.1, yaw: 0, pose: 'stand', greeting: 'Evening service is open. Please keep to the main dining aisle.' });
   } else if (templateId === 'hotel') {
     ceilingHeight = 5.2;
     wallColor = 0x292622;
@@ -132,7 +139,7 @@ export function generateInteriorLayout(building: OsmBuilding, chunkId?: string):
       { id: 'h-p1', kind: 'pillar', x: -hw + 3.2, z: -hd + 5.8, w: 0.7, d: 0.7, h: ceilingHeight, color: 0x5c574e, collidable: true },
       { id: 'h-p2', kind: 'pillar', x: hw - 3.2, z: -hd + 5.8, w: 0.7, d: 0.7, h: ceilingHeight, color: 0x5c574e, collidable: true }
     );
-    npcs.push({ id: `${building.id}-conc`, name: 'Hannah Brooks', role: 'Concierge', x: 0, z: -hd + 1.9, yaw: 0, pose: 'stand', greeting: 'Good evening. Messages for guests are held at the desk.' });
+    npcs.push({ id: `${building.id}-conc`, name: getCityNpcName(cityName, regionId, building.osmId + 3), role: 'Concierge', x: 0, z: -hd + 1.9, yaw: 0, pose: 'stand', greeting: 'Good evening. Messages for guests are held at the desk.' });
   } else if (templateId === 'retail') {
     ceilingHeight = 3.9;
     wallColor = 0x313336;
@@ -143,7 +150,7 @@ export function generateInteriorLayout(building: OsmBuilding, chunkId?: string):
       { id: 's-sh2', kind: 'shelf', x: hw - 1.8, z: -1, w: 0.9, d: depth * 0.55, h: 2.0, color: 0x423d36, collidable: true },
       { id: 's-sh3', kind: 'table', x: 0, z: -1.6, w: 3.2, d: 1.3, h: 0.9, color: 0x57524a, collidable: true }
     );
-    npcs.push({ id: `${building.id}-clerk`, name: 'Daniel Ward', role: 'Shop Attendant', x: 0, z: hd - 2.6, yaw: Math.PI, pose: 'stand', greeting: 'Let me know if you need anything off the back shelving.' });
+    npcs.push({ id: `${building.id}-clerk`, name: getCityNpcName(cityName, regionId, building.osmId + 4), role: 'Shop Attendant', x: 0, z: hd - 2.6, yaw: Math.PI, pose: 'stand', greeting: 'Let me know if you need anything off the back shelving.' });
   } else if (templateId === 'museum') {
     ceilingHeight = 6.0;
     wallColor = 0x2d2c2a;
@@ -157,8 +164,8 @@ export function generateInteriorLayout(building: OsmBuilding, chunkId?: string):
       { id: 'm-p2', kind: 'pillar', x: hw - 2.5, z: -hd + 3.2, w: 0.85, d: 0.85, h: ceilingHeight, color: 0x69645c, collidable: true }
     );
     npcs.push(
-      { id: `${building.id}-curator`, name: 'Dr. Eleanor Shaw', role: 'Visitor Services', x: 0, z: hd - 2.5, yaw: Math.PI, pose: 'stand', greeting: 'Welcome to the main hall. This interior is a procedural representation of the public wing.' },
-      { id: `${building.id}-visitor`, name: 'Arthur Bennett', role: 'Visitor', x: -width * 0.22, z: 0.6, yaw: Math.PI, pose: 'stand', greeting: 'Remarkable masonry in these old civic halls.' }
+      { id: `${building.id}-curator`, name: getCityNpcName(cityName, regionId, building.osmId + 5), role: 'Visitor Services', x: 0, z: hd - 2.5, yaw: Math.PI, pose: 'stand', greeting: 'Welcome to the main hall. This interior is a procedural representation of the public wing.' },
+      { id: `${building.id}-visitor`, name: getCityNpcName(cityName, regionId, building.osmId + 6), role: 'Visitor', x: -width * 0.22, z: 0.6, yaw: Math.PI, pose: 'stand', greeting: 'Remarkable masonry in these old civic halls.' }
     );
   } else if (templateId === 'residential') {
     ceilingHeight = 3.2;
@@ -213,6 +220,51 @@ export function generateInteriorLayout(building: OsmBuilding, chunkId?: string):
       h: 1.62,
       color: 0x242529,
       collidable: false,
+    });
+  }
+
+  // Regional palettes and deterministic dressing make the same template feel distinct by city.
+  wallColor = cityProfile.interiorPalette[0];
+  floorColor = cityProfile.interiorPalette[1];
+  accentColor = cityProfile.interiorPalette[2];
+  const designVariant = Math.abs(building.osmId) % 3;
+  if (templateId !== 'museum' && designVariant !== 1) {
+    props.push({
+      id: `${building.id}-regional-planter`,
+      kind: 'plant',
+      x: hw - 1.25,
+      z: -hd + 1.35,
+      w: 0.76,
+      d: 0.76,
+      h: cityProfile.id === 'cotswolds' || cityProfile.id === 'inverness' ? 1.85 : 1.45,
+      color: cityProfile.id === 'manchester' || cityProfile.id === 'glasgow' ? 0x344c3e : 0x466148,
+      collidable: false,
+    });
+  }
+  if (templateId === 'office' && designVariant === 2) {
+    props.push({
+      id: `${building.id}-visitor-chair`,
+      kind: 'chair',
+      x: hw - 2.3,
+      z: hd - 3.0,
+      w: 0.58,
+      d: 0.62,
+      h: 0.48,
+      color: 0x4d4b47,
+      collidable: false,
+    });
+  }
+  if (templateId === 'retail' && designVariant === 1) {
+    props.push({
+      id: `${building.id}-feature-table`,
+      kind: 'table',
+      x: 0,
+      z: hd - 3.0,
+      w: 2.2,
+      d: 1.0,
+      h: 0.86,
+      color: cityProfile.interiorPalette[2],
+      collidable: true,
     });
   }
 

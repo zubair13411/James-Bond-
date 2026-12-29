@@ -20,6 +20,7 @@ import type { RoadNavigationGraph } from '../../geospatial/roadGraph';
 import type { SpatialHashGrid } from '../../geospatial/spatialIndex';
 import { findCollidingBuildingIndexed } from '../../geospatial/transforms';
 import type { NpcDestinationRegistry } from './npcDestinations';
+import { getCityIdentityProfile, getCityPedestrianRole } from '../world/cityIdentity';
 import type { NpcEventBus } from './npcEvents';
 import type { NpcMemoryStore } from './npcMemory';
 import {
@@ -673,7 +674,7 @@ export class NpcSimulationController {
     weather: WeatherMode,
     densityCap?: number
   ): number {
-    const profile = selectPopulationProfileForChunk(chunk.chunkId, chunk.counts.buildings);
+    const profile = selectPopulationProfileForChunk(chunk.chunkId, chunk.counts.buildings, chunk.city);
     return computeTargetAmbientPopulation(profile, gameTimeMinutes, weather, densityCap);
   }
 
@@ -681,13 +682,15 @@ export class NpcSimulationController {
    * Deterministically picks a civilian role from the district population profile.
    */
   public pickRoleForSpawn(chunk: WorldChunkData, index: number): { category: NpcCategory; role: string } {
-    const profile = selectPopulationProfileForChunk(chunk.chunkId, chunk.counts.buildings);
+    const profile = selectPopulationProfileForChunk(chunk.chunkId, chunk.counts.buildings, chunk.city);
     const seed = (deterministicHash(`${chunk.chunkId}:${index}`) % 100) / 100;
     const { civilian, office, commercial } = profile.roleWeights;
-    if (seed < civilian) return { category: 'civilian', role: 'Local Resident' };
-    if (seed < civilian + office) return { category: 'office', role: 'Office Worker' };
-    if (seed < civilian + office + commercial) return { category: 'commercial', role: 'Shopkeeper' };
-    return { category: 'service', role: 'Night Courier' };
+    const category: 'civilian' | 'office' | 'commercial' | 'service' =
+      seed < civilian ? 'civilian' :
+      seed < civilian + office ? 'office' :
+      seed < civilian + office + commercial ? 'commercial' : 'service';
+    const region: RegionId = /edinburgh|glasgow|inverness|scotland/i.test(`${chunk.chunkId} ${chunk.city}`) ? 'scotland' : 'england';
+    return { category, role: getCityPedestrianRole(chunk.city, region, category, index) };
   }
 
   public exportImportantNpcRecords(memoryStore: NpcMemoryStore): Record<string, NpcPersistedRecord> {
@@ -727,9 +730,23 @@ export class NpcSimulationController {
   }
 }
 
-export function getRegionNpcGreeting(regionId: RegionId, role: string): string {
-  if (regionId === 'scotland') {
-    return `${role} on the move — brisk air along the Old Town ridge today.`;
+export function getRegionNpcGreeting(regionId: RegionId, role: string, cityName = ''): string {
+  if (!cityName) {
+    return regionId === 'scotland'
+      ? `${role} on the move — brisk air along the Old Town ridge today.`
+      : `${role} passing through central London — steady pace along the main road.`;
   }
-  return `${role} passing through central London — steady pace along the main road.`;
+  const city = getCityIdentityProfile(cityName, regionId);
+  const greetings: Record<string, string> = {
+    london: 'The river traffic is busy today; the streets never seem to slow down.',
+    edinburgh: 'A brisk day on the closes — the Old Town always has another story.',
+    manchester: 'The centre is lively; there is always somewhere new opening.',
+    glasgow: 'Fine day for a walk through the city — mind the weather by the river.',
+    york: 'The old streets are busy with visitors this afternoon.',
+    cotswolds: 'A quiet village day; the footpaths are lovely after the rain.',
+    inverness: 'The river is looking clear today, with the Highlands beyond the town.',
+    'historic-england': 'A pleasant day in the town centre; the market is drawing a crowd.',
+    'historic-scotland': 'A cool day in town, with the hills visible beyond the rooftops.',
+  };
+  return `${role}: ${greetings[city.id] ?? 'Good day to be out in the district.'}`;
 }

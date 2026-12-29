@@ -7,6 +7,7 @@
  */
 
 import type { NpcCategory } from '../../shared/types/atlas';
+import { getCityIdentityProfile } from '../world/cityIdentity';
 import {
   type NpcActivityState,
   type NpcScheduleBlock,
@@ -191,12 +192,37 @@ export const DISTRICT_POPULATION_PROFILES: Record<string, DistrictPopulationProf
   },
 };
 
-export function selectPopulationProfileForChunk(chunkId: string, buildingCount: number): DistrictPopulationProfile {
-  if (/trafalgar|george|oldtown/.test(chunkId)) return DISTRICT_POPULATION_PROFILES.commercial;
-  if (/cotswolds|bourton|inverness/.test(chunkId) || buildingCount < 55) {
-    return DISTRICT_POPULATION_PROFILES.rural;
-  }
-  return DISTRICT_POPULATION_PROFILES.civic;
+export function selectPopulationProfileForChunk(
+  chunkId: string,
+  buildingCount: number,
+  cityName = ''
+): DistrictPopulationProfile {
+  const regionId = /edinburgh|glasgow|inverness|scotland/i.test(`${chunkId} ${cityName}`) ? 'scotland' : 'england';
+  const city = getCityIdentityProfile(cityName || chunkId, regionId);
+  let base = DISTRICT_POPULATION_PROFILES.civic;
+  if (/trafalgar|george|oldtown/.test(chunkId)) base = DISTRICT_POPULATION_PROFILES.commercial;
+  if (/cotswolds|bourton|inverness/.test(chunkId) || buildingCount < 55) base = DISTRICT_POPULATION_PROFILES.rural;
+
+  // Preserve the pre-city-profile contract for older callers; production game chunks
+  // always pass chunk.city and receive the richer city-specific distribution.
+  if (!cityName) return base;
+
+  const density = { rural: 9, town: 12, urban: 17, metropolitan: 21 }[city.pedestrianDensity];
+  const roleWeights = city.pedestrianDensity === 'metropolitan'
+    ? { civilian: 0.34, office: 0.29, commercial: 0.25, service: 0.12, story: 0 }
+    : city.pedestrianDensity === 'urban'
+      ? { civilian: 0.40, office: 0.22, commercial: 0.26, service: 0.12, story: 0 }
+      : city.pedestrianDensity === 'town'
+        ? { civilian: 0.52, office: 0.14, commercial: 0.22, service: 0.12, story: 0 }
+        : { civilian: 0.62, office: 0.06, commercial: 0.20, service: 0.12, story: 0 };
+
+  return {
+    ...base,
+    profileId: city.id,
+    label: `${city.cityName} · ${city.pedestrianDensity} population`,
+    maxAmbientNpcs: density,
+    roleWeights,
+  };
 }
 
 export function computeTargetAmbientPopulation(

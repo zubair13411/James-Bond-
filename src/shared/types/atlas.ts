@@ -174,6 +174,16 @@ export interface OsmPoi {
   local: [number, number];
 }
 
+export interface WorldTerrainGrid {
+  columns: number;
+  rows: number;
+  /** Row-major local floating-origin sample points in metres. */
+  points: Array<{ x: number; z: number; elevationM: number }>;
+  source: string;
+  referenceElevationM: number;
+  verticalAccuracyM?: number;
+}
+
 export interface WorldChunkData {
   chunkId: string;
   regionId: RegionId;
@@ -190,6 +200,7 @@ export interface WorldChunkData {
     lat: number;
     lon: number;
   };
+  terrain?: WorldTerrainGrid;
   metadata: {
     source: string;
     attribution: string;

@@ -21,6 +21,7 @@ import type {
   SaveSlotPayload,
   WorldChunkData,
 } from './shared/types/atlas';
+import type { WorldSectorLocation } from './geospatial/worldDataProvider';
 import {
   INITIAL_BOOKMARKS,
   INITIAL_JOURNAL,
@@ -28,7 +29,7 @@ import {
   INITIAL_NPC_PROFILES,
 } from './shared/constants/missions';
 import { ALL_CHUNKS_LIST, getChunkById, LONDON_CHUNK } from './geospatial/worldRegistry';
-import { createWorldDataProvider } from './geospatial/worldDataProvider';
+import { createWorldDataProvider, fetchSettlementWorldChunk } from './geospatial/worldDataProvider';
 import {
   type BackendHealthStatus,
   type CloudSaveSummary,
@@ -623,6 +624,26 @@ export default function App() {
     [showToast]
   );
 
+  const handleDeploySettlement = useCallback(
+    async (settlement: WorldSectorLocation) => {
+      setScreen('loading');
+      showToast(`Fetching real OpenStreetMap data around ${settlement.name}…`);
+      try {
+        const chunk = await fetchSettlementWorldChunk(settlement);
+        if (!engineRef.current) throw new Error('World engine is not ready.');
+        engineRef.current.loadChunk(chunk);
+        setMissions((prev) => completeMissionTrigger(prev, 'arrive-chunk', chunk.chunkId));
+        setInGameSession(true);
+        setScreen('playing');
+        showToast(`Loaded live OSM sector: ${chunk.displayName} · ${chunk.counts.buildings} buildings · ${chunk.counts.roads} roads`);
+      } catch (error) {
+        setScreen('world-map');
+        showToast(error instanceof Error ? error.message : 'Live OpenStreetMap sector could not be loaded.');
+      }
+    },
+    [showToast]
+  );
+
   const handleSyncCloudSlot = useCallback(
     async (slot: SaveSlotPayload) => {
       const existing = cloudSaves.find((c) => c.slot_number === slot.slotNumber);
@@ -840,6 +861,7 @@ export default function App() {
             showToast(`Bookmarked ${bm.label}`);
           }}
           onDeployChunk={handleDeployChunk}
+          onDeploySettlement={handleDeploySettlement}
           onClose={closeOverlay}
           />
         </Suspense>

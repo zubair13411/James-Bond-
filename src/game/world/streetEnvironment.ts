@@ -1,7 +1,9 @@
 import * as THREE from 'three';
 import type { OsmArea, OsmBuilding, OsmRoad } from '../../shared/types/atlas';
 import { findCollidingBuilding } from '../../geospatial/transforms';
+import type { RegionId } from '../../shared/types/atlas';
 import type { WorldMaterialLibrary } from './materials';
+import { getCityIdentityProfile, type CityTreeSpecies } from './cityIdentity';
 
 export interface StreetEnvironmentResult {
   group: THREE.Group;
@@ -96,8 +98,9 @@ export function buildStreetEnvironmentForChunk(
   buildings: OsmBuilding[],
   greenAreas: OsmArea[],
   materials: WorldMaterialLibrary,
-  options: { castShadows: boolean; spawnLampLights: boolean }
+  options: { castShadows: boolean; spawnLampLights: boolean; cityName?: string; regionId?: RegionId }
 ): StreetEnvironmentResult {
+  const cityProfile = getCityIdentityProfile(options.cityName ?? '', options.regionId ?? 'england');
   const group = new THREE.Group();
   group.name = 'chunk-streets-and-furniture';
   const detailObjects: THREE.Object3D[] = [];
@@ -106,7 +109,7 @@ export function buildStreetEnvironmentForChunk(
   const lampPlacements: Array<{ x: number; z: number; yaw: number }> = [];
   const bollardPlacements: Array<{ x: number; z: number }> = [];
   const benchPlacements: Array<{ x: number; z: number; yaw: number }> = [];
-  const treePlacements: Array<{ x: number; z: number; scale: number; tint: number }> = [];
+  const treePlacements: Array<{ x: number; z: number; scale: number; tint: number; species: CityTreeSpecies }> = [];
   const busStopPlacements: Array<{ x: number; z: number; yaw: number }> = [];
   const dashMatrices: THREE.Matrix4[] = [];
 
@@ -208,7 +211,7 @@ export function buildStreetEnvironmentForChunk(
 
         // Streetlamps, bollards, benches & bus stops deterministically along road edges
         if (Math.abs(ax) < 190 && Math.abs(az) < 190) {
-          if (lampPlacements.length < 36 && len > 10 && i % 2 === 0) {
+          if (lampPlacements.length < cityProfile.lampBudget && len > 10 && i % 2 === 0) {
             const side = (lampPlacements.length % 2 === 0 ? 1 : -1) * (road.width * 0.5 + 1.15);
             const lx = ax + dx * 0.5 + nx * side;
             const lz = az + dz * 0.5 + nz * side;
@@ -230,7 +233,7 @@ export function buildStreetEnvironmentForChunk(
             }
           }
 
-          if (isMajor && benchPlacements.length < 14 && len > 20 && i === 0) {
+          if (isMajor && benchPlacements.length < cityProfile.benchBudget && len > 20 && i === 0) {
             const side = -1 * (road.width * 0.5 + 1.7);
             const px = ax + dx * 0.65 + nx * side;
             const pz = az + dz * 0.65 + nz * side;
@@ -239,7 +242,7 @@ export function buildStreetEnvironmentForChunk(
             }
           }
 
-          if (isMajor && busStopPlacements.length < 4 && len > 28 && i === 0) {
+          if (isMajor && busStopPlacements.length < cityProfile.busStopBudget && len > 28 && i === 0) {
             const side = road.width * 0.5 + 1.85;
             const sx = ax + dx * 0.38 + nx * side;
             const sz = az + dz * 0.38 + nz * side;
@@ -252,26 +255,38 @@ export function buildStreetEnvironmentForChunk(
     }
   }
 
-  // Park / green area trees + select kerbside plane trees
+  // City-specific park planting: varied species and denser rural greenery.
   for (const area of greenAreas) {
     if (!area.footprint || area.footprint.length < 3) continue;
     let cx = 0;
     let cz = 0;
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minZ = Infinity;
+    let maxZ = -Infinity;
     for (const [x, z] of area.footprint) {
       cx += x;
       cz += z;
+      minX = Math.min(minX, x);
+      maxX = Math.max(maxX, x);
+      minZ = Math.min(minZ, z);
+      maxZ = Math.max(maxZ, z);
     }
     cx /= area.footprint.length;
     cz /= area.footprint.length;
-    for (let t = 0; t < 4; t++) {
-      const tx = cx + ((t % 2) * 2 - 1) * (5 + t * 2.1);
-      const tz = cz + (t < 2 ? -1 : 1) * (4.5 + (t % 3) * 1.8);
+    const maxRadius = Math.max(2.6, Math.min(8.5, Math.min(maxX - minX, maxZ - minZ) * 0.38));
+    for (let t = 0; t < cityProfile.parkTreeCount; t++) {
+      const angle = (((t * 137.5) + (area.osmId % 97)) % 360) * Math.PI / 180;
+      const radius = Math.min(maxRadius, 2.4 + (t % 4) * 1.35);
+      const tx = cx + Math.cos(angle) * radius;
+      const tz = cz + Math.sin(angle) * radius;
       if (!findCollidingBuilding(tx, tz, 1.8, buildings) && !isNearAnyRoadCenter(tx, tz, 0.8)) {
         treePlacements.push({
           x: tx,
           z: tz,
-          scale: 0.85 + ((t * 37) % 10) * 0.04,
-          tint: (t % 3) * 0.06,
+          scale: 0.78 + ((t * 37 + area.osmId) % 13) * 0.035,
+          tint: (t % 4) * 0.045,
+          species: cityProfile.treeSpecies[(t + area.osmId) % cityProfile.treeSpecies.length],
         });
       }
     }
@@ -417,63 +432,65 @@ export function buildStreetEnvironmentForChunk(
     detailObjects.push(shelter);
   }
 
-  // Multi-tier instanced park & street trees with subtle hue variation
+  // Instanced trunks plus separate plane, conifer, birch and ornamental canopy silhouettes.
   if (treePlacements.length > 0) {
-    const trunkMats: THREE.Matrix4[] = [];
-    const crownMatsA: THREE.Matrix4[] = [];
-    const crownMatsB: THREE.Matrix4[] = [];
-    const crownCols: THREE.Color[] = [];
+    const trunkMatrices: THREE.Matrix4[] = [];
+    const canopyMatrices: Record<CityTreeSpecies, THREE.Matrix4[]> = {
+      plane: [], conifer: [], birch: [], ornamental: [],
+    };
+    const canopyColors: Record<CityTreeSpecies, THREE.Color[]> = {
+      plane: [], conifer: [], birch: [], ornamental: [],
+    };
 
     for (const tp of treePlacements) {
       _q.identity();
       _p.set(tp.x, 1.55 * tp.scale, tp.z);
-      _s.set(tp.scale, tp.scale, tp.scale);
+      _s.set(tp.species === 'conifer' ? 0.78 : 1, tp.species === 'conifer' ? 1.18 : 1, tp.species === 'conifer' ? 0.78 : 1);
       _m.compose(_p, _q, _s);
-      trunkMats.push(_m.clone());
+      trunkMatrices.push(_m.clone());
 
-      _p.set(tp.x, 3.85 * tp.scale, tp.z);
-      _s.set(tp.scale, tp.scale * 0.92, tp.scale);
+      const color = new THREE.Color(tp.species === 'conifer' ? 0x284234 : 0x2d452f);
+      color.offsetHSL(tp.tint * 0.45, 0, tp.tint);
+      canopyColors[tp.species].push(color);
+      const crownY = tp.species === 'conifer' ? 3.55 : tp.species === 'birch' ? 3.45 : 3.85;
+      _p.set(tp.x, crownY * tp.scale, tp.z);
+      _s.set(tp.species === 'conifer' ? tp.scale * 0.88 : tp.scale,
+        tp.species === 'conifer' ? tp.scale * 1.22 : tp.scale * 0.92,
+        tp.species === 'conifer' ? tp.scale * 0.88 : tp.scale);
       _m.compose(_p, _q, _s);
-      crownMatsA.push(_m.clone());
-
-      _p.set(tp.x + 0.85 * tp.scale, 4.45 * tp.scale, tp.z + 0.35 * tp.scale);
-      _s.set(tp.scale * 0.72, tp.scale * 0.68, tp.scale * 0.72);
-      _m.compose(_p, _q, _s);
-      crownMatsB.push(_m.clone());
-
-      const c = new THREE.Color(0x2d452f);
-      c.offsetHSL(tp.tint * 0.4, 0, tp.tint);
-      crownCols.push(c);
+      canopyMatrices[tp.species].push(_m.clone());
     }
 
-    const tInst = buildInstancedTransformList(
-      new THREE.CylinderGeometry(0.18, 0.32, 3.1, 7),
+    const trunk = buildInstancedTransformList(
+      new THREE.CylinderGeometry(0.16, 0.29, 3.1, 7),
       materials.bark,
-      trunkMats,
+      trunkMatrices,
       'trees-trunk',
       undefined,
       options.castShadows
     );
-    const cInstA = buildInstancedTransformList(
-      new THREE.IcosahedronGeometry(1.8, 1),
-      materials.foliageDark,
-      crownMatsA,
-      'trees-crown-main',
-      crownCols,
-      options.castShadows
-    );
-    const cInstB = buildInstancedTransformList(
-      new THREE.IcosahedronGeometry(1.5, 1),
-      materials.foliageMid,
-      crownMatsB,
-      'trees-crown-side',
-      crownCols
-    );
-    for (const inst of [tInst, cInstA, cInstB]) {
-      if (inst) {
-        group.add(inst);
-        detailObjects.push(inst);
+    if (trunk) { group.add(trunk); detailObjects.push(trunk); }
+
+    const geometryBySpecies: Record<CityTreeSpecies, THREE.BufferGeometry> = {
+      plane: new THREE.IcosahedronGeometry(1.8, 1),
+      conifer: new THREE.ConeGeometry(1.7, 3.8, 8),
+      birch: new THREE.SphereGeometry(1.55, 9, 7),
+      ornamental: new THREE.DodecahedronGeometry(1.55, 1),
+    };
+    for (const species of ['plane', 'conifer', 'birch', 'ornamental'] as const) {
+      if (canopyMatrices[species].length === 0) {
+        geometryBySpecies[species].dispose();
+        continue;
       }
+      const canopy = buildInstancedTransformList(
+        geometryBySpecies[species],
+        species === 'conifer' ? materials.foliageDark : materials.foliageMid,
+        canopyMatrices[species],
+        `trees-${species}-canopy`,
+        canopyColors[species],
+        options.castShadows
+      );
+      if (canopy) { group.add(canopy); detailObjects.push(canopy); }
     }
   }
 

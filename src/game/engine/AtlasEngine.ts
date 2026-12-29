@@ -45,7 +45,9 @@ import { createWorldMaterialLibrary, type WorldMaterialLibrary } from '../world/
 import { createSkyDome, type SkyDomeController } from '../world/skyAtmosphere';
 import { buildBuildingsForChunk, type BuildingVisualRecord } from '../world/buildingGenerator';
 import { buildStreetEnvironmentForChunk } from '../world/streetEnvironment';
+import { buildTerrainForChunk } from '../world/terrainGenerator';
 import { advanceGameTimeMinutes, computeAtmosphereState, resolveEffectiveGraphics } from '../world/graphicsConfig';
+import { getCityNpcName } from '../world/cityIdentity';
 import { AssetPipeline } from '../assets/assetPipeline';
 import {
   type ArticulatedHuman,
@@ -938,7 +940,9 @@ export class AtlasEngine {
       rlDedup.unique,
       gDedup.unique,
       wDedup.unique,
-      false
+      false,
+      chunk.city,
+      undefined
     );
     this.exteriorGroup.add(chunkGroup);
     this.loadedChunkGroups.set(chunk.chunkId, chunkGroup);
@@ -978,8 +982,27 @@ export class AtlasEngine {
     railways: WorldChunkData['railways'],
     greenAreas: WorldChunkData['greenAreas'],
     waterAreas: WorldChunkData['waterAreas'],
-    spawnLampLights: boolean
+    spawnLampLights: boolean,
+    cityName: string,
+    terrain: WorldChunkData['terrain']
   ): void {
+    // Live settlement sectors may carry a real DEM grid. Roads and building
+    // plots are flattened in the terrain mesh to keep the existing navigation,
+    // collision and door-height systems aligned to the authored street plane.
+    if (terrain) {
+      const terrainResult = buildTerrainForChunk(
+        terrain,
+        roads,
+        buildings,
+        this.materials.grass,
+        36
+      );
+      if (terrainResult) {
+        targetGroup.add(terrainResult.group);
+        this.detailObjects.push(terrainResult.group);
+      }
+    }
+
     // Green parks from real OSM polygons
     for (const area of greenAreas) {
       if (!area.footprint || area.footprint.length < 3) continue;
@@ -1053,6 +1076,8 @@ export class AtlasEngine {
     const streets = buildStreetEnvironmentForChunk(roads, buildings, greenAreas, this.materials, {
       castShadows: !this.isSoftwareGl && this.settings.shadowQuality !== 'off',
       spawnLampLights,
+      cityName,
+      regionId,
     });
     targetGroup.add(streets.group);
     this.streetVisualBatches.push({
@@ -1086,7 +1111,8 @@ export class AtlasEngine {
       buildings,
       regionId,
       this.materials,
-      !this.isSoftwareGl && this.settings.shadowQuality !== 'off'
+      !this.isSoftwareGl && this.settings.shadowQuality !== 'off',
+      cityName
     );
     targetGroup.add(built.group);
     if (built.visualRecords.length > 0) {
@@ -1181,7 +1207,9 @@ export class AtlasEngine {
       rlDedup.unique,
       gDedup.unique,
       wDedup.unique,
-      true
+      true,
+      chunk.city,
+      chunk.terrain
     );
     this.exteriorGroup.add(primaryGroup);
     this.loadedChunkGroups.set(chunk.chunkId, primaryGroup);
@@ -1406,10 +1434,18 @@ export class AtlasEngine {
       const roleSpec = this.npcSim.pickRoleForSpawn(chunk, i);
       const coatColor = coatPalette[i % coatPalette.length];
       const hairColor = hairPalette[i % hairPalette.length];
+      const trouserPalette = [0x17181b, 0x2a2928, 0x343238, 0x202a31, 0x3c3832];
+      const skinPalette = [0xd8b499, 0xc99d7c, 0xe0bda0, 0xb78363, 0xe6c9ad, 0x9f7057];
+      const accentPalette = [0xc6a667, 0x8796a5, 0x9c6d63, 0x657c6d, 0xa9a194];
+      const trouserColor = trouserPalette[(i * 3 + chunk.city.length) % trouserPalette.length];
+      const skinColor = skinPalette[(i * 5 + chunk.chunkId.length) % skinPalette.length];
+      const accentColor = accentPalette[(i * 7 + chunk.city.length) % accentPalette.length];
       const rig = createHumanRig({
         coatColor,
-        trouserColor: 0x17181b,
+        trouserColor,
+        skinColor,
         hairColor,
+        accentColor,
         contactShadowTex: this.materials.contactShadow,
       });
       this.apply100StyleMocapToRig(rig);
@@ -1419,21 +1455,12 @@ export class AtlasEngine {
       const civId = `civ-${chunk.chunkId}-${i}`;
       const entity: NpcEntityState = {
         id: civId,
-        name:
-          roleSpec.category === 'office'
-            ? 'Civil Servant'
-            : roleSpec.category === 'commercial'
-              ? 'Local Trader'
-              : roleSpec.category === 'service'
-                ? 'Night Watchman'
-                : chunk.regionId === 'scotland'
-                  ? 'Edinburgh Resident'
-                  : 'London Pedestrian',
+        name: getCityNpcName(chunk.city, chunk.regionId, i),
         role: roleSpec.role,
         category: roleSpec.category,
         isImportant: false,
         chunkId: chunk.chunkId,
-        appearance: { coatColor, trouserColor: 0x17181b, skinColor: 0xd8b499, hairColor },
+        appearance: { coatColor, trouserColor, skinColor, hairColor, accentColor },
         x: sx,
         z: sz,
         yaw: 0,
@@ -1479,7 +1506,7 @@ export class AtlasEngine {
         id: civId,
         name: entity.name,
         role: entity.role,
-        greeting: getRegionNpcGreeting(chunk.regionId, roleSpec.role),
+        greeting: getRegionNpcGreeting(chunk.regionId, roleSpec.role, chunk.city),
         rig,
         x: sx,
         z: sz,
@@ -1903,7 +1930,7 @@ export class AtlasEngine {
   }
 
   public enterBuilding(building: OsmBuilding): void {
-    const layout = generateInteriorLayout(building, this.activeChunk.chunkId);
+    const layout = generateInteriorLayout(building, this.activeChunk.chunkId, this.activeChunk.city, this.activeChunk.regionId);
     const returnX = this.player.x;
     const returnZ = this.player.z;
 

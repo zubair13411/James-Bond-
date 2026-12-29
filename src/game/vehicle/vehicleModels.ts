@@ -175,8 +175,9 @@ export function createArticulatedVehicleRig(
 
   const isHatch = vehicle.category === 'hatchback';
   const isTaxi = vehicle.category === 'taxi';
-  const bodyLen = isHatch ? 3.95 : isTaxi ? 4.58 : 4.55;
-  const bodyWidth = isHatch ? 1.78 : isTaxi ? 1.94 : 1.9;
+  const isVan = vehicle.modelId === 'service-van';
+  const bodyLen = isVan ? 4.72 : isHatch ? 3.95 : isTaxi ? 4.58 : 4.55;
+  const bodyWidth = isVan ? 1.92 : isHatch ? 1.78 : isTaxi ? 1.94 : 1.9;
   const wheelRadius = vehicle.physics.wheelRadiusMeters;
   const axleZFront = -bodyLen * 0.315;
   const axleZRear = bodyLen * 0.315;
@@ -224,9 +225,9 @@ export function createArticulatedVehicleRig(
   );
   rearBumper.position.set(0, 0.38, bodyLen * 0.5 + 0.03);
 
-  const cabinLen = isHatch ? 2.15 : isTaxi ? 2.35 : 2.15;
-  const cabinZ = isHatch ? 0.28 : 0.14;
-  const cabinHeight = isTaxi ? 0.62 : 0.52;
+  const cabinLen = isVan ? 2.25 : isHatch ? 2.15 : isTaxi ? 2.35 : 2.15;
+  const cabinZ = isVan ? -0.42 : isHatch ? 0.28 : 0.14;
+  const cabinHeight = isVan ? 0.88 : isTaxi ? 0.62 : 0.52;
   const cabin = new THREE.Mesh(
     trackGeo(new THREE.BoxGeometry(bodyWidth * 0.84, cabinHeight, cabinLen)),
     bodyMat
@@ -276,6 +277,20 @@ export function createArticulatedVehicleRig(
     domeMat
   );
   interiorDomeLight.position.set(0, 0.83 + cabinHeight - 0.03, cabinZ);
+
+  if (isVan) {
+    const cargoBody = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(bodyWidth * 0.82, 1.08, 1.9)),
+      bodyMat
+    );
+    cargoBody.position.set(0, 1.13, 1.15);
+    cargoBody.castShadow = true;
+    const roofRailA = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.055, 0.07, 1.45)), trimMat);
+    roofRailA.position.set(-bodyWidth * 0.27, 1.76, 1.12);
+    const roofRailB = roofRailA.clone();
+    roofRailB.position.x = bodyWidth * 0.27;
+    chassisTiltGroup.add(cargoBody, roofRailA, roofRailB);
+  }
 
   chassisTiltGroup.add(
     lowerBody,
