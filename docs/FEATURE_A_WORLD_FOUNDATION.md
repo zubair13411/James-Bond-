@@ -14,6 +14,7 @@ This feature branch extends the current Project Atlas rendering engine without r
 - Road selection now measures distance to each polyline segment, not only its vertices. This prevents a valid road crossing the target point from being rejected simply because its endpoints are far away.
 - Category-specific procedural fallback objects for lamps, trees, benches, bollards, sedans, generic building shells and hotel bedroom furnishings. Imported GLB load errors and fallback provenance are retained in object metadata instead of disappearing silently.
 - Interior templates now include an underground concourse for mapped station buildings plus authored safehouse and private members’ lounge layouts, with props and NPC roles; `game:interior` tags can select the fictional templates in a custom world release.
+- The shared world material library now includes a tiled PBR fabric-weave set. Interior rooms reuse PBR wood, stone, plaster and fabric families for floors, walls, timber furniture and upholstery; cloned materials keep per-room color/roughness changes isolated while shared textures remain engine-owned.
 - Regression tests for fallback geometry, simulated remote asset failure, London landmarks, bridge presence, moving transport, PBR DataTexture presence and enterable interior layout generation.
 - Explicit London texture disposal on chunk reload and engine shutdown.
 
