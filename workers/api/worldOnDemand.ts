@@ -1,4 +1,5 @@
-import type { RegionId, WorldChunkData } from '../../src/shared/types/atlas';
+import type { RegionId, WorldChunkData, WorldTerrainGrid } from '../../src/shared/types/atlas';
+import { projectToLocalMeters, selectProjectionForLocation } from '../../src/geospatial/projections';
 import {
   convertFeaturesToWorldChunk,
   validateWorldChunkData,
@@ -36,6 +37,100 @@ function isClosedWay(points: Array<[number, number]>): boolean {
   const first = points[0];
   const last = points[points.length - 1];
   return Math.abs(first[0] - last[0]) < 1e-7 && Math.abs(first[1] - last[1]) < 1e-7;
+}
+
+const TERRAIN_GRID_COLUMNS = 10;
+const TERRAIN_GRID_ROWS = 10;
+const MAX_TERRAIN_POINTS_PER_REQUEST = 100;
+
+/**
+ * Samples a coarse but real Great Britain terrain surface from EU-DEM (25 m)
+ * with SRTM 30 m fallback. The upstream public service allows at most 100
+ * locations per request, so a 10x10 grid stays within its documented cap.
+ * Failure is non-fatal: the OSM sector remains playable and uses its flat
+ * ground fallback instead of inventing elevation values.
+ */
+export async function fetchTerrainElevationGrid(
+  bounds: { south: number; west: number; north: number; east: number },
+  origin: { lat: number; lon: number },
+  fetcher: typeof fetch = fetch
+): Promise<WorldTerrainGrid | null> {
+  const columns = TERRAIN_GRID_COLUMNS;
+  const rows = TERRAIN_GRID_ROWS;
+  const locations: Array<{ lat: number; lon: number }> = [];
+  for (let row = 0; row < rows; row++) {
+    const lat = bounds.south + ((bounds.north - bounds.south) * row) / (rows - 1);
+    for (let column = 0; column < columns; column++) {
+      const lon = bounds.west + ((bounds.east - bounds.west) * column) / (columns - 1);
+      locations.push({ lat, lon });
+    }
+  }
+  if (locations.length > MAX_TERRAIN_POINTS_PER_REQUEST) return null;
+
+  const query = locations.map((point) => `${point.lat.toFixed(6)},${point.lon.toFixed(6)}`).join('|');
+  const url = `https://api.opentopodata.org/v1/eudem25m,srtm30m?locations=${encodeURIComponent(query)}&interpolation=bilinear`;
+  let response: Response;
+  try {
+    response = await fetcher(url, {
+      method: 'GET',
+      headers: { Accept: 'application/json' },
+      signal: AbortSignal.timeout(12_000),
+    });
+  } catch {
+    return null;
+  }
+  if (!response.ok) return null;
+
+  let payload: { status?: string; results?: Array<{ elevation?: number | null }> };
+  try {
+    payload = await response.json() as { status?: string; results?: Array<{ elevation?: number | null }> };
+  } catch {
+    return null;
+  }
+  if (payload.status !== 'OK' || !Array.isArray(payload.results) || payload.results.length !== locations.length) {
+    return null;
+  }
+
+  const rawElevations = payload.results.map((result) =>
+    typeof result.elevation === 'number' && Number.isFinite(result.elevation) ? result.elevation : null
+  );
+  const validElevations = rawElevations.filter((value): value is number => value !== null);
+  if (validElevations.length < Math.ceil(locations.length * 0.75)) return null;
+
+  // Fill isolated NODATA cells with the nearest valid sampled elevation. This
+  // smooths small coastal gaps but never fabricates a complete missing grid.
+  const elevations = rawElevations.map((value, index) => {
+    if (value !== null) return value;
+    const row = Math.floor(index / columns);
+    const column = index % columns;
+    let nearest: { value: number; distance: number } | null = null;
+    for (let candidate = 0; candidate < rawElevations.length; candidate++) {
+      const candidateValue = rawElevations[candidate];
+      if (candidateValue === null) continue;
+      const candidateRow = Math.floor(candidate / columns);
+      const candidateColumn = candidate % columns;
+      const distance = Math.hypot(row - candidateRow, column - candidateColumn);
+      if (!nearest || distance < nearest.distance) nearest = { value: candidateValue, distance };
+    }
+    return nearest?.value ?? validElevations[0];
+  });
+
+  const projection = selectProjectionForLocation(origin.lat, origin.lon);
+  const points = locations.map((location, index) => {
+    const local = projectToLocalMeters(location.lat, location.lon, origin.lat, origin.lon, projection);
+    return { x: local.x, z: local.z, elevationM: elevations[index] };
+  });
+  const sorted = [...validElevations].sort((a, b) => a - b);
+  const referenceElevationM = sorted[Math.floor(sorted.length * 0.15)] ?? sorted[0];
+
+  return {
+    columns,
+    rows,
+    points,
+    source: 'EU-DEM 25m with SRTM 30m fallback via OpenTopoData',
+    referenceElevationM,
+    verticalAccuracyM: 7,
+  };
 }
 
 /**
@@ -221,6 +316,11 @@ out body geom;`;
     osmTimestamp: new Date().toISOString(),
     enforceBoundsOwnership: true,
   });
+
+  // Elevation is an optional second data source; a DEM outage must not block
+  // the real OSM streets and buildings from loading.
+  const terrain = await fetchTerrainElevationGrid(bounds, converted.chunk.origin, fetcher);
+  if (terrain) converted.chunk.terrain = terrain;
 
   const validation = validateWorldChunkData(converted.chunk);
   if (!validation.valid) {
