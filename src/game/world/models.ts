@@ -793,7 +793,9 @@ export function solveTwoBoneArmIK(
   const delta = targetLocal.clone().sub(shoulderLocal);
   const distanceRaw = delta.length();
   const upperLength = Math.max(0.05, forearm.position.length());
-  const lowerLength = Math.max(0.05, hand.position.length());
+  // The hand's visual mesh is converted to root bind space when skinned.
+  // Its anatomical wrist offset remains the rig's authored 0.29m segment.
+  const lowerLength = 0.29;
   const minimumReach = Math.abs(upperLength - lowerLength) + 0.002;
   const maximumReach = upperLength + lowerLength - 0.002;
   const distance = THREE.MathUtils.clamp(distanceRaw, minimumReach, maximumReach);
