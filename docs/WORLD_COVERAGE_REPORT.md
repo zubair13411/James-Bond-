@@ -12,7 +12,7 @@ Updated: 2026-12-29 (Living World Phase F)
 | UK Settlements Directory | England & Scotland | `INDEXED + ON-DEMAND SECTORS` | Source directory contains 745 settlement records (519 England, 226 Scotland); 260 markers are bundled and searchable. A new map-click action can request a live local OSM sector at any point inside the current England/Scotland outlines. |
 | Multi-District Real OSM Chunks | 8 districts (5 England, 3 Scotland) | `IMPLEMENTED AND VERIFIED` | Real Overpass OSM footprints, roads, railways, green areas, water features, and POIs bundled for testing, streaming, and regression. |
 | Procedural Building Interiors | 7 templates | `IMPLEMENTED + CITY-AWARE` | Fictional procedural layouts generated from real OSM footprints. Phase F adds regional palettes and deterministic décor. Clear in-game disclaimer remains shown upon entry; layouts are not surveyed floor plans. |
-| Real-World DEM Elevation | On-demand local sectors | `ON-DEMAND, OPTIONAL` | Live sectors request a 10×10 elevation sample grid from OpenTopoData (EU-DEM 25m, SRTM 30m fallback), then create a subdivided terrain mesh. Road/building plots are flattened to the existing gameplay plane. If the external DEM provider is unavailable, the sector still loads with flat ground. Bundled eight sample chunks still have no baked DEM, and no full-country terrain archive is published. |
+| Real-World DEM Elevation | 8 bundled districts + on-demand sectors | `8/8 BAKED + ON-DEMAND` | All eight bundled chunks now contain 10×10 real EU-DEM 25m grids (800 samples total), fetched live through OpenTopoData on 2026-12-29 and build-verified. On-demand sectors continue to request EU-DEM 25m with SRTM 30m fallback. Terrain is interpolated to a 37×37 mesh; roads/building plots remain flattened to the gameplay plane. No full-country terrain archive is published. |
 
 ## 2. Exact Verified District Counts
 
@@ -63,7 +63,7 @@ All geographic source data derives from © OpenStreetMap contributors, licensed 
 - The grid is interpolated into a 37×37 vertex terrain mesh. Real OSM road and building plots are flattened to the existing gameplay plane so current navigation and collision systems remain aligned; undeveloped areas retain relief.
 - Actual dataset labels are recorded. The documented ±7 m vertical accuracy is attached only when all returned samples are EU-DEM; fallback SRTM samples do not inherit that figure.
 - DEM request failure is non-fatal: the OSM sector remains playable with the flat-ground fallback.
-- Public-service availability and quotas are external dependencies; this is not a baked or guaranteed national DEM archive.
+- Public-service availability and quotas are external dependencies; this is not a guaranteed national DEM archive. The eight packaged sample chunks have separate baked 10×10 EU-DEM grids (800 samples total).
 
 ### Distinct city identities
 - City profiles now cover London, Edinburgh, Manchester, Glasgow, York, Bourton-on-the-Water/Cotswolds and Inverness, plus regional English/Scottish fallbacks.
@@ -76,7 +76,7 @@ All geographic source data derives from © OpenStreetMap contributors, licensed 
 - The 47 England Geofabrik extracts and 5 Scotland bands are not yet processed into full-country PMTiles; R2 is not provisioned for publishing a national archive.
 - Live sector interiors are still fictional procedural layouts based on building footprints, not verified real-world floorplans.
 - Facades and props use procedural geometry and material palettes, not full photogrammetry or scanned asset libraries.
-- There is no persistent cache of all fetched local sectors and no guarantee that the public Overpass/DEM services will always respond.
+- Validated on-demand sectors can persist in Workers KV for seven days (1 GB total namespace capacity; 25 MiB maximum value). This is a bounded cache, not a permanent archive of every sector; public Overpass/DEM services can still rate-limit or be unavailable.
 - Visual gameplay QA still requires a real WebGL-capable browser. CI verifies code, unit tests and production build, but does not prove GPU rendering on every device.
 
 ## 6. Source and service notes
