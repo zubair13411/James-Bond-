@@ -242,7 +242,9 @@ export type MissionStatus =
 export type MissionTrigger =
   | 'arrive-chunk'
   | 'enter-building'
-  | 'talk-npc';
+  | 'talk-npc'
+  | 'collect-evidence'
+  | 'solve-puzzle';
 
 export interface MissionObjective {
   id: string;
