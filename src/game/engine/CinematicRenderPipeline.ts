@@ -5,6 +5,11 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { BokehPass } from 'three/addons/postprocessing/BokehPass.js';
+import {
+  ScreenSpaceRaymarchPass,
+  VelocityBufferPass,
+  VelocityMotionBlurPass,
+} from './AdvancedRendering';
 
 /**
  * Cinematic WebGL post-processing chain.
@@ -16,6 +21,9 @@ export class CinematicPostProcessing {
   private readonly bloomPass: UnrealBloomPass;
   private readonly dofPass: BokehPass;
   private readonly vignettePass: ShaderPass;
+  private readonly raymarchPass: ScreenSpaceRaymarchPass;
+  private readonly velocityPass: VelocityBufferPass;
+  private readonly motionBlurPass: VelocityMotionBlurPass;
 
   constructor(
     renderer: THREE.WebGLRenderer,
@@ -26,6 +34,13 @@ export class CinematicPostProcessing {
   ) {
     this.composer = new EffectComposer(renderer);
     this.composer.addPass(new RenderPass(scene, camera));
+    const perspectiveCamera = camera as THREE.PerspectiveCamera;
+    this.raymarchPass = new ScreenSpaceRaymarchPass(scene, perspectiveCamera, width, height);
+    this.composer.addPass(this.raymarchPass);
+    this.velocityPass = new VelocityBufferPass(scene, perspectiveCamera, width, height);
+    this.composer.addPass(this.velocityPass);
+    this.motionBlurPass = new VelocityMotionBlurPass(this.velocityPass.velocityTarget.texture);
+    this.composer.addPass(this.motionBlurPass);
 
 
     this.bloomPass = new UnrealBloomPass(
@@ -122,6 +137,22 @@ export class CinematicPostProcessing {
     this.composer.setPixelRatio(renderer.getPixelRatio());
   }
 
+  setAtmosphere(fogColor: number, volumetricDensity: number, smokeDensity = 0): void {
+    this.raymarchPass.setAtmosphere(fogColor, volumetricDensity, smokeDensity);
+  }
+
+  setSmokeSources(positions: readonly THREE.Vector3[]): void {
+    this.raymarchPass.setSmokeSources(positions);
+  }
+
+  setSunDirection(direction: THREE.Vector3): void {
+    this.raymarchPass.setSunDirection(direction);
+  }
+
+  setMotionBlurIntensity(intensity: number): void {
+    this.motionBlurPass.setIntensity(intensity);
+  }
+
   setSunPosition(u: number, v: number, intensity: number): void {
     const uniforms = this.vignettePass.uniforms;
     (uniforms.uSunUv.value as THREE.Vector2).set(
@@ -142,6 +173,8 @@ export class CinematicPostProcessing {
   setQuality(preset: 'LOW' | 'MEDIUM' | 'HIGH' | 'ULTRA'): void {
     const uniforms = this.vignettePass.uniforms;
     this.dofPass.enabled = preset === 'ULTRA';
+    this.raymarchPass.setQuality(preset);
+    this.motionBlurPass.setQuality(preset);
     if (preset === 'LOW') {
       uniforms.uSunShaftStrength.value = 0;
       this.bloomPass.enabled = false;
@@ -185,10 +218,14 @@ export class CinematicPostProcessing {
 
   render(deltaSeconds: number): void {
     this.vignettePass.uniforms.uTime.value += Math.max(0, deltaSeconds);
+    this.raymarchPass.setTime(this.vignettePass.uniforms.uTime.value);
     this.composer.render(deltaSeconds);
   }
 
   dispose(): void {
+    this.raymarchPass.dispose();
+    this.velocityPass.dispose();
+    this.motionBlurPass.dispose();
     this.bloomPass.dispose();
     (this.dofPass as unknown as { dispose?: () => void }).dispose?.();
     (this.vignettePass.material as THREE.Material).dispose();
