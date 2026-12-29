@@ -213,6 +213,8 @@ export class AtlasEngine {
   private highDetailBuildingTemplate: THREE.Object3D | null = null;
   private highDetailLondonLandmarkTemplate: THREE.Object3D | null = null;
   private highDetailLondonEyeTemplate: THREE.Object3D | null = null;
+  private highDetailBuckinghamTemplate: THREE.Object3D | null = null;
+  private highDetailVauxhallTemplate: THREE.Object3D | null = null;
   private highDetailTowerBridgeTemplate: THREE.Object3D | null = null;
   private highDetailHotelRoomTemplate: THREE.Object3D | null = null;
   private highDetailStreetLampTemplate: THREE.Object3D | null = null;
@@ -1216,6 +1218,8 @@ export class AtlasEngine {
     if (this.londonEnvironment) {
       this.exteriorGroup.add(this.londonEnvironment.group);
       this.attachPhotorealisticLondonLandmark();
+      this.attachPhotorealisticBuckinghamPalace();
+      this.attachPhotorealisticVauxhallHeadquarters();
       this.attachPhotorealisticLondonEye();
       this.attachPhotorealisticTowerBridge();
     }
@@ -2677,6 +2681,8 @@ export class AtlasEngine {
       'vehicle-realistic-modern-sedan',
       'building-realistic-city',
       'landmark-elizabeth-tower',
+      'landmark-buckingham-palace',
+      'landmark-vauxhall-headquarters',
       'landmark-london-eye',
       'landmark-tower-bridge',
       'interior-hotel-room',
@@ -2733,6 +2739,10 @@ export class AtlasEngine {
         this.highDetailBuildingTemplate = result.object;
       } else if (result.id === 'landmark-elizabeth-tower' && result.source === 'gltf') {
         this.highDetailLondonLandmarkTemplate = result.object;
+      } else if (result.id === 'landmark-buckingham-palace' && result.source === 'gltf') {
+        this.highDetailBuckinghamTemplate = result.object;
+      } else if (result.id === 'landmark-vauxhall-headquarters' && result.source === 'gltf') {
+        this.highDetailVauxhallTemplate = result.object;
       } else if (result.id === 'landmark-london-eye' && result.source === 'gltf') {
         this.highDetailLondonEyeTemplate = result.object;
       } else if (result.id === 'landmark-tower-bridge' && result.source === 'gltf') {
@@ -2749,6 +2759,8 @@ export class AtlasEngine {
     this.attachPhotorealisticNpcVisuals();
     this.attachPhotorealisticBuildingAssets();
     this.attachPhotorealisticLondonLandmark();
+    this.attachPhotorealisticBuckinghamPalace();
+    this.attachPhotorealisticVauxhallHeadquarters();
     this.attachPhotorealisticLondonEye();
     this.attachPhotorealisticTowerBridge();
     this.attachPhotorealisticStreetAssets();
@@ -2848,6 +2860,40 @@ export class AtlasEngine {
     visual.position.copy(placeholder.position);
     visual.rotation.copy(placeholder.rotation);
     visual.userData.assetId = 'landmark-elizabeth-tower';
+    visual.userData.assetSource = 'generated-original-glb';
+    visual.userData.visualFidelity = 'imported-pbr-glb';
+    placeholder.userData.highDetailAssetMounted = true;
+    placeholder.visible = false;
+    this.londonEnvironment.group.add(visual);
+  }
+
+  private attachPhotorealisticBuckinghamPalace(): void {
+    if (!this.londonEnvironment || !this.highDetailBuckinghamTemplate) return;
+    const placeholder = this.londonEnvironment.group.getObjectByName('buckingham-palace') as THREE.Group | undefined;
+    if (!placeholder || placeholder.userData.highDetailAssetMounted) return;
+    const visual = this.createNormalizedAssetVisual(this.highDetailBuckinghamTemplate, 39.5);
+    if (visual.children.length === 0) return;
+    visual.name = 'high-detail-buckingham-palace';
+    visual.position.copy(placeholder.position);
+    visual.rotation.copy(placeholder.rotation);
+    visual.userData.assetId = 'landmark-buckingham-palace';
+    visual.userData.assetSource = 'generated-original-glb';
+    visual.userData.visualFidelity = 'imported-pbr-glb';
+    placeholder.userData.highDetailAssetMounted = true;
+    placeholder.visible = false;
+    this.londonEnvironment.group.add(visual);
+  }
+
+  private attachPhotorealisticVauxhallHeadquarters(): void {
+    if (!this.londonEnvironment || !this.highDetailVauxhallTemplate) return;
+    const placeholder = this.londonEnvironment.group.getObjectByName('mi6-headquarters') as THREE.Group | undefined;
+    if (!placeholder || placeholder.userData.highDetailAssetMounted) return;
+    const visual = this.createNormalizedAssetVisual(this.highDetailVauxhallTemplate, 53.5);
+    if (visual.children.length === 0) return;
+    visual.name = 'high-detail-vauxhall-headquarters';
+    visual.position.copy(placeholder.position);
+    visual.rotation.copy(placeholder.rotation);
+    visual.userData.assetId = 'landmark-vauxhall-headquarters';
     visual.userData.assetSource = 'generated-original-glb';
     visual.userData.visualFidelity = 'imported-pbr-glb';
     placeholder.userData.highDetailAssetMounted = true;
