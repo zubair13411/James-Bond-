@@ -5,6 +5,7 @@ import { getCityIdentityProfile, getCityNpcName, getCityPedestrianRole } from '.
 import { fetchNearbyOsmChunk, fetchTerrainElevationGrid, NearbyOsmChunkError } from '../../../workers/api/worldOnDemand';
 import { buildTerrainForChunk } from '../../game/world/terrainGenerator';
 import { buildSectorCacheKey, readWorldSectorCache, writeWorldSectorCache, WORLD_SECTOR_CACHE_TTL_SECONDS } from '../../../workers/api/sectorCache';
+import { isValidBakedTerrainGrid } from '../../../scripts/geography/bake-bundled-dem';
 
 const edinburghElements = [
   {
@@ -319,4 +320,23 @@ test('persistent world-sector cache validates records and writes only valid boun
 
   storedValue = JSON.stringify({ chunkId: 'invalid', regionId: 'outside' });
   assert.equal(await readWorldSectorCache(kv, 'sector:test'), null);
+});
+
+
+test('baked DEM validation requires a complete finite 10x10 elevation grid', () => {
+  const valid = {
+    columns: 10,
+    rows: 10,
+    source: 'EU-DEM 25m via OpenTopoData',
+    referenceElevationM: 12,
+    points: Array.from({ length: 100 }, (_, index) => ({
+      x: index % 10,
+      z: Math.floor(index / 10),
+      elevationM: 10 + index / 10,
+    })),
+  };
+  assert.equal(isValidBakedTerrainGrid(valid), true);
+  assert.equal(isValidBakedTerrainGrid({ ...valid, points: valid.points.slice(0, 99) }), false);
+  assert.equal(isValidBakedTerrainGrid({ ...valid, points: valid.points.map((point, index) => index === 0 ? { ...point, elevationM: Number.NaN } : point) }), false);
+  assert.equal(isValidBakedTerrainGrid({ ...valid, source: '' }), false);
 });
