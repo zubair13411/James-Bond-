@@ -10,7 +10,7 @@
  * fake geometry, deduplicate concurrent in-flight requests, and respect AbortSignal.
  */
 
-import type { UkSettlement, WorldChunkData } from '../shared/types/atlas';
+import type { RegionId, WorldChunkData } from '../shared/types/atlas';
 import { validateWorldChunkData } from './ingestion';
 import type {
   ChunkManifestEntry,
@@ -32,8 +32,16 @@ import {
 const liveSettlementChunkCache = new Map<string, WorldChunkData>();
 const liveSettlementChunkFlights = new Map<string, Promise<WorldChunkData>>();
 
-/** Requests a small, real OSM gameplay sector centred on an indexed settlement. */
-export async function fetchSettlementWorldChunk(settlement: UkSettlement): Promise<WorldChunkData> {
+export interface WorldSectorLocation {
+  id: string;
+  name: string;
+  region: RegionId;
+  lat: number;
+  lon: number;
+}
+
+/** Requests a small, real OSM gameplay sector centred on a real UK map coordinate. */
+export async function fetchSettlementWorldChunk(settlement: WorldSectorLocation): Promise<WorldChunkData> {
   const cached = liveSettlementChunkCache.get(settlement.id);
   if (cached) return cached;
   const current = liveSettlementChunkFlights.get(settlement.id);
