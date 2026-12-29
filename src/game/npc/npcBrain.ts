@@ -731,6 +731,11 @@ export class NpcSimulationController {
 }
 
 export function getRegionNpcGreeting(regionId: RegionId, role: string, cityName = ''): string {
+  if (!cityName) {
+    return regionId === 'scotland'
+      ? `${role} on the move — brisk air along the Old Town ridge today.`
+      : `${role} passing through central London — steady pace along the main road.`;
+  }
   const city = getCityIdentityProfile(cityName, regionId);
   const greetings: Record<string, string> = {
     london: 'The river traffic is busy today; the streets never seem to slow down.',
