@@ -118,3 +118,44 @@ test('authored safehouse and private lounge tags create distinct, enterable fict
   assert.ok(loungeLayout.npcs.some((npc) => npc.role === 'Private Club Host'));
   assert.ok(!loungeLayout.props.some((prop) => /roulette|poker|betting|slot/i.test(prop.id)));
 });
+
+test('fictional casino-style lounge tags create a detailed non-gambling interior', () => {
+  const report = convertFeaturesToWorldChunk({
+    chunkId: 'england-london-fictional-casino-lounge',
+    regionId: 'england',
+    city: 'London',
+    district: 'Mayfair',
+    displayName: 'Fictional Casino Lounge',
+    bounds: { south: 51.502, west: -0.127, north: 51.505, east: -0.124 },
+    features: [{
+      id: 'way/81005',
+      osmId: 81005,
+      properties: {
+        building: 'commercial',
+        'game:interior': 'casino-lounge',
+        name: 'The Meridian Rooms',
+      },
+      geometry: { type: 'Polygon', coordinates: ring(-0.1256, 51.503) },
+    }],
+    source: 'unit-test',
+    datasetVersion: '1.0.0',
+  });
+
+  assert.equal(report.chunk.buildings.length, 1);
+  const venue = report.chunk.buildings[0];
+  assert.equal(venue.category, 'commercial');
+  assert.equal(venue.interiorTemplate, 'casino-lounge');
+  assert.equal(venue.enterable, true);
+
+  const layout = generateInteriorLayout(venue, report.chunk.chunkId, 'London', 'england');
+  assert.equal(layout.templateId, 'casino-lounge');
+  assert.ok(layout.ceilingHeight >= 5);
+  assert.ok(layout.props.some((prop) => prop.id === 'casino-lounge-host-desk' && prop.kind === 'reception'));
+  assert.ok(layout.props.some((prop) => prop.kind === 'sofa'));
+  assert.ok(layout.props.some((prop) => prop.kind === 'table'));
+  assert.ok(layout.props.some((prop) => prop.kind === 'pillar'));
+  assert.ok(layout.npcs.some((npc) => npc.role === 'Lounge Host'));
+  assert.ok(layout.npcs.some((npc) => npc.role === 'Floor Steward'));
+  assert.ok(!layout.props.some((prop) => /bet|wager|roulette|poker|slot|gambl/i.test(prop.id)));
+  assert.match(layout.disclaimer, /Fictional procedural interior/);
+});
