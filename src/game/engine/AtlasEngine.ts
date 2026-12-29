@@ -215,6 +215,7 @@ export class AtlasEngine {
   private highDetailLondonEyeTemplate: THREE.Object3D | null = null;
   private highDetailBuckinghamTemplate: THREE.Object3D | null = null;
   private highDetailVauxhallTemplate: THREE.Object3D | null = null;
+  private highDetailWestminsterTemplate: THREE.Object3D | null = null;
   private highDetailTowerBridgeTemplate: THREE.Object3D | null = null;
   private highDetailHotelRoomTemplate: THREE.Object3D | null = null;
   private highDetailStreetLampTemplate: THREE.Object3D | null = null;
@@ -2682,6 +2683,7 @@ export class AtlasEngine {
       'building-realistic-city',
       'landmark-elizabeth-tower',
       'landmark-buckingham-palace',
+      'landmark-palace-of-westminster',
       'landmark-vauxhall-headquarters',
       'landmark-london-eye',
       'landmark-tower-bridge',
@@ -2743,6 +2745,8 @@ export class AtlasEngine {
         this.highDetailBuckinghamTemplate = result.object;
       } else if (result.id === 'landmark-vauxhall-headquarters' && result.source === 'gltf') {
         this.highDetailVauxhallTemplate = result.object;
+      } else if (result.id === 'landmark-palace-of-westminster' && result.source === 'gltf') {
+        this.highDetailWestminsterTemplate = result.object;
       } else if (result.id === 'landmark-london-eye' && result.source === 'gltf') {
         this.highDetailLondonEyeTemplate = result.object;
       } else if (result.id === 'landmark-tower-bridge' && result.source === 'gltf') {
@@ -2760,6 +2764,7 @@ export class AtlasEngine {
     this.attachPhotorealisticBuildingAssets();
     this.attachPhotorealisticLondonLandmark();
     this.attachPhotorealisticBuckinghamPalace();
+    this.attachPhotorealisticWestminsterPalace();
     this.attachPhotorealisticVauxhallHeadquarters();
     this.attachPhotorealisticLondonEye();
     this.attachPhotorealisticTowerBridge();
@@ -2877,6 +2882,23 @@ export class AtlasEngine {
     visual.position.copy(placeholder.position);
     visual.rotation.copy(placeholder.rotation);
     visual.userData.assetId = 'landmark-buckingham-palace';
+    visual.userData.assetSource = 'generated-original-glb';
+    visual.userData.visualFidelity = 'imported-pbr-glb';
+    placeholder.userData.highDetailAssetMounted = true;
+    placeholder.visible = false;
+    this.londonEnvironment.group.add(visual);
+  }
+
+  private attachPhotorealisticWestminsterPalace(): void {
+    if (!this.londonEnvironment || !this.highDetailWestminsterTemplate) return;
+    const placeholder = this.londonEnvironment.group.getObjectByName('palace-of-westminster') as THREE.Group | undefined;
+    if (!placeholder || placeholder.userData.highDetailAssetMounted) return;
+    const visual = this.createNormalizedAssetVisual(this.highDetailWestminsterTemplate, 57.6);
+    if (visual.children.length === 0) return;
+    visual.name = 'high-detail-palace-of-westminster';
+    visual.position.copy(placeholder.position);
+    visual.rotation.copy(placeholder.rotation);
+    visual.userData.assetId = 'landmark-palace-of-westminster';
     visual.userData.assetSource = 'generated-original-glb';
     visual.userData.visualFidelity = 'imported-pbr-glb';
     placeholder.userData.highDetailAssetMounted = true;
