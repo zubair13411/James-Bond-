@@ -145,6 +145,7 @@ test('original London street-lamp and park-bench GLBs are generated locally with
 test('London architectural, bedroom and street-furniture manifest entries are same-origin assets', () => {
   const expected = new Map([
     ['building-realistic-city', '/models/london-luxury-hotel.glb'],
+    ['landmark-elizabeth-tower', '/models/london-elizabeth-tower.glb'],
     ['interior-hotel-room', '/models/london-hotel-bedroom-set.glb'],
     ['street-victorian-lamp', '/models/london-victorian-street-lamp.glb'],
     ['street-park-bench', '/models/london-park-bench.glb'],
