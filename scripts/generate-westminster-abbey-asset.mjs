@@ -58,7 +58,7 @@ for(const x of [-43,43]){
   box(STONE,x+side*7.65,y+2.0,0,.2,.2,3.3);
  }
  for(const side of [-1,1])for(const z of [-4.5,4.5]){
-  box(GLASS,x,y??47,z,2.6,3.6,.1);
+  box(GLASS,x,47,z,2.6,3.6,.1);
  }
  box(STONE,x,51.5,0,16,1.5,16);
  box(STEEL,x,53.1,0,13,.4,13);
