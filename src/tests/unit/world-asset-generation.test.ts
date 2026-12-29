@@ -47,3 +47,38 @@ test('original London hotel asset is a valid self-contained GLB 2.0 with PBR mat
   assert.ok(gltf.meshes.every((mesh: { primitives: Array<{ attributes: Record<string, unknown> }> }) => mesh.primitives.length > 0 && mesh.primitives[0].attributes.POSITION !== undefined));
   assert.ok(gltf.buffers[0].byteLength <= binaryLength);
 });
+
+
+test('original London hotel bedroom set is a valid self-contained GLB with multiple furniture materials', () => {
+  const file = path.resolve(process.cwd(), 'public/models/london-hotel-bedroom-set.glb');
+  assert.equal(existsSync(file), true, 'pretest should generate the bedroom set GLB');
+  const bytes = readFileSync(file);
+  assert.ok(bytes.length > 100_000);
+  assert.equal(bytes.readUInt32LE(0), 0x46546c67);
+  assert.equal(bytes.readUInt32LE(4), 2);
+  assert.equal(bytes.readUInt32LE(8), bytes.length);
+  let offset = 12;
+  const jsonLength = bytes.readUInt32LE(offset);
+  assert.equal(bytes.readUInt32LE(offset + 4), 0x4e4f534a);
+  offset += 8;
+  const gltf = JSON.parse(bytes.subarray(offset, offset + jsonLength).toString('utf8').trim()) as {
+    asset: { version: string };
+    meshes: Array<{ primitives: Array<{ attributes: Record<string, unknown> }> }>;
+    materials: Array<{
+      pbrMetallicRoughness?: { baseColorTexture?: unknown; metallicRoughnessTexture?: unknown };
+      normalTexture?: unknown;
+    }>;
+    images: Array<{ bufferView: number; mimeType: string }>;
+    nodes: Array<{ children: number[] }>;
+  };
+  assert.equal(gltf.asset.version, '2.0');
+  assert.ok(gltf.meshes.length >= 4);
+  assert.ok(gltf.materials.length >= 4);
+  assert.equal(gltf.nodes[0].children.length, gltf.meshes.length);
+  assert.ok(gltf.images.length >= gltf.materials.length * 3);
+  assert.ok(gltf.materials.every((material: { pbrMetallicRoughness?: { baseColorTexture?: unknown; metallicRoughnessTexture?: unknown }; normalTexture?: unknown }) =>
+    material.pbrMetallicRoughness?.baseColorTexture &&
+    material.pbrMetallicRoughness?.metallicRoughnessTexture &&
+    material.normalTexture
+  ));
+});
