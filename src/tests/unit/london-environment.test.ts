@@ -93,7 +93,18 @@ describe('London showcase environment', () => {
     assert.ok(pbrMaterials.some((material) => material.map!.repeat.x <= 12));
     assert.ok(pbrMaterials.every((material) => material.normalMap!.repeat.equals(material.map!.repeat)));
     assert.ok(pbrMaterials.every((material) => material.roughnessMap!.repeat.equals(material.map!.repeat)));
+
+    const river = environment.group.getObjectByName('thames-river') as THREE.Mesh;
+    assert.ok(river?.isMesh);
+    const riverMaterial = river.material as THREE.MeshPhysicalMaterial;
+    assert.ok(riverMaterial.normalMap instanceof THREE.DataTexture, 'Thames water should use a generated tiled normal map');
+    assert.ok(riverMaterial.normalMap.repeat.x >= 7 && riverMaterial.normalMap.repeat.y >= 7);
+    let waterTextureDisposed = false;
+    riverMaterial.normalMap.addEventListener('dispose', () => {
+      waterTextureDisposed = true;
+    });
     environment.dispose();
+    assert.equal(waterTextureDisposed, true, 'London water texture must be released on scene disposal');
   });
 
   it('animates the Ferris wheel, river traffic and road bus without recreating the scene', () => {
