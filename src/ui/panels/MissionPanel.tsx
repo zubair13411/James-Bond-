@@ -7,14 +7,16 @@ import { GAME_BRAND } from '../../shared/constants/brand';
 interface MissionPanelProps {
   missions: MissionRecord[];
   onUpdateStatus: (missionId: string, status: MissionStatus) => void;
+  onSelectChoice: (missionId: string, choiceId: string) => void;
   onDeployToMission: (chunkId: string) => void;
   onClose: () => void;
 }
 
 type TabKey = 'incoming' | 'active' | 'history';
 
-export function MissionPanel({ missions, onUpdateStatus, onDeployToMission, onClose }: MissionPanelProps) {
+export function MissionPanel({ missions, onUpdateStatus, onSelectChoice, onDeployToMission, onClose }: MissionPanelProps) {
   const [tab, setTab] = useState<TabKey>('incoming');
+  const [cinematicOpen, setCinematicOpen] = useState(false);
   const [selectedId, setSelectedId] = useState<string>(missions[0]?.id ?? '');
 
   const filtered = missions.filter((mission) => {
@@ -126,6 +128,10 @@ export function MissionPanel({ missions, onUpdateStatus, onDeployToMission, onCl
                   <p className="mt-3 text-sm sm:text-base leading-relaxed text-[#E0D9CC]" style={{ fontFamily: 'var(--font-display)' }}>
                     {active.cinematicIntro}
                   </p>
+                  <button type="button" onClick={() => setCinematicOpen(true)}
+                    className="mt-4 flex items-center gap-2 border border-[#C6A667]/45 px-4 py-2.5 text-[10px] font-bold tracking-[0.16em] uppercase text-[#DFC389] hover:bg-[#C6A667]/10 cursor-pointer">
+                    <Film className="w-3.5 h-3.5" /> Play opening sequence
+                  </button>
                 </section>
 
                 <section className="mt-6">
@@ -158,6 +164,22 @@ export function MissionPanel({ missions, onUpdateStatus, onDeployToMission, onCl
                   <section className="mt-6 border-l-2 border-[#C6A667] pl-4 py-1">
                     <div className="text-[10px] tracking-[0.2em] uppercase text-[#C6A667]">Chapter debrief</div>
                     <p className="mt-2 text-sm leading-6 text-[#D0C9BD]">{active.debrief}</p>
+                    {active.choices && (
+                      <div className="mt-5">
+                        <div className="text-[10px] tracking-[0.18em] uppercase text-[#C6A667] mb-3">Final decision</div>
+                        <div className="flex flex-col gap-2">
+                          {active.choices.map((choice) => (
+                            <button key={choice.id} type="button" onClick={() => onSelectChoice(active.id, choice.id)}
+                              disabled={Boolean(active.selectedChoiceId)}
+                              className={`text-left border p-3 transition-colors ${active.selectedChoiceId === choice.id ? 'border-[#C6A667] bg-[#C6A667]/10' : 'border-[#F1ECE2]/18 hover:border-[#C6A667]/60'} ${active.selectedChoiceId ? 'cursor-default' : 'cursor-pointer'}`}>
+                              <div className="text-xs font-semibold text-[#F1ECE2]">{choice.label}</div>
+                              <div className="mt-1 text-[11px] leading-5 text-[#A7A195]">{choice.description}</div>
+                              {active.selectedChoiceId === choice.id && <div className="mt-2 text-xs leading-5 text-[#DFC389]">{choice.outcome}</div>}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
                   </section>
                 )}
 
@@ -201,6 +223,23 @@ export function MissionPanel({ missions, onUpdateStatus, onDeployToMission, onCl
           </main>
         </div>
       </div>
+      {cinematicOpen && active && (
+        <div role="dialog" aria-modal="true" aria-label={`Cinematic briefing: ${active.title}`}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/95 px-6 py-10">
+          <div className="w-full max-w-3xl text-center text-[#F1ECE2]">
+            <div className="h-1 w-full bg-[#C6A667]/70 mb-10" />
+            <div className="text-[10px] tracking-[0.35em] uppercase text-[#C6A667]">A Project Atlas Original · Chapter {String(active.chapter).padStart(2, '0')}</div>
+            <h3 className="mt-5 text-4xl sm:text-6xl font-semibold" style={{ fontFamily: 'var(--font-display)' }}>{active.title}</h3>
+            <p className="mt-8 text-base sm:text-xl leading-relaxed text-[#D8D1C5]" style={{ fontFamily: 'var(--font-display)' }}>{active.cinematicIntro}</p>
+            <div className="mx-auto mt-8 max-w-2xl border-t border-b border-[#F1ECE2]/15 py-6 text-sm leading-7 text-[#AFA99E]">{active.briefing}</div>
+            <button type="button" onClick={() => setCinematicOpen(false)}
+              className="mt-9 border border-[#C6A667] px-7 py-3 text-[10px] font-bold tracking-[0.2em] uppercase text-[#DFC389] hover:bg-[#C6A667]/10 cursor-pointer">
+              Return to mission file
+            </button>
+            <div className="h-1 w-full bg-[#C6A667]/70 mt-10" />
+          </div>
+        </div>
+      )}
     </div>
   );
 }
