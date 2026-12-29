@@ -1891,7 +1891,7 @@ export class AtlasEngine {
   }
 
   public enterBuilding(building: OsmBuilding): void {
-    const layout = generateInteriorLayout(building);
+    const layout = generateInteriorLayout(building, this.activeChunk.chunkId);
     const returnX = this.player.x;
     const returnZ = this.player.z;
 
