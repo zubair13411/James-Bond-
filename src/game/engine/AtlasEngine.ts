@@ -2287,6 +2287,27 @@ export class AtlasEngine {
       this.interiorGroup.add(visual);
     }
 
+    // Warm practical lighting follows bedroom lamps. These compact,
+    // non-shadow-casting point sources sit beside each bed and are removed
+    // with the streamed interior group when the player exits.
+    const bedroomProps = layout.props.filter((prop) => prop.kind === 'bed');
+    for (const bed of bedroomProps) {
+      for (const side of [-1, 1]) {
+        const bedsideLight = new THREE.PointLight(0xffd6a1, 5.5, 7.0, 1.8);
+        bedsideLight.name = `bedside-practical-light-${bed.id}-${side < 0 ? 'left' : 'right'}`;
+        bedsideLight.position.set(bed.x + side * Math.max(1.25, bed.w * 0.78), 1.62, bed.z - 0.72);
+        bedsideLight.castShadow = false;
+        this.interiorGroup.add(bedsideLight);
+      }
+    }
+    if (layout.templateId === 'hotel') {
+      const suiteCoveLight = new THREE.PointLight(0xffe3c2, 7.5, 13, 1.55);
+      suiteCoveLight.name = 'hotel-suite-cove-light';
+      suiteCoveLight.position.set(0, h - 0.35, 0.25);
+      suiteCoveLight.castShadow = false;
+      this.interiorGroup.add(suiteCoveLight);
+    }
+
     // Interior NPCs
     layout.npcs.forEach((slot, idx) => {
       const rig = createHumanRig({
