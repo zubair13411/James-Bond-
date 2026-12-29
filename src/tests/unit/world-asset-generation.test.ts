@@ -430,6 +430,34 @@ test('London Underground concourse GLB includes PBR service desks, seating, rout
   assert.ok(maxZ - minZ >= 7.3 && maxZ - minZ <= 7.5, 'station set should preserve its circulation and information-wall depth');
 });
 
+test('London safehouse control-wall GLB includes embedded PBR display, evidence-board and cabinet materials', () => {
+  const file = path.resolve(process.cwd(), 'public/models/london-safehouse-control-wall.glb');
+  assert.equal(existsSync(file), true, 'pretest should generate the original safehouse control-wall GLB');
+  const bytes = readFileSync(file);
+  assert.ok(bytes.length > 70_000, 'safehouse asset should include layered fixtures and embedded PBR maps');
+  const gltf = readGeneratedGlbJson(file);
+  assert.equal(gltf.asset.version, '2.0');
+  assert.ok(gltf.meshes.length >= 7);
+  assert.ok(gltf.materials.length >= 7);
+  assert.equal(gltf.nodes[0].children.length, gltf.meshes.length);
+  assert.ok(gltf.images.length >= gltf.materials.length * 3);
+  assert.ok(gltf.materials.every((material) =>
+    material.pbrMetallicRoughness?.baseColorTexture &&
+    material.pbrMetallicRoughness?.metallicRoughnessTexture &&
+    material.normalTexture
+  ));
+  const positions = gltf.accessors.filter((accessor) => accessor.type === 'VEC3');
+  const minX = Math.min(...positions.map((accessor) => accessor.min?.[0] ?? 0));
+  const maxX = Math.max(...positions.map((accessor) => accessor.max?.[0] ?? 0));
+  const minY = Math.min(...positions.map((accessor) => accessor.min?.[1] ?? 0));
+  const maxY = Math.max(...positions.map((accessor) => accessor.max?.[1] ?? 0));
+  const minZ = Math.min(...positions.map((accessor) => accessor.min?.[2] ?? 0));
+  const maxZ = Math.max(...positions.map((accessor) => accessor.max?.[2] ?? 0));
+  assert.ok(maxX - minX >= 8.4 && maxX - minX <= 8.6, 'safehouse wall should preserve its 8.5m span');
+  assert.ok(maxY - minY >= 3.0 && maxY - minY <= 3.15, 'safehouse wall should fit a 3.6m operations-room ceiling');
+  assert.ok(maxZ - minZ >= 0.85 && maxZ - minZ <= 1.0, 'safehouse wall should remain a shallow wall-mounted assembly');
+});
+
 test('London architectural, bedroom and street-furniture manifest entries are same-origin assets', () => {
   const expected = new Map([
     ['building-realistic-city', '/models/london-luxury-hotel.glb'],
@@ -450,6 +478,7 @@ test('London architectural, bedroom and street-furniture manifest entries are sa
     ['interior-hotel-lobby', '/models/london-hotel-lobby-set.glb'],
     ['interior-restaurant-dining', '/models/london-restaurant-dining-set.glb'],
     ['interior-underground-station', '/models/london-underground-concourse-set.glb'],
+    ['interior-safehouse-control-wall', '/models/london-safehouse-control-wall.glb'],
     ['street-victorian-lamp', '/models/london-victorian-street-lamp.glb'],
     ['street-park-bench', '/models/london-park-bench.glb'],
   ]);
