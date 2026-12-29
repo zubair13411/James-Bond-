@@ -818,7 +818,7 @@ export function buildBuildingsForChunk(
     // A realistic four-storey CC0 city asset is used only for clean, compatible office/commercial footprints.
     // OSM geometry remains the source of truth for ground-level collision, entrances, and world placement.
     if (!spec.hasRooftopUnits &&
-        (b.category === 'office' || b.category === 'commercial' || b.category === 'retail' || b.category === 'hotel')) {
+        (b.category === 'office' || b.category === 'commercial' || b.category === 'retail' || b.category === 'hotel' || b.category === 'residential')) {
       const bounds = computeOrientedFootprintBounds(spec.footprint);
       if (bounds) {
         const predictedScale = spec.height / 1.88;
