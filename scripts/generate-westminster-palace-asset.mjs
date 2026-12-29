@@ -26,7 +26,6 @@ function rod(m,a,b,r,segments=8){const start=new THREE.Vector3(...a),end=new THR
 const STONE=0,STEEL=1,GLASS=2,ROAD=3,BRONZE=4;
 // Gothic Revival Palace of Westminster: long limestone elevations,
 // dense sash windows, repeated mullions, roofline turrets and end towers.
-const STONE=0,STEEL=1,GLASS=2,ROAD=3,BRONZE=4;
 box(STONE,0,15.5,0,246,31,39);
 box(STONE,0,1.0,0,250,1.8,43);
 box(STONE,0,31.1,0,250,1.4,43);
