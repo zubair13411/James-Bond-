@@ -118,6 +118,19 @@ export const DEFAULT_ASSET_MANIFEST: readonly AssetManifestEntry[] = [
     },
   },
   {
+    id: 'vehicle-london-double-decker',
+    category: 'vehicle',
+    url: '/models/project-atlas-london-double-decker-bus.glb',
+    fallbackKind: 'generic',
+    lodDistances: [45, 110, 210],
+    provenance: {
+      source: 'Project Atlas original London double-decker passenger bus PBR GLB',
+      author: 'Project Atlas Transport Asset Generator',
+      license: 'PROPRIETARY-ORIGINAL',
+      verifiedOriginal: true,
+    },
+  },
+  {
     id: 'interior-hotel-room',
     category: 'prop',
     url: '/models/london-hotel-bedroom-set.glb',
