@@ -8,6 +8,7 @@ interface Props {
   missions: MissionRecord[];
   journal: JournalEntry[];
   investigation: InvestigationState;
+  selectedClueId?: string;
   onInspect: (id: string) => void;
   onCollect: (id: string) => void;
   onConnect: (from: string, to: string, note: string) => void;
@@ -15,9 +16,9 @@ interface Props {
   onClose: () => void;
 }
 const categoryLabel: Record<EvidenceCategory,string> = {document:'Documents',object:'Objects',testimony:'Testimony',environment:'Environment'};
-export function InvestigationPanel({missions,journal,investigation,onInspect,onCollect,onConnect,onSolve,onClose}:Props) {
+export function InvestigationPanel({missions,journal,investigation,selectedClueId,onInspect,onCollect,onConnect,onSolve,onClose}:Props) {
   const [tab,setTab]=useState<Tab>('evidence');
-  const [selectedId,setSelectedId]=useState(EVIDENCE_CATALOGUE[0].id);
+  const [selectedId,setSelectedId]=useState(selectedClueId ?? EVIDENCE_CATALOGUE[0].id);
   const [category,setCategory]=useState<'all'|EvidenceCategory>('all');
   const [boardA,setBoardA]=useState('');
   const [boardB,setBoardB]=useState('');
