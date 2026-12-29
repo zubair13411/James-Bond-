@@ -6,6 +6,7 @@ import { latLonToLocal } from '../../geospatial/transforms';
 import {
   buildLondonEnvironment,
   isLondonShowcaseLocation,
+  LONDON_THAMES_CENTERLINE,
 } from '../../game/world/londonEnvironment';
 
 describe('London showcase environment', () => {
@@ -105,6 +106,40 @@ describe('London showcase environment', () => {
     });
     environment.dispose();
     assert.equal(waterTextureDisposed, true, 'London water texture must be released on scene disposal');
+  });
+
+  it('keeps the authored Thames ribbon aligned with the central London bridge corridor', () => {
+    const environment = buildLondonEnvironment({
+      cityName: 'London',
+      chunkId: 'england-london-whitehall',
+      regionId: 'england',
+      originLat: origin.lat,
+      originLon: origin.lon,
+      roads: [],
+    });
+    assert.ok(environment);
+    const river = environment.group.getObjectByName('thames-river') as THREE.Mesh;
+    assert.ok(river?.isMesh);
+    const positions = river.geometry.getAttribute('position');
+    assert.ok(positions);
+    const centrelineMidpoints: Array<[number, number]> = [];
+    for (let index = 0; index + 1 < positions.count; index += 2) {
+      centrelineMidpoints.push([
+        (positions.getX(index) + positions.getX(index + 1)) * 0.5,
+        (positions.getZ(index) + positions.getZ(index + 1)) * 0.5,
+      ]);
+    }
+    for (const [lat, lon] of LONDON_THAMES_CENTERLINE) {
+      const expected = latLonToLocal(lat, lon, origin.lat, origin.lon);
+      const nearestDistance = Math.min(...centrelineMidpoints.map(([x, z]) =>
+        Math.hypot(x - expected.x, z - expected.z)
+      ));
+      assert.ok(nearestDistance < 0.05, `Thames mesh should pass through reference crossing ${lat}, ${lon}`);
+    }
+    const upstream = LONDON_THAMES_CENTERLINE[0];
+    const downstream = LONDON_THAMES_CENTERLINE[LONDON_THAMES_CENTERLINE.length - 1];
+    assert.ok(downstream[1] > upstream[1], 'Thames ribbon should progress eastward toward Tower Bridge');
+    environment.dispose();
   });
 
   it('animates the Ferris wheel, river traffic and road bus without recreating the scene', () => {
