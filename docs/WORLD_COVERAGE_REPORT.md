@@ -56,7 +56,7 @@ All geographic source data derives from © OpenStreetMap contributors, licensed 
 - Worker route: `GET /api/world/nearby?lat=…&lon=…&region=…&city=…&radius=320`.
 - The sector query is bounded to a 220–420 m radius setting, caps the Overpass payload at 5.5 MB and 5,500 elements, validates Great Britain coordinates, and rate-limits uncached requests per client.
 - OSM buildings, roads, railways, green spaces and selected place nodes are converted into the canonical `WorldChunkData` schema and validated before loading.
-- Successful sectors are cached in Worker isolate memory for up to one hour (maximum 48 cached sectors per isolate). This is an opportunistic cache, not persistent national storage.
+- Successful sectors are cached in Worker isolate memory for one hour (maximum 48 cached sectors per isolate) and, when the optional `ATLAS_WORLD_SECTORS` binding is available, in Workers KV for seven days. KV writes are best-effort; invalid/oversized records and KV failures fall back to live Overpass retrieval. The free-plan KV envelope is 1 GB storage with 25 MiB maximum per value, so this is a bounded persistent sector cache, not a national archive.
 
 ### Terrain for live sectors
 - A 10×10 elevation grid (100 sample locations per sector) is requested from OpenTopoData using EU-DEM 25m with SRTM 30m fallback.
