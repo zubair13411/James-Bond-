@@ -48,7 +48,7 @@ export interface InteriorLayout {
  * Generates a deterministic category-specific fictional interior layout
  * scaled to the actual imported OpenStreetMap building footprint.
  */
-export function generateInteriorLayout(building: OsmBuilding): InteriorLayout {
+export function generateInteriorLayout(building: OsmBuilding, chunkId?: string): InteriorLayout {
   const dims = footprintDimensions(building);
   const width = Math.max(12, Math.min(26, Math.round(dims.width * 0.72)));
   const depth = Math.max(12, Math.min(26, Math.round(dims.depth * 0.72)));
@@ -194,22 +194,28 @@ export function generateInteriorLayout(building: OsmBuilding): InteriorLayout {
     });
   }
 
-  // Narrative evidence is attached to existing, visible interior props so clues
-  // can be found by walking up to the object and using the normal interact key.
-  if (templateId === 'office') {
-    const desks = props.filter((prop) => prop.kind === 'desk');
-    if (desks[0]) { desks[0].investigationClueId = 'clue-double-seal'; desks[0].investigationClueLabel = 'Inspect the duplicate seal'; }
-    if (desks[1]) { desks[1].investigationClueId = 'clue-glass-catalogue'; desks[1].investigationClueLabel = 'Inspect the catalogue entry'; }
-  } else if (templateId === 'cafe') {
-    const tables = props.filter((prop) => prop.kind === 'table');
-    if (tables[0]) { tables[0].investigationClueId = 'clue-witness-note'; tables[0].investigationClueLabel = 'Inspect the witness notebook'; }
-    if (tables[1]) { tables[1].investigationClueId = 'clue-courier-slip'; tables[1].investigationClueLabel = 'Inspect the courier slip'; }
-  } else if (templateId === 'hotel') {
-    const reception = props.find((prop) => prop.kind === 'reception');
-    if (reception) { reception.investigationClueId = 'clue-guest-ledger'; reception.investigationClueLabel = 'Inspect the guest ledger'; }
-  } else if (templateId === 'retail') {
-    const shelf = props.find((prop) => prop.kind === 'shelf');
-    if (shelf) { shelf.investigationClueId = 'clue-northern-annotation'; shelf.investigationClueLabel = 'Inspect the annotated volume'; }
+  // Story clues are placed only in their authored campaign buildings.
+  // Other procedural interiors remain ordinary explorable spaces.
+  if (chunkId === 'england-london-whitehall') {
+    if (building.id === 'osm-way-139806330' && templateId === 'office') {
+      const desk = props.find((prop) => prop.id === 'o-d1');
+      if (desk) { desk.investigationClueId = 'clue-double-seal'; desk.investigationClueLabel = 'Inspect the duplicate seal'; }
+    } else if (building.id === 'osm-way-256497249' && templateId === 'office') {
+      const desk = props.find((prop) => prop.id === 'o-d1');
+      if (desk) { desk.investigationClueId = 'clue-glass-catalogue'; desk.investigationClueLabel = 'Inspect the catalogue entry'; }
+    } else if (building.id === 'osm-way-1457455332' && templateId === 'cafe') {
+      const tables = props.filter((prop) => prop.kind === 'table');
+      if (tables[0]) { tables[0].investigationClueId = 'clue-witness-note'; tables[0].investigationClueLabel = 'Inspect the witness notebook'; }
+      if (tables[1]) { tables[1].investigationClueId = 'clue-courier-slip'; tables[1].investigationClueLabel = 'Inspect the courier slip'; }
+    }
+  } else if (chunkId === 'scotland-edinburgh-oldtown') {
+    if (building.id === 'osm-way-42402002' && templateId === 'retail') {
+      const shelf = props.find((prop) => prop.id === 's-sh1');
+      if (shelf) { shelf.investigationClueId = 'clue-northern-annotation'; shelf.investigationClueLabel = 'Inspect the annotated volume'; }
+    } else if (building.id === 'osm-way-616305960' && templateId === 'hotel') {
+      const reception = props.find((prop) => prop.kind === 'reception');
+      if (reception) { reception.investigationClueId = 'clue-guest-ledger'; reception.investigationClueLabel = 'Inspect the guest ledger'; }
+    }
   }
 
   return {
