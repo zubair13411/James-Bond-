@@ -54,6 +54,9 @@ for(let i=0;i<64;i++){
 }
 box(STEEL,0,0,0,4.2,4.2,4.3);
 box(BRONZE,0,0,0,2.8,2.8,4.8);
+// Separate pale maintenance-cover collars give the central bearing housing its own PBR surface.
+rod(STONE,[0,0,front-.22],[0,0,front-.08],2.6,32);
+rod(STONE,[0,0,back+.08],[0,0,back+.22],2.6,32);
 for(const side of [-1,1])for(let i=0;i<8;i++){
  const a=i/8*Math.PI*2;
  rod(BRONZE,[Math.cos(a)*1.65,Math.sin(a)*1.65,side*2.45],[Math.cos(a)*1.65,Math.sin(a)*1.65,side*3.2],.09,8);
