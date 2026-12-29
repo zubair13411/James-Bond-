@@ -55,7 +55,7 @@ import {
   type LocalStorageBackend,
 } from './game/persistence/saveStore';
 import type { AtlasEngine } from './game/engine/AtlasEngine';
-import { createInitialInvestigationState, inspectEvidence, collectEvidence, connectEvidence, solveInvestigationPuzzle, EVIDENCE_CATALOGUE, INVESTIGATION_PUZZLES, type InvestigationState } from './game/investigation';
+import { createInitialInvestigationState, inspectEvidence, collectEvidence, connectEvidence, solveInvestigationPuzzle, isEvidenceAvailable, EVIDENCE_CATALOGUE, INVESTIGATION_PUZZLES, type InvestigationState } from './game/investigation';
 import type { DialogueChoiceExecutionResult } from './game/npc/npcDialogue';
 import type { NpcDialogueSessionView } from './game/npc/npcTypes';
 import type { InteriorLayout } from './game/interiors/templates';
@@ -142,6 +142,8 @@ export default function App() {
   const [inputDevice, setInputDevice] = useState<InputDeviceStatus>({ gamepadConnected: false, gamepadName: null });
   const [rendererError, setRendererError] = useState<string | null>(null);
   const [missions, setMissions] = useState<MissionRecord[]>(INITIAL_MISSIONS);
+  const missionsRef = useRef(missions);
+  missionsRef.current = missions;
   const [npcs, setNpcs] = useState<NpcProfile[]>(INITIAL_NPC_PROFILES);
   const [journal, setJournal] = useState<JournalEntry[]>(INITIAL_JOURNAL);
   const [investigation, setInvestigation] = useState<InvestigationState>(createInitialInvestigationState);
@@ -149,6 +151,8 @@ export default function App() {
   const [bookmarks, setBookmarks] = useState<MapBookmark[]>(INITIAL_BOOKMARKS);
   const [discoveredBuildingIds, setDiscoveredBuildingIds] = useState<string[]>([]);
   const [hud, setHud] = useState<HudSnapshot>(INITIAL_HUD);
+  const hudRef = useRef(hud);
+  hudRef.current = hud;
   const [telemetry, setTelemetry] = useState<EngineTelemetry>({
     fps: 0,
     frameTimeMs: 0,
@@ -281,6 +285,18 @@ export default function App() {
       setDialogueSession(null);
     },
     onInspectClue: (clueId: string) => {
+      const clue = EVIDENCE_CATALOGUE.find((item) => item.id === clueId);
+      if (!clue || !isEvidenceAvailable(clue, missionsRef.current)) {
+        showToast('This evidence has not been released in the active case file yet');
+        return;
+      }
+      const requiredChunk = clue.location.includes('Edinburgh')
+        ? 'scotland-edinburgh-oldtown'
+        : 'england-london-whitehall';
+      if (hudRef.current.chunkId !== requiredChunk) {
+        showToast('This record belongs to another investigation district');
+        return;
+      }
       setInvestigation((prev) => inspectEvidence(prev, clueId));
       setActiveClueId(clueId);
       returnScreenRef.current = 'playing';
