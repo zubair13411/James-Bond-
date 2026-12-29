@@ -3503,7 +3503,9 @@ export class AtlasEngine {
         if (!batch.steam || !batch.chunkGroup.parent) continue;
         for (const emitter of batch.steam.emitterPositions) {
           const worldEmitter = emitter.clone();
-          batch.chunkGroup.localToWorld(worldEmitter);
+          // StreetSteamSystem emitter positions are local to streetGroup, where
+          // its particle Points object is attached; convert from that exact space.
+          batch.streetGroup.localToWorld(worldEmitter);
           smokeSources.push(worldEmitter);
           if (smokeSources.length >= 16) break;
         }
