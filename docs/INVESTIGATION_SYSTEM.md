@@ -4,7 +4,7 @@
 
 1. Accept the active chapter from Mission Inbox.
 2. Open the Investigation Desk from the magnifying-glass control in the gameplay HUD.
-3. Inspect each unlocked clue. Inspection reveals its detailed record, category, location and environmental context.
+3. Walk up to a marked desk, table, hotel reception or bookshop shelf and use the normal interact key. The in-world prompt opens the matching clue in the Investigation Desk. Inspection reveals its detailed record, category, location and environmental context.
 4. Collect evidence. Collection adds a dated discovery entry to the Field Journal and advances any matching active mission objective.
 5. Open the Relationship Board, select two collected records and write the deduction connecting them. Connections are stored as player theories, not automatically treated as proven facts.
 6. Open Analysis Puzzles. Each puzzle remains gated until its chapter is active and all prerequisite evidence has been collected.
@@ -12,7 +12,7 @@
 
 ## Included case content
 
-- Six original evidence records across Whitehall, Westminster and Edinburgh.
+- Six original evidence records across Whitehall, Westminster and Edinburgh, attached to existing procedural interior props for proximity-based interaction.
 - Evidence categories: documents, objects and testimony, with environmental context on every record.
 - A chronological document reconstruction puzzle.
 - A contradiction-identification puzzle comparing a witness note with a hotel guest ledger.
