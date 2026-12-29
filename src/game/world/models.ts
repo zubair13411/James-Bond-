@@ -831,7 +831,9 @@ export function solveTwoBoneArmIK(
   forearm.quaternion.slerp(desiredForearm, blend);
 
   rig.root.updateMatrixWorld(true);
-  const actualHand = hand.getWorldPosition(new THREE.Vector3());
+  // Hands are skinned to the arm bones, so the source mesh object's transform
+  // remains in bind space. Measure the actual wrist anchor from the forearm bone.
+  const actualHand = new THREE.Vector3(0, -lowerLength, 0).applyMatrix4(forearm.matrixWorld);
   return {
     reachable: distanceRaw <= upperLength + lowerLength,
     handErrorMeters: actualHand.distanceTo(targetWorld),
