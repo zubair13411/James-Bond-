@@ -1168,6 +1168,13 @@ export function buildLondonEnvironment(options: {
     group,
     update(deltaSeconds: number) {
       const dt = Math.max(0, Math.min(deltaSeconds, 0.1));
+      // Scroll the tiled Thames normal map at two different axes to avoid a
+      // visibly static river surface while retaining stable world geometry.
+      const riverNormal = materials.water.normalMap;
+      if (riverNormal) {
+        riverNormal.offset.x = (riverNormal.offset.x + dt * 0.012) % 1;
+        riverNormal.offset.y = (riverNormal.offset.y + dt * 0.006) % 1;
+      }
       wheelRotor.rotation.z -= dt * 0.018;
       boatClock = (boatClock + dt) % Math.max(1, riverLength * 2);
       for (let index = 0; index < boats.length; index++) {
