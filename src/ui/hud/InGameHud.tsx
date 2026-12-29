@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { BookOpen, Compass, Map as MapIcon, Pause, Eye, Save, MessageSquare, Car, DoorOpen, Sliders, Lightbulb } from 'lucide-react';
+import { BookOpen, Compass, Map as MapIcon, Pause, Eye, Save, MessageSquare, Car, DoorOpen, Sliders, Lightbulb, Search } from 'lucide-react';
 import type {
   AppScreen,
   HudSnapshot,
@@ -203,7 +203,16 @@ export function InGameHud({
         </button>
         <button
           type="button"
-          onClick={() => onOpenScreen('journal')}
+          onClick={() => onOpenScreen('investigation')}
+          title="Investigation Desk"
+          aria-label="Open investigation desk"
+          className="flex items-center justify-center w-10 h-10 bg-[#0B0D11]/88 border border-[#C6A667]/35 text-[#DFC389] hover:text-[#F1ECE2] hover:border-[#C6A667] transition-colors cursor-pointer"
+        >
+          <Search className="w-4 h-4" />
+        </button>
+        <button
+          type="button"
+          onClick={() => onOpenScreen('journal')
           title="Journal"
           aria-label="Open journal"
           className="flex items-center justify-center w-10 h-10 bg-[#0B0D11]/88 border border-[#F1ECE2]/14 text-[#CFC7B8] hover:text-[#F1ECE2] hover:border-[#C6A667]/55 transition-colors cursor-pointer"
