@@ -109,6 +109,20 @@ test('Elizabeth Tower landmark GLB is generated locally with detailed PBR materi
   assert.ok(maxHeight > 98, 'Elizabeth Tower GLB should retain its roughly 99m architectural height');
 });
 
+test('Modern London office GLB is generated locally with curtain-wall facade and roof plant', () => {
+  const file = path.resolve(process.cwd(), 'public/models/london-modern-office.glb');
+  assert.equal(existsSync(file), true, 'pretest should generate the modern office GLB');
+  const bytes = readFileSync(file);
+  assert.ok(bytes.length > 100_000);
+  const gltf = readGeneratedGlbJson(file);
+  assert.equal(gltf.asset.version, '2.0');
+  assert.ok(gltf.meshes.length >= 4);
+  assert.ok(gltf.materials.length >= 5);
+  assert.ok(gltf.images.length >= gltf.materials.length * 3);
+  const maxY = Math.max(...gltf.accessors.filter((accessor) => accessor.type === 'VEC3').map((accessor) => accessor.max?.[1] ?? 0));
+  assert.ok(maxY > 37, 'office crown and rooftop plant should retain their full height');
+});
+
 test('Victorian London townhouse GLB is generated locally with brick facade and mansard roof detail', () => {
   const file = path.resolve(process.cwd(), 'public/models/london-victorian-townhouse.glb');
   assert.equal(existsSync(file), true, 'pretest should generate the Victorian townhouse GLB');
@@ -284,6 +298,7 @@ test('London architectural, bedroom and street-furniture manifest entries are sa
   const expected = new Map([
     ['building-realistic-city', '/models/london-luxury-hotel.glb'],
     ['building-victorian-townhouse', '/models/london-victorian-townhouse.glb'],
+    ['building-modern-office', '/models/london-modern-office.glb'],
     ['landmark-elizabeth-tower', '/models/london-elizabeth-tower.glb'],
     ['transport-thames-passenger-boat', '/models/london-thames-passenger-boat.glb'],
     ['landmark-buckingham-palace', '/models/london-buckingham-palace.glb'],
