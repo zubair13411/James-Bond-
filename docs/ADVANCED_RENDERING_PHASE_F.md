@@ -6,11 +6,11 @@
 - **Volumetric atmosphere:** a bounded 16-step ray integration samples a 32³ animated noise field, applies height falloff and lighting, and clips to scene depth. Up to 16 nearby street-steam emitters contribute local density.
 - **Velocity-buffer motion blur:** the renderer records current/previous object matrices, previous camera projection, and up to 32 previous bone matrices per skeleton. A shutter integration pass samples along the resulting per-pixel motion vectors. The current pass does not keep previous per-instance transforms for InstancedMesh.
 - **45,000 irradiance cells:** Three.js r188's WebGL `LightProbeGridWebGL` consumes a seven-volume, padded L2 spherical-harmonic atlas. Probe placement is 45 × 10 × 100 (45,000 cells), and each material samples the grid spatially.
-- **Driver-door IK:** the UK right-hand-drive vehicle rig has an articulated driver door and handle. Vehicle entry approaches the driver's side, opens the door, solves a two-bone right-arm IK reach to the handle, enters, and closes the door.
+- **Driver-door IK:** the UK right-hand-drive vehicle rig has an articulated driver door and handle. Vehicle entry approaches the driver's side, opens the door, solves a two-bone left-arm IK reach to the near-side handle, enters, and closes the door.
 
 ## Rendering accuracy boundaries
 
-The 45,000 values are **analytic sky/sun plus OSM-building-occlusion estimates**. They are genuine spatial diffuse-irradiance probes sampled by Three.js, but they are not 45,000 cubemap captures or a stochastic path-traced bake. Their values are static for a loaded district; there is no per-frame path-traced rebake.
+The 45,000 values are **analytic sky/sun plus OSM-building-occlusion estimates**. They are genuine spatial diffuse-irradiance probes sampled by Three.js, but they are not 45,000 cubemap captures or a stochastic path-traced bake. Their SH coefficients remain fixed for a loaded district; the live grid contribution scales with the day/night and weather state, but there is no per-frame path-traced rebake.
 
 The reflection pass is screen-space ray marching, not hardware ray tracing. It cannot see off-screen objects or geometry hidden from the camera. The atmospheric pass is a participating-media approximation with a bounded ray step count, not a Navier–Stokes smoke/fluid simulation. Motion blur uses a velocity buffer, but instanced object transforms are not yet double-buffered. Hand IK is implemented for the driver-side entry interaction.
 
@@ -23,4 +23,4 @@ GitHub Actions on the feature PR pass:
 
 Cloudflare Pages preview and Workers preview builds succeed.
 
-A managed headless Chromium smoke test loaded the preview but reported that WebGL is disabled in its sandbox (`GL_VENDOR = Disabled`); no canvas/WebGL context was created there. Therefore it cannot provide GPU shader compilation or visual QA. A GPU-enabled desktop browser is still required for the final visual pass.
+The managed headless Chromium smoke test ran against the Cloudflare Pages preview with SwiftShader. It created a WebGL 2 context, entered New Game, reported no GL errors, no context loss, and no shader/runtime or page exceptions. This confirms that the preview executes through the WebGL2 pipeline in software rendering; it does not substitute for performance or visual QA on a physical GPU.
