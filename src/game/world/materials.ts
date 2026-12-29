@@ -435,10 +435,134 @@ function buildAsphaltSet(size: number, anisotropy: number) {
   aCtx.putImageData(img, 0, 0);
   rCtx.putImageData(rImg, 0, 0);
 
+  // Procedural road wear: fractured hairline cracks, old gum marks and
+  // asphalt-repair seams are baked into the PBR surface maps, not floating
+  // planes. This keeps the detail stable at every viewing distance.
+  const wearRand = mulberry32(0x51a7);
+  const stampDepression = (ax: number, ay: number, bx: number, by: number, radius: number) => {
+    const minX = Math.max(0, Math.floor(Math.min(ax, bx) - radius - 1));
+    const maxX = Math.min(size - 1, Math.ceil(Math.max(ax, bx) + radius + 1));
+    const minY = Math.max(0, Math.floor(Math.min(ay, by) - radius - 1));
+    const maxY = Math.min(size - 1, Math.ceil(Math.max(ay, by) + radius + 1));
+    const dx = bx - ax;
+    const dy = by - ay;
+    const lengthSq = Math.max(1e-6, dx * dx + dy * dy);
+    for (let py = minY; py <= maxY; py++) {
+      for (let px = minX; px <= maxX; px++) {
+        const t = Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / lengthSq));
+        const distance = Math.hypot(px - (ax + dx * t), py - (ay + dy * t));
+        if (distance < radius) {
+          const falloff = 1 - distance / radius;
+          const index = py * size + px;
+          height[index] -= 0.065 * falloff;
+        }
+      }
+    }
+  };
+
+  for (let crack = 0; crack < 10; crack++) {
+    const segments = 3 + Math.floor(wearRand() * 5);
+    let x = wearRand() * size;
+    let y = wearRand() * size;
+    const crackWidth = 0.9 + wearRand() * 1.6;
+    aCtx.beginPath();
+    aCtx.moveTo(x, y);
+    const points: Array<[number, number]> = [[x, y]];
+    for (let step = 0; step < segments; step++) {
+      const angle = (wearRand() - 0.5) * 1.8 + (crack % 2 === 0 ? 0.22 : 1.18);
+      const length = size * (0.018 + wearRand() * 0.027);
+      x += Math.cos(angle) * length;
+      y += Math.sin(angle) * length;
+      points.push([x, y]);
+      aCtx.lineTo(x, y);
+    }
+    aCtx.strokeStyle = 'rgba(5,7,9,0.82)';
+    aCtx.lineWidth = crackWidth;
+    aCtx.lineCap = 'round';
+    aCtx.lineJoin = 'round';
+    aCtx.stroke();
+    aCtx.beginPath();
+    aCtx.moveTo(points[0][0] + 0.8, points[0][1] - 0.6);
+    for (const point of points.slice(1)) aCtx.lineTo(point[0] + 0.8, point[1] - 0.6);
+    aCtx.strokeStyle = 'rgba(105,111,116,0.22)';
+    aCtx.lineWidth = 0.7;
+    aCtx.stroke();
+    for (let index = 0; index < points.length - 1; index++) {
+      const a = points[index];
+      const b = points[index + 1];
+      stampDepression(a[0], a[1], b[0], b[1], crackWidth + 1.8);
+    }
+  }
+
+  // Flattened, translucent gum smears with a slightly polished roughness map.
+  for (let gum = 0; gum < 18; gum++) {
+    const x = wearRand() * size;
+    const y = wearRand() * size;
+    const rx = 3 + wearRand() * 10;
+    const ry = 2 + wearRand() * 6;
+    const gradient = aCtx.createRadialGradient(x, y, 0, x, y, Math.max(rx, ry));
+    gradient.addColorStop(0, 'rgba(7,9,11,0.54)');
+    gradient.addColorStop(0.62, 'rgba(9,11,13,0.26)');
+    gradient.addColorStop(1, 'rgba(9,11,13,0)');
+    aCtx.save();
+    aCtx.translate(x, y);
+    aCtx.rotate((wearRand() - 0.5) * 1.2);
+    aCtx.scale(1, ry / Math.max(rx, 1));
+    aCtx.fillStyle = gradient;
+    aCtx.beginPath();
+    aCtx.ellipse(0, 0, rx, rx, 0, 0, Math.PI * 2);
+    aCtx.fill();
+    aCtx.restore();
+    rCtx.save();
+    rCtx.translate(x, y);
+    rCtx.rotate((wearRand() - 0.5) * 1.2);
+    rCtx.scale(1, ry / Math.max(rx, 1));
+    rCtx.fillStyle = 'rgba(94,94,94,0.48)';
+    rCtx.beginPath();
+    rCtx.ellipse(0, 0, rx, rx, 0, 0, Math.PI * 2);
+    rCtx.fill();
+    rCtx.restore();
+  }
+
+  // A few irregular patch repairs break up the otherwise uniform road tile.
+  for (let patchIndex = 0; patchIndex < 5; patchIndex++) {
+    const cx = size * (0.12 + wearRand() * 0.76);
+    const cy = size * (0.12 + wearRand() * 0.76);
+    const rx = size * (0.018 + wearRand() * 0.018);
+    const ry = size * (0.008 + wearRand() * 0.014);
+    const rotation = (wearRand() - 0.5) * 0.8;
+    const points: Array<[number, number]> = [];
+    for (let corner = 0; corner < 7; corner++) {
+      const angle = (corner / 7) * Math.PI * 2;
+      const wobble = 0.78 + wearRand() * 0.38;
+      const px = Math.cos(angle) * rx * wobble;
+      const py = Math.sin(angle) * ry * wobble;
+      points.push([
+        cx + px * Math.cos(rotation) - py * Math.sin(rotation),
+        cy + px * Math.sin(rotation) + py * Math.cos(rotation),
+      ]);
+    }
+    aCtx.beginPath();
+    aCtx.moveTo(points[0][0], points[0][1]);
+    points.slice(1).forEach(([px, py]) => aCtx.lineTo(px, py));
+    aCtx.closePath();
+    aCtx.fillStyle = 'rgba(8,10,12,0.34)';
+    aCtx.fill();
+    aCtx.strokeStyle = 'rgba(92,98,103,0.22)';
+    aCtx.lineWidth = 1.2;
+    aCtx.stroke();
+    rCtx.beginPath();
+    rCtx.moveTo(points[0][0], points[0][1]);
+    points.slice(1).forEach(([px, py]) => rCtx.lineTo(px, py));
+    rCtx.closePath();
+    rCtx.fillStyle = 'rgba(145,145,145,0.42)';
+    rCtx.fill();
+  }
+
   return {
     albedo: finalizeColorTexture(albedoC, anisotropy, 0.2, 0.2),
     roughness: finalizeLinearTexture(roughC, anisotropy, 0.2, 0.2),
-    normal: createNormalTextureFromHeight(height, size, 0.55, 0.2, 0.2),
+    normal: createNormalTextureFromHeight(height, size, 0.78, 0.2, 0.2),
   };
 }
 
