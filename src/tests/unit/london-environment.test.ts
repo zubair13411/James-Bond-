@@ -74,6 +74,25 @@ describe('London showcase environment', () => {
       }
     });
     assert.ok(pbrMappedMeshes > 0, 'London landmark meshes should use procedural PBR maps');
+
+    const pbrMaterials: THREE.MeshPhysicalMaterial[] = [];
+    environment.group.traverse((node) => {
+      const mesh = node as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+      for (const material of materials) {
+        const physical = material as THREE.MeshPhysicalMaterial;
+        if (
+          physical.map instanceof THREE.DataTexture &&
+          physical.normalMap instanceof THREE.DataTexture &&
+          physical.roughnessMap instanceof THREE.DataTexture
+        ) pbrMaterials.push(physical);
+      }
+    });
+    assert.ok(pbrMaterials.some((material) => material.map!.repeat.x >= 20));
+    assert.ok(pbrMaterials.some((material) => material.map!.repeat.x <= 12));
+    assert.ok(pbrMaterials.every((material) => material.normalMap!.repeat.equals(material.map!.repeat)));
+    assert.ok(pbrMaterials.every((material) => material.roughnessMap!.repeat.equals(material.map!.repeat)));
     environment.dispose();
   });
 
