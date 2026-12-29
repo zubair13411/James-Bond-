@@ -6,6 +6,7 @@ on:
       - main
     paths:
       - 'scripts/geography/probe-live-overpass.ts'
+      - 'scripts/geography/probe-production-world-worker.ts'
       - 'workers/api/worldOnDemand.ts'
       - 'src/geospatial/ingestion.ts'
       - 'src/shared/types/atlas.ts'
@@ -39,6 +40,9 @@ jobs:
 
       - name: Call the real public Overpass API and validate its converted OSM sector
         run: npm run world:probe-overpass
+
+      - name: Probe the deployed production Worker and require a real KV write
+        run: npm run world:probe-production-worker
 
       - name: Production build
         run: npm run build
