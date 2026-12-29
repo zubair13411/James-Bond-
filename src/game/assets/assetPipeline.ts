@@ -210,6 +210,19 @@ export const DEFAULT_ASSET_MANIFEST: readonly AssetManifestEntry[] = [
     },
   },
   {
+    id: 'landmark-national-gallery',
+    category: 'building',
+    url: '/models/london-national-gallery.glb',
+    fallbackKind: 'building',
+    lodDistances: [90, 180, 360],
+    provenance: {
+      source: 'Project Atlas original National Gallery PBR landmark GLB',
+      author: 'Project Atlas Landmark Asset Generator',
+      license: 'PROPRIETARY-ORIGINAL',
+      verifiedOriginal: true,
+    },
+  },
+  {
     id: 'landmark-london-eye',
     category: 'building',
     url: '/models/london-eye-wheel.glb',
