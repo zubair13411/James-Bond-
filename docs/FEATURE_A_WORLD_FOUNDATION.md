@@ -5,7 +5,8 @@ This feature branch extends the current Project Atlas rendering engine without r
 ## Added in this pass
 
 - A London-only scene layer positioned from geographic WGS84 anchors and projected into the active floating origin.
-- Central Westminster / Whitehall landmarks: Elizabeth Tower, Palace of Westminster, Westminster Abbey, London Eye, Nelson's Column and the National Gallery.
+- Central Westminster / Whitehall landmarks: Elizabeth Tower, Palace of Westminster, Westminster Abbey, London Eye, Nelson's Column, the National Gallery and Westminster Bridge.
+- Additional geographic London landmarks: Buckingham Palace, Tower Bridge and a Vauxhall Cross / SIS Building-inspired headquarters silhouette.
 - A Westminster Bridge scene with road deck, side walks, parapets, curved iron ribs, hangers, piers and lanterns.
 - Deterministic 128px limestone and brick DataTexture sets for PBR albedo, normal and roughness maps, applied to stone landmark surfaces and the cafe facade. The maps are generated in code and require no remote image request or DOM canvas.
 - Thames surface and animated passenger boats.
