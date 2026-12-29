@@ -26,7 +26,6 @@ function rod(m,a,b,r,segments=8){const start=new THREE.Vector3(...a),end=new THR
 const STONE=0,STEEL=1,GLASS=2,ROAD=3,BRONZE=4;
 // Thames passenger boat with a shaped low hull, cabin, large glazing,
 // upper deck railings, foredeck seating, mooring fittings and navigation lamps.
-const STONE=0,STEEL=1,GLASS=2,ROAD=3,BRONZE=4;
 // Hull, keel and upper gunwale.
 box(ROAD,0,.48,0,3.55,.62,12.6);
 box(STEEL,0,.25,0,3.25,.22,11.9);
