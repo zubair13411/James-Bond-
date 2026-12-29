@@ -13,7 +13,8 @@ This feature branch extends the current Project Atlas rendering engine without r
 - A red double-decker bus on a nearby eligible OSM drivable-road polyline.
 - Road selection now measures distance to each polyline segment, not only its vertices. This prevents a valid road crossing the target point from being rejected simply because its endpoints are far away.
 - Category-specific procedural fallback objects for lamps, trees, benches, bollards, sedans, generic building shells and hotel bedroom furnishings. Imported GLB load errors and fallback provenance are retained in object metadata instead of disappearing silently.
-- Regression tests for fallback geometry, simulated remote asset failure, London landmarks, bridge presence, moving transport and PBR DataTexture presence.
+- Interior templates now include an underground concourse for mapped station buildings plus authored safehouse and private members’ lounge layouts, with props and NPC roles; `game:interior` tags can select the fictional templates in a custom world release.
+- Regression tests for fallback geometry, simulated remote asset failure, London landmarks, bridge presence, moving transport, PBR DataTexture presence and enterable interior layout generation.
 - Explicit London texture disposal on chunk reload and engine shutdown.
 
 ## Architectural constraints
