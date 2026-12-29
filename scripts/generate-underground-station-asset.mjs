@@ -25,6 +25,8 @@ function face(mi,v,n,scale=1){const g=geos[mi],base=g.p.length/3,len=Math.hypot(
 function box(mi,x,y,z,sx,sy,sz){const x0=x-sx/2,x1=x+sx/2,y0=y-sy/2,y1=y+sy/2,z0=z-sz/2,z1=z+sz/2;face(mi,[[x0,y0,z1],[x1,y0,z1],[x1,y1,z1],[x0,y1,z1]],[0,0,1]);face(mi,[[x1,y0,z0],[x0,y0,z0],[x0,y1,z0],[x1,y1,z0]],[0,0,-1]);face(mi,[[x1,y0,z1],[x1,y0,z0],[x1,y1,z0],[x1,y1,z1]],[1,0,0]);face(mi,[[x0,y0,z0],[x0,y0,z1],[x0,y1,z1],[x0,y1,z0]],[-1,0,0]);face(mi,[[x0,y1,z1],[x1,y1,z1],[x1,y1,z0],[x0,y1,z0]],[0,1,0]);face(mi,[[x0,y0,z0],[x1,y0,z0],[x1,y0,z1],[x0,y0,z1]],[0,-1,0]);}
 function cylinderY(mi,x,y,z,r,h,n=20){for(let i=0;i<n;i++){const a=i/n*Math.PI*2,b=(i+1)/n*Math.PI*2,p0=[x+Math.cos(a)*r,y-h/2,z+Math.sin(a)*r],p1=[x+Math.cos(b)*r,y-h/2,z+Math.sin(b)*r],p2=[x+Math.cos(b)*r,y+h/2,z+Math.sin(b)*r],p3=[x+Math.cos(a)*r,y+h/2,z+Math.sin(a)*r];face(mi,[p0,p1,p2,p3],[Math.cos(a)+Math.cos(b),0,Math.sin(a)+Math.sin(b)]);}face(mi,Array.from({length:n},(_,i)=>[x+Math.cos(i/n*Math.PI*2)*r,y+h/2,z+Math.sin(i/n*Math.PI*2)*r]).reverse(),[0,1,0]);face(mi,Array.from({length:n},(_,i)=>[x+Math.cos(i/n*Math.PI*2)*r,y-h/2,z+Math.sin(i/n*Math.PI*2)*r]),[0,-1,0]);}
 const TILE=0,ENAMEL=1,STEEL=2,GLASS=3,SCREEN=4,WOOD=5,LAMP=6;
+// A glossy tiled circulation strip ties the furniture set into the platform floor.
+box(TILE,0,.035,0,8.2,.05,7.0);
 
 // Paired deep-blue ticket service desks, steel kick plates and glass transaction screens.
 for(const x of [-3.0,3.0]){box(ENAMEL,x,.57,-2.35,2.5,1.05,.82);box(STEEL,x,.16,-1.9,2.46,.12,.08);box(STEEL,x,1.12,-2.35,2.62,.11,.92);box(GLASS,x,1.52,-2.55,2.25,.68,.035);box(SCREEN,x,1.25,-1.92,.34,.22,.10);box(STEEL,x,1.17,-1.85,.45,.08,.34);for(const dx of [-.8,.8]){box(ENAMEL,x+dx,.43,-1.91,.07,.68,.08);box(STEEL,x+dx,.1,-1.91,.12,.12,.13);}}
