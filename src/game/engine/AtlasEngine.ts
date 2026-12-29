@@ -1638,25 +1638,33 @@ export class AtlasEngine {
     root.rotation.y = prop.rotY ?? 0;
 
     const isUpholstered = prop.kind === 'sofa' || prop.kind === 'chair' || prop.kind === 'bed';
-    const mainMat = new THREE.MeshPhysicalMaterial({
-      color: prop.color,
-      roughness: isUpholstered ? 0.88 : 0.58,
-      metalness: prop.kind === 'pillar' ? 0.16 : 0.035,
-      sheen: isUpholstered ? 0.18 : 0.04,
-      sheenRoughness: 0.9,
-      clearcoat: prop.kind === 'counter' || prop.kind === 'reception' ? 0.22 : 0.04,
-    });
-    const trimMat = new THREE.MeshPhysicalMaterial({
-      color: accentColor,
-      metalness: 0.68,
-      roughness: 0.32,
-      clearcoat: 0.28,
-    });
-    const darkMat = new THREE.MeshStandardMaterial({ color: 0x17191d, roughness: 0.84 });
-    const softMat = new THREE.MeshStandardMaterial({
-      color: prop.kind === 'bed' ? 0xd5d0c5 : 0x68635b,
-      roughness: 0.92,
-    });
+    const isTimber = ['table', 'desk', 'counter', 'reception', 'shelf'].includes(prop.kind);
+    const mainSource = isUpholstered
+      ? this.materials.fabric
+      : isTimber
+        ? this.materials.wood
+        : prop.kind === 'pillar'
+          ? this.materials.portlandStone
+          : this.materials.bathStone;
+    const mainMat = mainSource.clone();
+    mainMat.color.setHex(prop.color);
+    mainMat.roughness = isUpholstered ? 0.92 : isTimber ? 0.72 : 0.86;
+    mainMat.metalness = prop.kind === 'pillar' ? 0.035 : 0.025;
+    if (mainMat instanceof THREE.MeshPhysicalMaterial) {
+      mainMat.sheen = isUpholstered ? 0.26 : 0.035;
+      mainMat.sheenRoughness = 0.96;
+      mainMat.clearcoat = prop.kind === 'counter' || prop.kind === 'reception' ? 0.2 : 0.025;
+    }
+
+    const trimMat = this.materials.brassAccent.clone();
+    trimMat.color.setHex(accentColor);
+    trimMat.roughness = 0.32;
+    const darkMat = this.materials.ironMetal.clone();
+    darkMat.color.setHex(0x17191d);
+    darkMat.roughness = 0.72;
+    const softMat = this.materials.fabric.clone();
+    softMat.color.setHex(prop.kind === 'bed' ? 0xd5d0c5 : 0x68635b);
+    softMat.roughness = 0.94;
 
     const addBox = (
       name: string,
@@ -1977,21 +1985,23 @@ export class AtlasEngine {
     const hd = layout.depth * 0.5;
     const h = layout.ceilingHeight;
 
-    const floorMat = new THREE.MeshStandardMaterial({
-      map: this.materials.wood.map,
-      normalMap: this.materials.wood.normalMap,
-      color: layout.floorColor,
-      roughness: 0.62,
-      metalness: 0.08,
-    });
-    const wallMat = new THREE.MeshStandardMaterial({
-      color: layout.wallColor,
-      roughness: 0.88,
-      metalness: 0.04,
-      normalMap: this.materials.rock.normalMap,
-      normalScale: new THREE.Vector2(0.25, 0.25),
-    });
-    const ceilMat = new THREE.MeshStandardMaterial({ color: 0x1a1b1e, roughness: 0.94 });
+    const isUndergroundStation = layout.templateId === 'underground';
+    const floorSource = isUndergroundStation ? this.materials.rock : this.materials.wood;
+    const floorMat = floorSource.clone();
+    floorMat.color.setHex(layout.floorColor);
+    floorMat.roughness = isUndergroundStation ? 0.9 : 0.68;
+    floorMat.metalness = isUndergroundStation ? 0.015 : 0.035;
+
+    const wallMat = this.materials.stuccoPlaster.clone();
+    wallMat.color.setHex(layout.wallColor);
+    wallMat.roughness = 0.9;
+    wallMat.metalness = 0.025;
+    wallMat.normalScale.set(0.3, 0.3);
+
+    const ceilMat = this.materials.stuccoPlaster.clone();
+    ceilMat.color.setHex(0x1a1b1e);
+    ceilMat.roughness = 0.96;
+    ceilMat.metalness = 0.01;
 
     const floor = new THREE.Mesh(new THREE.PlaneGeometry(layout.width, layout.depth), floorMat);
     floor.rotation.x = -Math.PI / 2;
