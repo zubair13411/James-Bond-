@@ -43,6 +43,7 @@ import {
 import { findNearbyInvestigationClue, generateInteriorLayout, type InteriorLayout, type InteriorProp } from '../interiors/templates';
 import { createWorldMaterialLibrary, type WorldMaterialLibrary } from '../world/materials';
 import { createSkyDome, type SkyDomeController } from '../world/skyAtmosphere';
+import { createCityIrradianceVolume, type CityIrradianceVolume } from './ProbeIrradianceVolume';
 import { buildBuildingsForChunk, type BuildingVisualRecord } from '../world/buildingGenerator';
 import { buildStreetEnvironmentForChunk, updateStreetSteam, type StreetSteamSystem } from '../world/streetEnvironment';
 import { buildTerrainForChunk } from '../world/terrainGenerator';
@@ -192,6 +193,7 @@ export class AtlasEngine {
   private envRT: THREE.WebGLRenderTarget | null = null;
   private postProcessing: CinematicPostProcessing | null = null;
   private reflectionProbe: DynamicReflectionProbe | null = null;
+  private irradianceVolume: CityIrradianceVolume | null = null;
   private reflectionProbeAccum = 0;
   private reflectionProbeIntervalSec = 5;
   private reflectionsEnabled = false;
@@ -1134,6 +1136,8 @@ export class AtlasEngine {
   }
 
   public loadChunk(chunk: WorldChunkData): void {
+    this.irradianceVolume?.dispose();
+    this.irradianceVolume = null;
     this.endDialogue();
     this.exitBuildingImmediate();
     this.clearCharacterAnimationRuntimes();
@@ -1296,6 +1300,11 @@ export class AtlasEngine {
 
     // Spawn living NPCs along real OSM streets & story profiles
     this.spawnExteriorNpcs(chunk, spawn);
+
+    // Spatially varying indirect diffuse illumination for the current streamed district.
+    // The 45,000 cells are analytic sky/sun + OSM-building occlusion probes, not
+    // a stochastic path-traced city bake.
+    this.irradianceVolume = createCityIrradianceVolume(this.scene, chunk);
 
     // Snap camera immediately behind spawn
     this.camPos.set(spawn.x + Math.sin(spawn.yaw) * 6.5, 3.2, spawn.z + Math.cos(spawn.yaw) * 6.5);
@@ -2239,6 +2248,7 @@ export class AtlasEngine {
     this.attachPhotorealisticHotelRoom();
     this.exteriorGroup.visible = false;
     this.vehicleLayerGroup.visible = false;
+    if (this.irradianceVolume) this.irradianceVolume.grid.visible = false;
     this.interiorGroup.visible = true;
     this.skyDome.mesh.visible = false;
     this.scene.background = new THREE.Color(0x0c0d10);
@@ -2273,6 +2283,7 @@ export class AtlasEngine {
     this.interiorGroup.visible = false;
     this.exteriorGroup.visible = true;
     this.vehicleLayerGroup.visible = true;
+    if (this.irradianceVolume) this.irradianceVolume.grid.visible = true;
     this.skyDome.mesh.visible = true;
     this.interiorLightA.intensity = 0;
     this.interiorLightB.intensity = 0;
@@ -2292,6 +2303,7 @@ export class AtlasEngine {
     this.interiorGroup.visible = false;
     this.exteriorGroup.visible = true;
     this.vehicleLayerGroup.visible = true;
+    if (this.irradianceVolume) this.irradianceVolume.grid.visible = true;
     this.skyDome.mesh.visible = true;
     this.interiorLightA.intensity = 0;
     this.interiorLightB.intensity = 0;
@@ -4239,6 +4251,8 @@ export class AtlasEngine {
     this.assetPipeline.dispose();
     this.reflectionProbe?.dispose(this.envRT?.texture ?? null);
     this.reflectionProbe = null;
+    this.irradianceVolume?.dispose();
+    this.irradianceVolume = null;
     this.postProcessing?.dispose();
     this.postProcessing = null;
     this.envRT?.dispose();
