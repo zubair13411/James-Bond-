@@ -33,7 +33,6 @@ export const INITIAL_MISSIONS: MissionRecord[] = [
     priority: 'high',
     briefing: 'A handwritten annotation on the duplicate dispatch points north. A bookseller on the Royal Mile has asked for a private meeting and claims the same mark appeared in a collection acquired years ago.',
     context: 'The investigation leaves London. The clue is historical, not technical: compare the story told by a witness with the place where the document surfaced.',
-    chapter: 2,
     cinematicIntro: 'EDINBURGH · BLUE HOUR. The last light settles over the Old Town ridge. A shop bell rings once; a bookseller turns a page and recognises the symbol before you show him the letter.',
     debrief: 'Callum confirms that the mark belongs to a forgotten private collection. The collection was split between two addresses, and the second reference is hidden in a hotel guest ledger.',
     prerequisiteMissionId: 'ms-whitehall-ledger',
