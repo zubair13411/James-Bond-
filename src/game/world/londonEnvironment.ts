@@ -1096,18 +1096,29 @@ function buildCafeTerrace(parent: THREE.Object3D, anchor: LocalPoint, materials:
   }
 }
 
+/**
+ * Thames centreline reference points sampled at recognised central London
+ * crossings, ordered west-to-east from Vauxhall to Tower Bridge. This keeps
+ * the authored water ribbon aligned with the real river corridor instead of
+ * drawing a short, misplaced strip south of the City.
+ */
+export const LONDON_THAMES_CENTERLINE: ReadonlyArray<readonly [number, number]> = [
+  [51.48750, -0.12694], // Vauxhall Bridge
+  [51.49444, -0.12306], // Lambeth Bridge
+  [51.50080, -0.12190], // Westminster Bridge
+  [51.50610, -0.12000], // Hungerford / Golden Jubilee Bridges
+  [51.50860, -0.11690], // Waterloo Bridge
+  [51.50980, -0.10440], // Blackfriars Bridge
+  [51.51017, -0.09844], // Millennium Bridge
+  [51.50890, -0.09440], // Southwark Bridge
+  [51.50806, -0.08778], // London Bridge
+  [51.50554, -0.07534], // Tower Bridge
+];
+
 function findThamesRoute(originLat: number, originLon: number): LocalPoint[] {
-  return [
-    [51.5000, -0.1360],
-    [51.5001, -0.1320],
-    [51.5002, -0.1280],
-    [51.5003, -0.1245],
-    [51.5009, -0.1215],
-    [51.5020, -0.1185],
-    [51.5031, -0.1150],
-    [51.5042, -0.1100],
-    [51.5049, -0.1040],
-  ].map(([lat, lon]) => toLocal(lat, lon, originLat, originLon));
+  return LONDON_THAMES_CENTERLINE.map(([lat, lon]) =>
+    toLocal(lat, lon, originLat, originLon)
+  );
 }
 
 export function buildLondonEnvironment(options: {
