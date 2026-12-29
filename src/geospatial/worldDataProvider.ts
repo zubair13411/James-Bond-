@@ -10,7 +10,8 @@
  * fake geometry, deduplicate concurrent in-flight requests, and respect AbortSignal.
  */
 
-import type { WorldChunkData } from '../shared/types/atlas';
+import type { UkSettlement, WorldChunkData } from '../shared/types/atlas';
+import { validateWorldChunkData } from './ingestion';
 import type {
   ChunkManifestEntry,
   RegionReleaseManifest,
@@ -27,6 +28,46 @@ import {
   fetchRemoteWorldChunk,
   fetchWorldStatus,
 } from '../backend/api/cloudSaveClient';
+
+const liveSettlementChunkCache = new Map<string, WorldChunkData>();
+const liveSettlementChunkFlights = new Map<string, Promise<WorldChunkData>>();
+
+/** Requests a small, real OSM gameplay sector centred on an indexed settlement. */
+export async function fetchSettlementWorldChunk(settlement: UkSettlement): Promise<WorldChunkData> {
+  const cached = liveSettlementChunkCache.get(settlement.id);
+  if (cached) return cached;
+  const current = liveSettlementChunkFlights.get(settlement.id);
+  if (current) return current;
+
+  const promise = (async () => {
+    const params = new URLSearchParams({
+      lat: String(settlement.lat),
+      lon: String(settlement.lon),
+      region: settlement.region,
+      city: settlement.name,
+      radius: '320',
+    });
+    const response = await fetch(`/api/world/nearby?${params.toString()}`, {
+      method: 'GET',
+      headers: { Accept: 'application/json' },
+    });
+    const payload = await response.json() as { chunk?: WorldChunkData; message?: string; error?: string };
+    if (!response.ok || !payload.chunk) {
+      throw new Error(payload.message ?? payload.error ?? `Live OSM sector request failed (HTTP ${response.status}).`);
+    }
+    const validation = validateWorldChunkData(payload.chunk);
+    if (!validation.valid) {
+      throw new Error(`Live OSM sector failed client validation: ${validation.errors.slice(0, 3).join('; ')}`);
+    }
+    liveSettlementChunkCache.set(settlement.id, payload.chunk);
+    return payload.chunk;
+  })().finally(() => {
+    liveSettlementChunkFlights.delete(settlement.id);
+  });
+
+  liveSettlementChunkFlights.set(settlement.id, promise);
+  return promise;
+}
 
 export interface WorldDataProvider {
   readonly mode: WorldSourceMode;
