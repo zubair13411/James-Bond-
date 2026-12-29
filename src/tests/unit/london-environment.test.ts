@@ -170,14 +170,19 @@ describe('London showcase environment', () => {
     assert.ok(bus?.isGroup);
     const template = new THREE.Group();
     template.name = 'test-high-detail-double-decker-template';
-    template.add(new THREE.Mesh(
+    const templateMesh = new THREE.Mesh(
       new THREE.BoxGeometry(2.55, 4.3, 11.7),
       new THREE.MeshStandardMaterial({ color: 0x9b1820 })
-    ));
+    );
+    template.add(templateMesh);
     assert.equal(environment.replaceBusModel(template), true);
     assert.ok(bus.getObjectByName('high-detail-london-double-decker-bus'));
     assert.equal(bus.children.length, 1, 'procedural bus primitives should be replaced, not layered underneath');
     assert.notEqual(bus.children[0], template, 'runtime should mount an independent model clone');
+    const replacementMesh = bus.children[0].getObjectByProperty('type', 'Mesh') as THREE.Mesh;
+    assert.ok(replacementMesh?.isMesh);
+    assert.notEqual(replacementMesh.geometry, templateMesh.geometry,
+      'live route geometry must be independent from the cached GLB template');
     const before = bus.position.clone();
     environment.update(1);
     assert.ok(bus.position.distanceTo(before) > 0.1, 'the replacement model root should continue following the moving route');
