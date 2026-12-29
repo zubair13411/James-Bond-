@@ -1,8 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createInitialInvestigationState, inspectEvidence, collectEvidence, connectEvidence, solveInvestigationPuzzle, isEvidenceAvailable } from '../../game/investigation';
+import { createInitialInvestigationState, inspectEvidence, collectEvidence, connectEvidence, solveInvestigationPuzzle, isEvidenceAvailable, EVIDENCE_CATALOGUE } from '../../game/investigation';
 import { INITIAL_MISSIONS } from '../../shared/constants/missions';
-import { EVIDENCE_CATALOGUE } from '../../game/investigation';
 import { generateInteriorLayout } from '../../game/interiors/templates';
 import { LONDON_CHUNK, EDINBURGH_CHUNK } from '../../geospatial/worldRegistry';
 
