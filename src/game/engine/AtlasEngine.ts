@@ -2468,7 +2468,7 @@ export class AtlasEngine {
       rig.root.updateMatrixWorld(true);
       const handleWorld = rig.driverDoorHandle.getWorldPosition(new THREE.Vector3());
       const ikWeight = THREE.MathUtils.clamp((time - 0.08) / 0.3, 0, 1);
-      solveTwoBoneArmIK(this.playerRig, handleWorld, 'left', ikWeight);
+      solveTwoBoneArmIK(this.playerRig, handleWorld, 'right', ikWeight);
 
       if (time >= 0.72) {
         if (this.vehicleRegistry.enterVehicle(vehicle.id, 'player')) {
