@@ -12,6 +12,8 @@ export interface InteriorProp {
   color: number;
   rotY?: number;
   collidable: boolean;
+  investigationClueId?: string;
+  investigationClueLabel?: string;
 }
 
 export interface InteriorNpcSlot {
@@ -190,6 +192,24 @@ export function generateInteriorLayout(building: OsmBuilding): InteriorLayout {
       color: 0x242529,
       collidable: false,
     });
+  }
+
+  // Narrative evidence is attached to existing, visible interior props so clues
+  // can be found by walking up to the object and using the normal interact key.
+  if (templateId === 'office') {
+    const desks = props.filter((prop) => prop.kind === 'desk');
+    if (desks[0]) { desks[0].investigationClueId = 'clue-double-seal'; desks[0].investigationClueLabel = 'Inspect the duplicate seal'; }
+    if (desks[1]) { desks[1].investigationClueId = 'clue-glass-catalogue'; desks[1].investigationClueLabel = 'Inspect the catalogue entry'; }
+  } else if (templateId === 'cafe') {
+    const tables = props.filter((prop) => prop.kind === 'table');
+    if (tables[0]) { tables[0].investigationClueId = 'clue-witness-note'; tables[0].investigationClueLabel = 'Inspect the witness notebook'; }
+    if (tables[1]) { tables[1].investigationClueId = 'clue-courier-slip'; tables[1].investigationClueLabel = 'Inspect the courier slip'; }
+  } else if (templateId === 'hotel') {
+    const reception = props.find((prop) => prop.kind === 'reception');
+    if (reception) { reception.investigationClueId = 'clue-guest-ledger'; reception.investigationClueLabel = 'Inspect the guest ledger'; }
+  } else if (templateId === 'retail') {
+    const shelf = props.find((prop) => prop.kind === 'shelf');
+    if (shelf) { shelf.investigationClueId = 'clue-northern-annotation'; shelf.investigationClueLabel = 'Inspect the annotated volume'; }
   }
 
   return {
