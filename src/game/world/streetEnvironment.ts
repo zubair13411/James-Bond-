@@ -240,13 +240,14 @@ export function updateStreetPuddles(root: THREE.Object3D, wetness: number): void
   const strength = THREE.MathUtils.clamp(Number.isFinite(wetness) ? wetness : 0, 0, 1);
   root.traverse((node) => {
     const mesh = node as THREE.Mesh;
-    if (!mesh.isMesh) return;
+    if (!mesh.isMesh || !mesh.userData.streetPuddle) return;
     const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+    mesh.visible = strength > 0.08;
     for (const material of materials) {
       if (!material.userData.streetPuddle) continue;
       const maxOpacity = Number(material.userData.maxWetOpacity ?? 0.52);
       material.opacity = maxOpacity * Math.pow(strength, 1.18);
-      material.visible = strength > 0.08;
+      material.visible = mesh.visible;
     }
   });
 }
