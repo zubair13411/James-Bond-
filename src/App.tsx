@@ -20,8 +20,8 @@ import type {
   RendererCapabilitiesInfo,
   SaveSlotPayload,
   WorldChunkData,
-  UkSettlement,
 } from './shared/types/atlas';
+import type { WorldSectorLocation } from './geospatial/worldDataProvider';
 import {
   INITIAL_BOOKMARKS,
   INITIAL_JOURNAL,
@@ -625,7 +625,7 @@ export default function App() {
   );
 
   const handleDeploySettlement = useCallback(
-    async (settlement: UkSettlement) => {
+    async (settlement: WorldSectorLocation) => {
       setScreen('loading');
       showToast(`Fetching real OpenStreetMap data around ${settlement.name}…`);
       try {
