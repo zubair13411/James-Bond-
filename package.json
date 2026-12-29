@@ -12,7 +12,10 @@
     "test": "tsx --test src/tests/unit/*.test.ts",
     "world:bake-dem": "tsx scripts/geography/bake-bundled-dem.ts",
     "world:probe-overpass": "tsx scripts/geography/probe-live-overpass.ts",
-    "world:probe-production": "tsx scripts/geography/probe-production-worker.ts"
+    "world:probe-production": "tsx scripts/geography/probe-production-worker.ts",
+    "predev": "node scripts/generate-world-assets.mjs",
+    "prebuild": "node scripts/generate-world-assets.mjs",
+    "pretest": "node scripts/generate-world-assets.mjs"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",
