@@ -109,6 +109,38 @@ test('Elizabeth Tower landmark GLB is generated locally with detailed PBR materi
   assert.ok(maxHeight > 98, 'Elizabeth Tower GLB should retain its roughly 99m architectural height');
 });
 
+test('Buckingham Palace GLB is generated locally with a long limestone facade and PBR windows', () => {
+  const file = path.resolve(process.cwd(), 'public/models/london-buckingham-palace.glb');
+  assert.equal(existsSync(file), true, 'pretest should generate the Buckingham Palace GLB');
+  const bytes = readFileSync(file);
+  assert.ok(bytes.length > 100_000);
+  const gltf = readGeneratedGlbJson(file);
+  assert.equal(gltf.asset.version, '2.0');
+  assert.ok(gltf.meshes.length >= 4);
+  assert.ok(gltf.materials.length >= 5);
+  assert.ok(gltf.images.length >= gltf.materials.length * 3);
+  const positions = gltf.accessors.filter((accessor) => accessor.type === 'VEC3');
+  const maxX = Math.max(...positions.map((accessor) => accessor.max?.[0] ?? 0));
+  const minX = Math.min(...positions.map((accessor) => accessor.min?.[0] ?? 0));
+  assert.ok(maxX - minX > 130, 'palace facade should be approximately 132m wide');
+  const maxY = Math.max(...positions.map((accessor) => accessor.max?.[1] ?? 0));
+  assert.ok(maxY > 38, 'palace rooftop should retain its parapet/finial height');
+});
+
+test('Vauxhall headquarters GLB is generated locally with stepped glass facade tiers', () => {
+  const file = path.resolve(process.cwd(), 'public/models/london-vauxhall-sis-headquarters.glb');
+  assert.equal(existsSync(file), true, 'pretest should generate the Vauxhall headquarters GLB');
+  const bytes = readFileSync(file);
+  assert.ok(bytes.length > 100_000);
+  const gltf = readGeneratedGlbJson(file);
+  assert.equal(gltf.asset.version, '2.0');
+  assert.ok(gltf.meshes.length >= 4);
+  assert.ok(gltf.materials.length >= 5);
+  assert.ok(gltf.images.length >= gltf.materials.length * 3);
+  const maxY = Math.max(...gltf.accessors.filter((accessor) => accessor.type === 'VEC3').map((accessor) => accessor.max?.[1] ?? 0));
+  assert.ok(maxY > 52, 'SIS-inspired building should retain its five stepped tiers');
+});
+
 test('London Eye wheel GLB is generated locally with a full 32-capsule radial assembly', () => {
   const file = path.resolve(process.cwd(), 'public/models/london-eye-wheel.glb');
   assert.equal(existsSync(file), true, 'pretest should generate the London Eye wheel GLB');
@@ -172,6 +204,8 @@ test('London architectural, bedroom and street-furniture manifest entries are sa
   const expected = new Map([
     ['building-realistic-city', '/models/london-luxury-hotel.glb'],
     ['landmark-elizabeth-tower', '/models/london-elizabeth-tower.glb'],
+    ['landmark-buckingham-palace', '/models/london-buckingham-palace.glb'],
+    ['landmark-vauxhall-headquarters', '/models/london-vauxhall-sis-headquarters.glb'],
     ['landmark-london-eye', '/models/london-eye-wheel.glb'],
     ['landmark-tower-bridge', '/models/london-tower-bridge.glb'],
     ['interior-hotel-room', '/models/london-hotel-bedroom-set.glb'],
