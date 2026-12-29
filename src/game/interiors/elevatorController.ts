@@ -88,7 +88,8 @@ export function updateInteriorElevators(root: THREE.Object3D, deltaSeconds: numb
 
     const current = THREE.MathUtils.clamp(Number(node.userData.elevatorDoorProgress ?? 0), 0, 1);
     const target = Boolean(node.userData.elevatorTargetOpen ?? node.userData.elevatorOpen) ? 1 : 0;
-    const progress = THREE.MathUtils.moveTowards(current, target, dt * 2.4);
+    const step = dt * 2.4;
+    const progress = current < target ? Math.min(current + step, target) : Math.max(current - step, target);
     node.userData.elevatorDoorProgress = progress;
     doors.leftDoor.position.set(
       doors.leftOrigin[0] - doors.slide * progress,
