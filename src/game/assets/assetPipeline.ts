@@ -158,6 +158,19 @@ export const DEFAULT_ASSET_MANIFEST: readonly AssetManifestEntry[] = [
     },
   },
   {
+    id: 'landmark-elizabeth-tower',
+    category: 'building',
+    url: '/models/london-elizabeth-tower.glb',
+    fallbackKind: 'building',
+    lodDistances: [120, 220, 400],
+    provenance: {
+      source: 'Project Atlas original Elizabeth Tower PBR landmark GLB',
+      author: 'Project Atlas Landmark Asset Generator',
+      license: 'PROPRIETARY-ORIGINAL',
+      verifiedOriginal: true,
+    },
+  },
+  {
     id: 'building-realistic-city',
     category: 'building',
     url: '/models/london-luxury-hotel.glb',
