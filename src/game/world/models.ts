@@ -368,8 +368,8 @@ export function createHumanRig(options: {
   const rightCalf = rightLegRig.calf;
   const leftFoot = leftLegRig.foot;
   const rightFoot = rightLegRig.foot;
-  root.add(leftLeg, rightLeg);
-
+  // The legs are initially positioned in rig-root space and are attached to
+  // the shared hips/spine bone below, so every body segment inherits one root.
   // Torso group
   const torso = new THREE.Bone();
   torso.name = 'spine';
@@ -380,6 +380,16 @@ export function createHumanRig(options: {
   let mouthMesh: THREE.Mesh | null = null;
   let jawMesh: THREE.Mesh | null = null;
   torso.position.y = 0.88;
+
+  // A humanoid needs one continuous skeletal hierarchy. Previously the two
+  // thigh bones were separate children of the scene root; captured Hips/spine
+  // motion therefore moved the head and torso without moving the legs.
+  // Preserve their original bind-pose world positions while parenting both
+  // legs to the shared hips bone. This also enables blended skin weights at
+  // the left/right hip seams.
+  leftLeg.position.y -= torso.position.y;
+  rightLeg.position.y -= torso.position.y;
+  torso.add(leftLeg, rightLeg);
 
   const headBone = new THREE.Bone();
   headBone.name = 'head';
