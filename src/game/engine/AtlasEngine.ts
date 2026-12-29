@@ -3194,7 +3194,11 @@ export class AtlasEngine {
                   : null;
         if (!template) continue;
 
-        const visual = this.createNormalizedAssetVisual(template, entry.record.height);
+        const isRetailFrontage =
+          entry.record.category === 'retail' || entry.record.category === 'commercial';
+        const visual = isRetailFrontage
+          ? this.createNormalizedAssetVisual(template, entry.record.width, true)
+          : this.createNormalizedAssetVisual(template, entry.record.height);
         if (visual.children.length === 0) continue;
 
         visual.name = `building-high-detail-lod-${entry.record.osmId}`;
