@@ -40,7 +40,7 @@ import {
   ChunkStreamManager,
   getPlatformStreamingBudget,
 } from '../../geospatial/chunkStreamManager';
-import { findNearbyInvestigationClue, generateInteriorLayout, type InteriorLayout, type InteriorProp } from '../interiors/templates';
+import { findNearbyInvestigationClue, generateInteriorLayout, shouldRenderInteriorFeatureWindow, type InteriorLayout, type InteriorProp } from '../interiors/templates';
 import { createWorldMaterialLibrary, type WorldMaterialLibrary } from '../world/materials';
 import { createSkyDome, type SkyDomeController } from '../world/skyAtmosphere';
 import { buildLondonEnvironment, type LondonEnvironmentController } from '../world/londonEnvironment';
@@ -2109,34 +2109,94 @@ export class AtlasEngine {
       this.interiorGroup.add(mesh);
     });
 
-    const featureWindowWidth = Math.min(4.2, layout.width * 0.42);
+    const showFeatureWindow = shouldRenderInteriorFeatureWindow(layout.templateId);
+    const featureWindowWidth = showFeatureWindow ? Math.min(4.2, layout.width * 0.42) : 0;
     const featureWindowHeight = Math.min(1.65, h * 0.46);
     const featureWindowY = Math.max(1.6, h * 0.58);
     const featureWindowZ = -hd + 0.205;
-    const featureWindow = new THREE.Mesh(
-      new THREE.BoxGeometry(featureWindowWidth, featureWindowHeight, 0.045),
-      this.materials.modernGlass
-    );
-    featureWindow.position.set(0, featureWindowY, featureWindowZ);
-    featureWindow.receiveShadow = true;
-    const windowFrameParts = [
-      { w: 0.12, h: featureWindowHeight + 0.2, d: 0.1, x: -featureWindowWidth * 0.5, y: featureWindowY, z: featureWindowZ + 0.04 },
-      { w: 0.12, h: featureWindowHeight + 0.2, d: 0.1, x: featureWindowWidth * 0.5, y: featureWindowY, z: featureWindowZ + 0.04 },
-      { w: featureWindowWidth + 0.24, h: 0.12, d: 0.1, x: 0, y: featureWindowY - featureWindowHeight * 0.5 - 0.04, z: featureWindowZ + 0.04 },
-      { w: featureWindowWidth + 0.24, h: 0.12, d: 0.1, x: 0, y: featureWindowY + featureWindowHeight * 0.5 + 0.04, z: featureWindowZ + 0.04 },
-      { w: 0.065, h: featureWindowHeight, d: 0.08, x: 0, y: featureWindowY, z: featureWindowZ + 0.075 },
-      { w: featureWindowWidth, h: 0.055, d: 0.08, x: 0, y: featureWindowY, z: featureWindowZ + 0.075 },
-    ];
-    const featureWindowFrames = windowFrameParts.map((part) => {
-      const frame = new THREE.Mesh(
-        new THREE.BoxGeometry(part.w, part.h, part.d),
-        this.materials.corniceTrim
+
+    if (showFeatureWindow) {
+      const featureWindow = new THREE.Mesh(
+        new THREE.BoxGeometry(featureWindowWidth, featureWindowHeight, 0.045),
+        this.materials.modernGlass
       );
-      frame.position.set(part.x, part.y, part.z);
-      frame.castShadow = true;
-      return frame;
-    });
-    this.interiorGroup.add(featureWindow, ...featureWindowFrames);
+      featureWindow.name = 'interior-feature-window';
+      featureWindow.position.set(0, featureWindowY, featureWindowZ);
+      featureWindow.receiveShadow = true;
+      const windowFrameParts = [
+        { w: 0.12, h: featureWindowHeight + 0.2, d: 0.1, x: -featureWindowWidth * 0.5, y: featureWindowY, z: featureWindowZ + 0.04 },
+        { w: 0.12, h: featureWindowHeight + 0.2, d: 0.1, x: featureWindowWidth * 0.5, y: featureWindowY, z: featureWindowZ + 0.04 },
+        { w: featureWindowWidth + 0.24, h: 0.12, d: 0.1, x: 0, y: featureWindowY - featureWindowHeight * 0.5 - 0.04, z: featureWindowZ + 0.04 },
+        { w: featureWindowWidth + 0.24, h: 0.12, d: 0.1, x: 0, y: featureWindowY + featureWindowHeight * 0.5 + 0.04, z: featureWindowZ + 0.04 },
+        { w: 0.065, h: featureWindowHeight, d: 0.08, x: 0, y: featureWindowY, z: featureWindowZ + 0.075 },
+        { w: featureWindowWidth, h: 0.055, d: 0.08, x: 0, y: featureWindowY, z: featureWindowZ + 0.075 },
+      ];
+      const featureWindowFrames = windowFrameParts.map((part) => {
+        const frame = new THREE.Mesh(
+          new THREE.BoxGeometry(part.w, part.h, part.d),
+          this.materials.corniceTrim
+        );
+        frame.position.set(part.x, part.y, part.z);
+        frame.castShadow = true;
+        return frame;
+      });
+      this.interiorGroup.add(featureWindow, ...featureWindowFrames);
+    } else {
+      // An underground concourse has a full tiled wall and an illuminated
+      // route diagram instead of an impossible window to the outside world.
+      const routeBoard = new THREE.Group();
+      routeBoard.name = 'underground-route-board';
+      routeBoard.position.set(0, h * 0.64, -hd + 0.19);
+
+      const boardFrame = new THREE.Mesh(
+        new THREE.BoxGeometry(5.5, 2.55, 0.2),
+        this.materials.ironMetal
+      );
+      boardFrame.name = 'underground-route-board-frame';
+      routeBoard.add(boardFrame);
+
+      const boardFace = new THREE.Mesh(
+        new THREE.PlaneGeometry(5.2, 2.25),
+        new THREE.MeshBasicMaterial({ color: 0x111b24 })
+      );
+      boardFace.name = 'underground-route-board-face';
+      boardFace.position.z = 0.112;
+      routeBoard.add(boardFace);
+
+      const routeLines: Array<{ color: number; points: Array<[number, number]> }> = [
+        { color: 0xd94a42, points: [[-2.1, -0.55], [-1.4, 0.18], [-0.65, -0.18], [0.15, 0.62], [1.1, 0.15], [2.05, 0.62]] },
+        { color: 0x3e86b8, points: [[-2.1, 0.58], [-1.15, 0.58], [-0.35, -0.45], [0.8, -0.45], [2.05, 0.2]] },
+        { color: 0x69a875, points: [[-2.0, -0.02], [-0.95, -0.02], [-0.1, 0.42], [0.85, 0.42], [1.95, -0.42]] },
+      ];
+      for (const [index, route] of routeLines.entries()) {
+        const points = route.points.map(([x, y]) => new THREE.Vector3(x, y, 0.135 + index * 0.002));
+        const geometry = new THREE.BufferGeometry().setFromPoints(points);
+        const material = new THREE.LineBasicMaterial({ color: route.color });
+        const line = new THREE.Line(geometry, material);
+        line.name = `underground-route-line-${index + 1}`;
+        routeBoard.add(line);
+
+        for (const [stationIndex, point] of points.entries()) {
+          const station = new THREE.Mesh(
+            new THREE.CircleGeometry(0.075, 12),
+            new THREE.MeshBasicMaterial({ color: 0xe8e4da })
+          );
+          station.name = `underground-route-station-${index + 1}-${stationIndex + 1}`;
+          station.position.copy(point);
+          station.position.z += 0.004;
+          routeBoard.add(station);
+        }
+      }
+      this.interiorGroup.add(routeBoard);
+
+      const departuresHeader = new THREE.Mesh(
+        new THREE.BoxGeometry(4.4, 0.54, 0.12),
+        new THREE.MeshStandardMaterial({ color: 0x172d37, emissive: 0x102b36, emissiveIntensity: 0.45, roughness: 0.52 })
+      );
+      departuresHeader.name = 'underground-departures-header';
+      departuresHeader.position.set(0, h - 0.86, -hd + 0.22);
+      this.interiorGroup.add(departuresHeader);
+    }
 
     // Tailored curtains use a folded subdivided cloth surface rather than flat placeholder panels.
     if (
@@ -2258,24 +2318,32 @@ export class AtlasEngine {
     }
 
     // Four walls; the rear wall is segmented around the feature window for a real opening.
-    const openingBottom = featureWindowY - featureWindowHeight * 0.5;
-    const openingTop = featureWindowY + featureWindowHeight * 0.5;
-    const wallSideWidth = (layout.width - featureWindowWidth) * 0.5;
-    const wallNLeft = new THREE.Mesh(new THREE.BoxGeometry(wallSideWidth, h, 0.35), wallMat);
-    wallNLeft.position.set(-hw + wallSideWidth * 0.5, h * 0.5, -hd);
-    const wallNRight = new THREE.Mesh(new THREE.BoxGeometry(wallSideWidth, h, 0.35), wallMat);
-    wallNRight.position.set(hw - wallSideWidth * 0.5, h * 0.5, -hd);
-    const wallNBottom = new THREE.Mesh(new THREE.BoxGeometry(featureWindowWidth, openingBottom, 0.35), wallMat);
-    wallNBottom.position.set(0, openingBottom * 0.5, -hd);
-    const wallNTop = new THREE.Mesh(new THREE.BoxGeometry(featureWindowWidth, h - openingTop, 0.35), wallMat);
-    wallNTop.position.set(0, openingTop + (h - openingTop) * 0.5, -hd);
     const wallS = new THREE.Mesh(new THREE.BoxGeometry(layout.width, h, 0.35), wallMat);
     wallS.position.set(0, h / 2, hd);
     const wallW = new THREE.Mesh(new THREE.BoxGeometry(0.35, h, layout.depth), wallMat);
     wallW.position.set(-hw, h / 2, 0);
     const wallE = new THREE.Mesh(new THREE.BoxGeometry(0.35, h, layout.depth), wallMat);
     wallE.position.set(hw, h / 2, 0);
-    this.interiorGroup.add(wallNLeft, wallNRight, wallNBottom, wallNTop, wallS, wallW, wallE);
+    if (showFeatureWindow) {
+      const openingBottom = featureWindowY - featureWindowHeight * 0.5;
+      const openingTop = featureWindowY + featureWindowHeight * 0.5;
+      const wallSideWidth = (layout.width - featureWindowWidth) * 0.5;
+      const wallNLeft = new THREE.Mesh(new THREE.BoxGeometry(wallSideWidth, h, 0.35), wallMat);
+      wallNLeft.position.set(-hw + wallSideWidth * 0.5, h * 0.5, -hd);
+      const wallNRight = new THREE.Mesh(new THREE.BoxGeometry(wallSideWidth, h, 0.35), wallMat);
+      wallNRight.position.set(hw - wallSideWidth * 0.5, h * 0.5, -hd);
+      const wallNBottom = new THREE.Mesh(new THREE.BoxGeometry(featureWindowWidth, openingBottom, 0.35), wallMat);
+      wallNBottom.position.set(0, openingBottom * 0.5, -hd);
+      const wallNTop = new THREE.Mesh(new THREE.BoxGeometry(featureWindowWidth, h - openingTop, 0.35), wallMat);
+      wallNTop.position.set(0, openingTop + (h - openingTop) * 0.5, -hd);
+      this.interiorGroup.add(wallNLeft, wallNRight, wallNBottom, wallNTop);
+    } else {
+      const enclosedNorthWall = new THREE.Mesh(new THREE.BoxGeometry(layout.width, h, 0.35), wallMat);
+      enclosedNorthWall.name = 'underground-enclosed-north-wall';
+      enclosedNorthWall.position.set(0, h * 0.5, -hd);
+      this.interiorGroup.add(enclosedNorthWall);
+    }
+    this.interiorGroup.add(wallS, wallW, wallE);
 
     // Framed exit doorway with brass trim
     const doorMat = new THREE.MeshStandardMaterial({ color: 0x261d17, roughness: 0.6 });
