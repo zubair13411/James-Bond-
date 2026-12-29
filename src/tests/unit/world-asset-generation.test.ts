@@ -494,8 +494,8 @@ test('London private members salon GLB contains PBR marble, velvet, walnut, bras
   assert.equal(gltf.asset.version, '2.0');
   assert.ok(gltf.meshes.length >= 7);
   assert.ok(gltf.materials.length >= 7);
-  assert.equal(gltf.nodes[0].extras.fictionalDecorOnly, true);
-  assert.equal(gltf.nodes[0].extras.noWageringMechanics, true);
+  assert.equal(gltf.nodes[0].extras?.fictionalDecorOnly, true);
+  assert.equal(gltf.nodes[0].extras?.noWageringMechanics, true);
   assert.equal(gltf.nodes[0].children.length, gltf.meshes.length);
   assert.ok(gltf.images.length >= gltf.materials.length * 3);
   assert.ok(gltf.materials.every((material) =>
