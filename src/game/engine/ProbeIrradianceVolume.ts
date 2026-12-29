@@ -144,15 +144,19 @@ function packProbeSHAtlas(
           .multiplyScalar(0.095 * skyVisibility * (0.45 + (1 - altitude) * 0.55));
 
         // L2 SH coefficient vectors for a broad sky lobe plus a softened sun lobe.
-        const c0 = ambient.clone().add(direct.clone().multiplyScalar(0.62)).multiplyScalar(1.128379);
-        const c1 = direct.clone().multiplyScalar(0.20 * sunDir.y);
-        const c2 = direct.clone().multiplyScalar(0.20 * sunDir.z);
-        const c3 = direct.clone().multiplyScalar(0.20 * sunDir.x);
-        const c4 = direct.clone().multiplyScalar(0.065 * sunDir.x * sunDir.y);
-        const c5 = direct.clone().multiplyScalar(0.065 * sunDir.y * sunDir.z);
-        const c6 = direct.clone().multiplyScalar(0.045 * (3 * sunDir.z * sunDir.z - 1));
-        const c7 = direct.clone().multiplyScalar(0.065 * sunDir.x * sunDir.z);
-        const c8 = direct.clone().multiplyScalar(0.045 * (sunDir.x * sunDir.x - sunDir.y * sunDir.y));
+        // Match the projection normalization used by LightProbeGridWebGL:
+        // a constant radiance field projects to Y00 * 4π = 3.5449077.
+        // A softened sun lobe contributes directional L1/L2 coefficients.
+        const c0 = ambient.clone().add(direct.clone().multiplyScalar(0.10)).multiplyScalar(3.5449077);
+        const sunLobeScale = 0.12 * Math.PI * 4;
+        const c1 = direct.clone().multiplyScalar(sunLobeScale * 0.488603 * sunDir.y);
+        const c2 = direct.clone().multiplyScalar(sunLobeScale * 0.488603 * sunDir.z);
+        const c3 = direct.clone().multiplyScalar(sunLobeScale * 0.488603 * sunDir.x);
+        const c4 = direct.clone().multiplyScalar(sunLobeScale * 1.092548 * sunDir.x * sunDir.y);
+        const c5 = direct.clone().multiplyScalar(sunLobeScale * 1.092548 * sunDir.y * sunDir.z);
+        const c6 = direct.clone().multiplyScalar(sunLobeScale * 0.315392 * (3 * sunDir.z * sunDir.z - 1));
+        const c7 = direct.clone().multiplyScalar(sunLobeScale * 1.092548 * sunDir.x * sunDir.z);
+        const c8 = direct.clone().multiplyScalar(sunLobeScale * 0.546274 * (sunDir.x * sunDir.x - sunDir.y * sunDir.y));
 
         const slots: Array<[number, number, number, number]> = [
           [c0.r, c0.g, c0.b, c1.r],
