@@ -163,14 +163,13 @@ export const DEFAULT_ASSET_MANIFEST: readonly AssetManifestEntry[] = [
   {
     id: 'building-realistic-city',
     category: 'building',
-    url: 'https://mint.gg/free-3d-models/download/realistic-city-building.glb',
+    url: '/models/london-luxury-hotel.glb',
     fallbackKind: 'building',
     lodDistances: [75, 115, 190],
     provenance: {
-      source: 'Mint Free 3D Library — Realistic City Building',
-      author: 'Mint',
-      license: 'CC0-1.0',
-      licenseUrl: 'https://creativecommons.org/publicdomain/zero/1.0/',
+      source: 'Project Atlas original procedural London Mayfair Grand Hotel GLB',
+      author: 'Project Atlas Asset Generator',
+      license: 'PROJECT-ORIGINAL',
       verifiedOriginal: true,
     },
   },
