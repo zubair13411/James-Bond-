@@ -411,7 +411,7 @@ export async function handleWorkerRequest(request: Request, env: Env): Promise<R
         return json({ error: 'INVALID_SECTOR_REQUEST', message: 'Valid lat, lon, region and radius parameters are required.' }, 400, corsHeaders);
       }
 
-      const cacheKey = `${regionId}:${lat.toFixed(3)}:${lon.toFixed(3)}:${Math.round(radiusMeters)}`;
+      const cacheKey = `${regionId}:${lat.toFixed(3)}:${lon.toFixed(3)}:${Math.round(radiusMeters)}:${city.trim().toLowerCase().slice(0, 60)}`;
       const cached = nearbySectorCache.get(cacheKey);
       if (cached && cached.expiresAt > Date.now()) {
         return json(
