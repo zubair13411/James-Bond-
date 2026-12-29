@@ -13,6 +13,10 @@ export const LONDON_SHOWCASE_ANCHORS = {
   nelsonsColumn: { lat: 51.5081, lon: -0.1281 },
   nationalGallery: { lat: 51.5088, lon: -0.1282 },
   cafeTerrace: { lat: 51.5076, lon: -0.1265 },
+  buckinghamPalace: { lat: 51.5014, lon: -0.1419 },
+  towerBridgeNorth: { lat: 51.5067, lon: -0.0756 },
+  towerBridgeSouth: { lat: 51.5045, lon: -0.0752 },
+  mi6Headquarters: { lat: 51.4873, lon: -0.1248 },
 } as const;
 
 type LocalPoint = { x: number; z: number };
@@ -646,6 +650,208 @@ function buildWestminsterBridge(
   bridge.userData.landmark = 'Westminster Bridge';
 }
 
+function buildBuckinghamPalace(
+  parent: THREE.Object3D,
+  anchor: LocalPoint,
+  materials: ReturnType<typeof makeMaterials>
+): void {
+  const palace = new THREE.Group();
+  palace.name = 'buckingham-palace';
+  palace.position.set(anchor.x, 0, anchor.z);
+  parent.add(palace);
+
+  const width = 132;
+  const depth = 46;
+  const height = 30;
+  addBox(palace, materials.paleStone, width, height, depth, 0, height * 0.5, 0);
+  addBox(palace, materials.stone, width + 2.5, 2.1, depth + 2, 0, 15.5, 0);
+  addBox(palace, materials.paleStone, width + 5, 1.45, depth + 4, 0, 30.3, 0);
+  addBox(palace, materials.stoneShadow, width + 4, 0.65, depth + 3, 0, 3, 0);
+
+  const windows: Array<{ x: number; y: number; z: number; sx: number; sy: number; sz: number }> = [];
+  const balconyRails: Array<{ x: number; y: number; z: number; sx: number; sy: number; sz: number }> = [];
+  for (let floor = 0; floor < 3; floor++) {
+    const y = 7.4 + floor * 8.4;
+    for (let bay = 0; bay < 28; bay++) {
+      const x = -60 + bay * (120 / 27);
+      const windowWidth = floor === 2 ? 1.65 : 1.42;
+      windows.push({ x, y, z: depth * 0.5 + 0.13, sx: windowWidth, sy: floor === 2 ? 3.1 : 3.7, sz: 0.18 });
+      if (floor < 2) {
+        windows.push({ x, y, z: -depth * 0.5 - 0.13, sx: windowWidth, sy: 3.6, sz: 0.18 });
+      }
+    }
+  }
+  addInstances(palace, new THREE.BoxGeometry(1, 1, 1), materials.darkWindow, windows);
+
+  // Central balcony, pilasters and royal portico provide the recognizable
+  // long-fronted palace rhythm without pretending to be a surveyed scan.
+  addBox(palace, materials.stoneShadow, 28, 1.2, 5.2, 0, 18.1, depth * 0.5 + 1.7);
+  addBox(palace, materials.paleStone, 30, 1.0, 1.4, 0, 20.4, depth * 0.5 + 2.1);
+  for (let index = 0; index < 11; index++) {
+    const x = -14 + index * 2.8;
+    addBox(palace, materials.paleStone, 0.32, 4.0, 0.32, x, 22.4, depth * 0.5 + 2.0);
+  }
+  const pilasters: Array<{ x: number; y: number; z: number; sx: number; sy: number; sz: number }> = [];
+  for (let bay = 0; bay < 27; bay++) {
+    const x = -62 + bay * (124 / 26);
+    pilasters.push({ x, y: 15.5, z: depth * 0.5 + 0.42, sx: 0.42, sy: 25, sz: 0.52 });
+  }
+  addInstances(palace, new THREE.BoxGeometry(1, 1, 1), materials.paleStone, pilasters);
+  balconyRails.push({ x: 0, y: 19.2, z: depth * 0.5 + 2.2, sx: 29, sy: 0.18, sz: 0.22 });
+  addInstances(palace, new THREE.BoxGeometry(1, 1, 1), materials.iron, balconyRails);
+
+  // Roof balustrade and pavilion caps.
+  for (const x of [-56, -28, 28, 56]) {
+    addBox(palace, materials.paleStone, 10, 3.4, 9, x, 32.3, 0);
+    addMesh(palace, new THREE.ConeGeometry(6.4, 4.2, 4), materials.roof, new THREE.Vector3(x, 36.2, 0));
+  }
+  for (let index = 0; index < 40; index++) {
+    const x = -62 + index * (124 / 39);
+    addBox(palace, materials.stoneShadow, 0.42, 1.15, 0.55, x, 31.55, depth * 0.5 + 2.2);
+  }
+  addRod(palace, new THREE.Vector3(0, 31, -2), new THREE.Vector3(0, 41, -2), 0.085, materials.iron, 8);
+  const flag = addMesh(
+    palace,
+    new THREE.PlaneGeometry(2.8, 1.45),
+    materials.redBus,
+    new THREE.Vector3(1.35, 39.5, -2)
+  );
+  flag.name = 'palace-flag-cloth';
+  flag.rotation.y = Math.PI * 0.5;
+  palace.userData.landmark = 'Buckingham Palace';
+}
+
+function buildTowerBridge(
+  parent: THREE.Object3D,
+  northAnchor: LocalPoint,
+  southAnchor: LocalPoint,
+  materials: ReturnType<typeof makeMaterials>
+): void {
+  const bridge = new THREE.Group();
+  bridge.name = 'tower-bridge';
+  const dx = southAnchor.x - northAnchor.x;
+  const dz = southAnchor.z - northAnchor.z;
+  const length = Math.hypot(dx, dz);
+  if (!Number.isFinite(length) || length < 150) return;
+  bridge.position.set(
+    (northAnchor.x + southAnchor.x) * 0.5,
+    0,
+    (northAnchor.z + southAnchor.z) * 0.5
+  );
+  bridge.rotation.y = Math.atan2(dx, dz);
+  parent.add(bridge);
+
+  const deckY = 7.6;
+  const towerSpacing = 35;
+  addBox(bridge, materials.bridgeIron, 19.5, 1.15, length + 4, 0, deckY - 0.45, 0);
+  addBox(bridge, materials.road, 13.5, 0.15, length - 2, 0, deckY + 0.18, 0);
+  for (const side of [-1, 1]) {
+    addBox(bridge, materials.paleStone, 2.3, 0.48, length - 3, side * 8.0, deckY + 0.34, 0);
+    addBox(bridge, materials.bridgeIron, 0.22, 1.35, length - 4, side * 9.05, deckY + 1.1, 0);
+    for (let index = 0; index < Math.floor(length / 3.5); index++) {
+      const z = -length * 0.48 + index * 3.5;
+      addBox(bridge, materials.bridgeIron, 0.12, 0.86, 0.12, side * 9.05, deckY + 1.0, z);
+    }
+  }
+
+  for (const z of [-towerSpacing, towerSpacing]) {
+    const tower = new THREE.Group();
+    tower.name = z < 0 ? 'tower-bridge-north-tower' : 'tower-bridge-south-tower';
+    tower.position.set(0, 0, z);
+    bridge.add(tower);
+    addBox(tower, materials.paleStone, 18, 42, 19, 0, 28.5, 0);
+    addBox(tower, materials.stoneShadow, 19.5, 2.0, 20.5, 0, 8.8, 0);
+    addBox(tower, materials.paleStone, 20.5, 2.2, 21.5, 0, 49.5, 0);
+    addBox(tower, materials.bridgeIron, 17, 2.0, 18, 0, 51.5, 0);
+    addBox(tower, materials.paleStone, 14, 5.5, 15, 0, 55.0, 0);
+    for (const side of [-1, 1]) {
+      addMesh(tower, new THREE.ConeGeometry(4.8, 8, 4), materials.roof, new THREE.Vector3(side * 5.8, 61, 0));
+    }
+    for (const side of [-1, 1]) {
+      addBox(tower, materials.darkWindow, 3.1, 12, 0.2, side * 5.4, 30, 9.62);
+      addBox(tower, materials.darkWindow, 0.2, 12, 3.1, 9.12, 30, side * 5.2);
+    }
+    for (let floor = 0; floor < 5; floor++) {
+      for (const side of [-1, 1]) {
+        addBox(tower, materials.darkWindow, 1.25, 2.5, 0.18, side * 4.2, 13 + floor * 6.2, 9.62);
+        addBox(tower, materials.darkWindow, 0.18, 2.5, 1.25, 9.12, 13 + floor * 6.2, side * 4.2);
+      }
+    }
+  }
+
+  // High-level pedestrian walkways between the two towers.
+  for (const side of [-1, 1]) {
+    addBox(bridge, materials.bridgeIron, 3.8, 0.7, towerSpacing * 2, side * 6.7, 49.5, 0);
+    addBox(bridge, materials.glass, 0.16, 3.4, towerSpacing * 2, side * 8.55, 51.2, 0);
+    addBox(bridge, materials.iron, 0.22, 0.24, towerSpacing * 2, side * 8.55, 53.0, 0);
+    for (let index = 0; index <= 14; index++) {
+      const z = -towerSpacing + index * (towerSpacing * 2 / 14);
+      addBox(bridge, materials.bridgeIron, 0.08, 1.4, 0.08, side * 8.55, 50.8, z);
+    }
+  }
+
+  // Long diagonal suspension members from the towers to the bank approaches.
+  for (const side of [-1, 1]) {
+    for (const direction of [-1, 1]) {
+      const start = new THREE.Vector3(side * 5.8, 55.5, direction * towerSpacing);
+      const end = new THREE.Vector3(side * 7.6, deckY + 2.4, direction * length * 0.48);
+      addRod(bridge, start, end, 0.18, materials.bridgeIron, 10);
+      for (let step = 1; step <= 8; step++) {
+        const t = step / 9;
+        const cablePoint = start.clone().lerp(end, t);
+        const hangerBottom = new THREE.Vector3(side * 8.1, deckY + 1.8, cablePoint.z);
+        addRod(bridge, hangerBottom, cablePoint, 0.055, materials.bridgeIron, 6);
+      }
+    }
+  }
+
+  for (const z of [-towerSpacing, towerSpacing]) {
+    addBox(bridge, materials.stoneShadow, 4.2, 5.0, 7.5, 0, 3.2, z);
+  }
+  bridge.userData.landmark = 'Tower Bridge';
+}
+
+function buildMi6Headquarters(
+  parent: THREE.Object3D,
+  anchor: LocalPoint,
+  materials: ReturnType<typeof makeMaterials>
+): void {
+  const building = new THREE.Group();
+  building.name = 'mi6-headquarters';
+  building.position.set(anchor.x, 0, anchor.z);
+  parent.add(building);
+
+  const tiers = [
+    { width: 70, depth: 58, y: 6, height: 12 },
+    { width: 61, depth: 52, y: 17, height: 11 },
+    { width: 52, depth: 46, y: 27.5, height: 10 },
+    { width: 44, depth: 40, y: 37, height: 9 },
+    { width: 35, depth: 33, y: 45.5, height: 8 },
+  ];
+  for (const [index, tier] of tiers.entries()) {
+    addBox(building, materials.stone, tier.width, tier.height, tier.depth, 0, tier.y, 0);
+    addBox(building, materials.stoneShadow, tier.width + 1.5, 0.55, tier.depth + 1.5, 0, tier.y + tier.height * 0.5, 0);
+    const windows: Array<{ x: number; y: number; z: number; sx: number; sy: number; sz: number }> = [];
+    const columns = 12 - index;
+    for (let floor = 0; floor < 2; floor++) {
+      for (let column = 0; column < columns; column++) {
+        const x = -tier.width * 0.42 + column * (tier.width * 0.84 / Math.max(1, columns - 1));
+        const y = tier.y - tier.height * 0.25 + floor * 3.2;
+        windows.push({ x, y, z: tier.depth * 0.5 + 0.08, sx: 1.65, sy: 1.95, sz: 0.12 });
+        windows.push({ x, y, z: -tier.depth * 0.5 - 0.08, sx: 1.65, sy: 1.95, sz: 0.12 });
+      }
+    }
+    addInstances(building, new THREE.BoxGeometry(1, 1, 1), materials.darkWindow, windows);
+    building.userData.tierCount = tiers.length;
+  }
+  addBox(building, materials.bridgeIron, 54, 1.1, 42, 0, 2.0, 0);
+  addBox(building, materials.glass, 21, 2.6, 1.6, 0, 5.4, 29.7);
+  for (const side of [-1, 1]) {
+    addBox(building, materials.paleStone, 3.2, 1.5, 9, side * 30.5, 1.1, 0);
+  }
+  building.userData.landmark = 'Vauxhall Cross / SIS Building inspired headquarters';
+}
+
 function createRiverGeometry(points: LocalPoint[], halfWidth: number): THREE.BufferGeometry {
   const positions: number[] = [];
   const indices: number[] = [];
@@ -861,6 +1067,14 @@ export function buildLondonEnvironment(options: {
     materials
   );
   buildCafeTerrace(group, landmark(LONDON_SHOWCASE_ANCHORS.cafeTerrace), materials);
+  buildBuckinghamPalace(group, landmark(LONDON_SHOWCASE_ANCHORS.buckinghamPalace), materials);
+  buildTowerBridge(
+    group,
+    landmark(LONDON_SHOWCASE_ANCHORS.towerBridgeNorth),
+    landmark(LONDON_SHOWCASE_ANCHORS.towerBridgeSouth),
+    materials
+  );
+  buildMi6Headquarters(group, landmark(LONDON_SHOWCASE_ANCHORS.mi6Headquarters), materials);
 
   const thamesRoute = findThamesRoute(options.originLat, options.originLon);
   const river = new THREE.Mesh(createRiverGeometry(thamesRoute, 94), materials.water);
