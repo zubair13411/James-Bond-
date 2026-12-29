@@ -706,6 +706,39 @@ function computeOrientedFootprintBounds(footprint: Array<[number, number]>): Ori
   };
 }
 
+/**
+ * Select the closest compatible OSM building footprints for authored high-detail
+ * GLB replacement. Stable OSM-id tie-breaking keeps chunk results deterministic.
+ */
+export function selectNearestBuildingVisualRecords(
+  records: readonly BuildingVisualRecord[],
+  playerX: number,
+  playerZ: number,
+  limit = 6
+): BuildingVisualRecord[] {
+  if (!Number.isFinite(playerX) || !Number.isFinite(playerZ) || !Number.isFinite(limit) || limit <= 0) {
+    return [];
+  }
+  const maxRecords = Math.floor(limit);
+  return records
+    .filter((record) =>
+      Number.isFinite(record.center[0]) &&
+      Number.isFinite(record.center[1]) &&
+      Number.isFinite(record.osmId)
+    )
+    .map((record) => {
+      const dx = record.center[0] - playerX;
+      const dz = record.center[1] - playerZ;
+      return { record, distanceSquared: dx * dx + dz * dz };
+    })
+    .sort((a, b) =>
+      a.distanceSquared - b.distanceSquared ||
+      a.record.osmId - b.record.osmId
+    )
+    .slice(0, maxRecords)
+    .map(({ record }) => record);
+}
+
 export function buildBuildingsForChunk(
   buildings: OsmBuilding[],
   regionId: RegionId,
