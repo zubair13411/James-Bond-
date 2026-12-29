@@ -66,8 +66,8 @@ export function createArticulatedVehicleRig(
       color: vehicle.customization.paintHex,
       metalness: paintSpec.metalness,
       roughness: paintSpec.roughness,
-      clearcoat: 0.42,
-      clearcoatRoughness: 0.24,
+      clearcoat: 0.72,
+      clearcoatRoughness: 0.18,
       envMapIntensity: 0.26,
     })
   );
