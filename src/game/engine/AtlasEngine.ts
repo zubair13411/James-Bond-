@@ -45,6 +45,7 @@ import { createWorldMaterialLibrary, type WorldMaterialLibrary } from '../world/
 import { createSkyDome, type SkyDomeController } from '../world/skyAtmosphere';
 import { buildBuildingsForChunk, type BuildingVisualRecord } from '../world/buildingGenerator';
 import { buildStreetEnvironmentForChunk } from '../world/streetEnvironment';
+import { buildTerrainForChunk } from '../world/terrainGenerator';
 import { advanceGameTimeMinutes, computeAtmosphereState, resolveEffectiveGraphics } from '../world/graphicsConfig';
 import { getCityNpcName } from '../world/cityIdentity';
 import { AssetPipeline } from '../assets/assetPipeline';
@@ -940,7 +941,8 @@ export class AtlasEngine {
       gDedup.unique,
       wDedup.unique,
       false,
-      chunk.city
+      chunk.city,
+      undefined
     );
     this.exteriorGroup.add(chunkGroup);
     this.loadedChunkGroups.set(chunk.chunkId, chunkGroup);
@@ -981,8 +983,26 @@ export class AtlasEngine {
     greenAreas: WorldChunkData['greenAreas'],
     waterAreas: WorldChunkData['waterAreas'],
     spawnLampLights: boolean,
-    cityName: string
+    cityName: string,
+    terrain: WorldChunkData['terrain']
   ): void {
+    // Live settlement sectors may carry a real DEM grid. Roads and building
+    // plots are flattened in the terrain mesh to keep the existing navigation,
+    // collision and door-height systems aligned to the authored street plane.
+    if (terrain) {
+      const terrainResult = buildTerrainForChunk(
+        terrain,
+        roads,
+        buildings,
+        this.materials.grass,
+        36
+      );
+      if (terrainResult) {
+        targetGroup.add(terrainResult.group);
+        this.detailObjects.push(terrainResult.group);
+      }
+    }
+
     // Green parks from real OSM polygons
     for (const area of greenAreas) {
       if (!area.footprint || area.footprint.length < 3) continue;
@@ -1188,7 +1208,8 @@ export class AtlasEngine {
       gDedup.unique,
       wDedup.unique,
       true,
-      chunk.city
+      chunk.city,
+      chunk.terrain
     );
     this.exteriorGroup.add(primaryGroup);
     this.loadedChunkGroups.set(chunk.chunkId, primaryGroup);
