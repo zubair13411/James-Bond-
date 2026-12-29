@@ -61,3 +61,20 @@ test('keeps near-field geometry out of the distant GLB replacement tier', () => 
     [3, 4]
   );
 });
+
+test('reselects the nearest distant building records when the player moves to another part of a chunk', () => {
+  const records = [
+    record(1, 110, 0),
+    record(2, 145, 0),
+    record(3, 700, 0),
+    record(4, 740, 0),
+    record(5, -610, 0),
+    record(6, -650, 0),
+    record(7, 360, 0),
+  ];
+  const east = selectNearestBuildingVisualRecords(records, 0, 0, 2, 90);
+  const west = selectNearestBuildingVisualRecords(records, 720, 0, 2, 90);
+  assert.deepEqual(east.map((item) => item.osmId), [1, 2]);
+  assert.deepEqual(west.map((item) => item.osmId), [3, 4]);
+  assert.notDeepEqual(east.map((item) => item.osmId), west.map((item) => item.osmId));
+});
