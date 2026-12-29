@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createInitialInvestigationState, inspectEvidence, collectEvidence, connectEvidence, solveInvestigationPuzzle } from '../../game/investigation';
+import { createInitialInvestigationState, inspectEvidence, collectEvidence, connectEvidence, solveInvestigationPuzzle, isEvidenceAvailable } from '../../game/investigation';
+import { INITIAL_MISSIONS } from '../../shared/constants/missions';
+import { EVIDENCE_CATALOGUE } from '../../game/investigation';
 import { generateInteriorLayout } from '../../game/interiors/templates';
 import { LONDON_CHUNK, EDINBURGH_CHUNK } from '../../geospatial/worldRegistry';
 
@@ -30,7 +32,7 @@ test('document sequence puzzle only records the correct deduction', () => {
   assert.equal(wrong.state.solvedPuzzleIds.length, 0);
   const blocked = solveInvestigationPuzzle(state, 'puzzle-document-order', 'dispatch-transfer-receipt');
   assert.equal(blocked.correct, false);
-  const prepared = ['clue-courier-slip','clue-glass-catalogue','clue-double-seal'].reduce((current,id)=>collectEvidence(current,id),state);
+  const prepared = ['clue-courier-slip','clue-glass-catalogue','clue-double-seal','clue-cabinet-dust-line'].reduce((current,id)=>collectEvidence(current,id),state);
   const right = solveInvestigationPuzzle(prepared, 'puzzle-document-order', 'dispatch-transfer-receipt');
   assert.equal(right.correct, true);
   assert.deepEqual(right.state.solvedPuzzleIds, ['puzzle-document-order']);
@@ -63,6 +65,7 @@ test('physical clue props are scoped to the authored campaign buildings and dist
     generateInteriorLayout(building!, chunkId).props.map((prop) => prop.investigationClueId).filter(Boolean);
   assert.ok(ids(londonSealOffice, LONDON_CHUNK.chunkId).includes('clue-double-seal'));
   assert.ok(ids(londonArchiveOffice, LONDON_CHUNK.chunkId).includes('clue-glass-catalogue'));
+  assert.ok(ids(londonArchiveOffice, LONDON_CHUNK.chunkId).includes('clue-cabinet-dust-line'));
   assert.ok(ids(londonCafe, LONDON_CHUNK.chunkId).includes('clue-witness-note'));
   assert.ok(ids(londonCafe, LONDON_CHUNK.chunkId).includes('clue-courier-slip'));
   assert.ok(ids(edinburghBookshop, EDINBURGH_CHUNK.chunkId).includes('clue-northern-annotation'));
@@ -70,4 +73,14 @@ test('physical clue props are scoped to the authored campaign buildings and dist
 
   assert.equal(ids(londonSealOffice, EDINBURGH_CHUNK.chunkId).length, 0);
   assert.equal(ids(edinburghHotel, LONDON_CHUNK.chunkId).length, 0);
+});
+
+test('evidence release follows the active campaign chapter', () => {
+  const clue = EVIDENCE_CATALOGUE.find((item) => item.id === 'clue-double-seal');
+  assert.ok(clue);
+  assert.equal(isEvidenceAvailable(clue, INITIAL_MISSIONS), false);
+  const active = INITIAL_MISSIONS.map((mission) =>
+    mission.id === clue.missionId ? { ...mission, status: 'active' as const } : mission
+  );
+  assert.equal(isEvidenceAvailable(clue, active), true);
 });
