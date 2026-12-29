@@ -20,6 +20,7 @@ type GeneratedGlb = {
   images: Array<{ bufferView: number; mimeType: string }>;
   nodes: Array<{ children: number[] }>;
   buffers?: Array<{ byteLength: number }>;
+  binaryChunkByteLength?: number;
   accessors: Array<{ type: string; max?: number[]; min?: number[] }>;
 };
 
@@ -30,7 +31,11 @@ function readGeneratedGlbJson(file: string): GeneratedGlb {
   assert.equal(bytes.readUInt32LE(8), bytes.length);
   const jsonLength = bytes.readUInt32LE(12);
   assert.equal(bytes.readUInt32LE(16), 0x4e4f534a);
-  return JSON.parse(bytes.subarray(20, 20 + jsonLength).toString('utf8').trim()) as GeneratedGlb;
+  const binaryHeaderOffset = 20 + jsonLength;
+  const binaryChunkByteLength = bytes.readUInt32LE(binaryHeaderOffset);
+  const gltf = JSON.parse(bytes.subarray(20, binaryHeaderOffset).toString('utf8').trim()) as GeneratedGlb;
+  gltf.binaryChunkByteLength = binaryChunkByteLength;
+  return gltf;
 }
 
 test('original London hotel asset is a valid self-contained GLB 2.0 with PBR materials', () => {
@@ -55,7 +60,7 @@ test('original London hotel asset is a valid self-contained GLB 2.0 with PBR mat
     material.normalTexture
   ));
   assert.ok(gltf.meshes.every((mesh: { primitives: Array<{ attributes: Record<string, unknown> }> }) => mesh.primitives.length > 0 && mesh.primitives[0].attributes.POSITION !== undefined));
-  assert.ok(gltf.buffers?.[0]?.byteLength !== undefined && gltf.buffers[0].byteLength <= binaryLength);
+  assert.ok(gltf.buffers?.[0]?.byteLength !== undefined && gltf.buffers[0].byteLength <= (gltf.binaryChunkByteLength ?? 0));
 });
 
 
