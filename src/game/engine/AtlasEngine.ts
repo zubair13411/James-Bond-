@@ -212,6 +212,7 @@ export class AtlasEngine {
   private highDetailVehicleTemplate: THREE.Object3D | null = null;
   private highDetailBuildingTemplate: THREE.Object3D | null = null;
   private highDetailLondonLandmarkTemplate: THREE.Object3D | null = null;
+  private highDetailTowerBridgeTemplate: THREE.Object3D | null = null;
   private highDetailHotelRoomTemplate: THREE.Object3D | null = null;
   private highDetailStreetLampTemplate: THREE.Object3D | null = null;
   private highDetailParkBenchTemplate: THREE.Object3D | null = null;
@@ -1214,6 +1215,7 @@ export class AtlasEngine {
     if (this.londonEnvironment) {
       this.exteriorGroup.add(this.londonEnvironment.group);
       this.attachPhotorealisticLondonLandmark();
+      this.attachPhotorealisticTowerBridge();
     }
 
     // Populate primary chunk geometry via deduplicated streaming pipeline
@@ -2673,6 +2675,7 @@ export class AtlasEngine {
       'vehicle-realistic-modern-sedan',
       'building-realistic-city',
       'landmark-elizabeth-tower',
+      'landmark-tower-bridge',
       'interior-hotel-room',
       'street-victorian-lamp',
       'street-park-bench',
@@ -2727,6 +2730,8 @@ export class AtlasEngine {
         this.highDetailBuildingTemplate = result.object;
       } else if (result.id === 'landmark-elizabeth-tower' && result.source === 'gltf') {
         this.highDetailLondonLandmarkTemplate = result.object;
+      } else if (result.id === 'landmark-tower-bridge' && result.source === 'gltf') {
+        this.highDetailTowerBridgeTemplate = result.object;
       } else if (result.id === 'interior-hotel-room') {
         this.highDetailHotelRoomTemplate = result.object;
       } else if (result.id === 'street-victorian-lamp') {
@@ -2739,6 +2744,7 @@ export class AtlasEngine {
     this.attachPhotorealisticNpcVisuals();
     this.attachPhotorealisticBuildingAssets();
     this.attachPhotorealisticLondonLandmark();
+    this.attachPhotorealisticTowerBridge();
     this.attachPhotorealisticStreetAssets();
     this.attachPhotorealisticHotelRoom();
     for (const vehicle of this.vehicleRegistry.getAllVehicles()) {
@@ -2836,6 +2842,26 @@ export class AtlasEngine {
     visual.position.copy(placeholder.position);
     visual.rotation.copy(placeholder.rotation);
     visual.userData.assetId = 'landmark-elizabeth-tower';
+    visual.userData.assetSource = 'generated-original-glb';
+    visual.userData.visualFidelity = 'imported-pbr-glb';
+    placeholder.userData.highDetailAssetMounted = true;
+    placeholder.visible = false;
+    this.londonEnvironment.group.add(visual);
+  }
+
+  private attachPhotorealisticTowerBridge(): void {
+    if (!this.londonEnvironment || !this.highDetailTowerBridgeTemplate) return;
+    const placeholder = this.londonEnvironment.group.getObjectByName('tower-bridge') as THREE.Group | undefined;
+    if (!placeholder || placeholder.userData.highDetailAssetMounted) return;
+
+    // Measure the longest horizontal axis so the asset follows the source
+    // OSM/anchor span without changing the centre or bridge heading.
+    const visual = this.createNormalizedAssetVisual(this.highDetailTowerBridgeTemplate, 244, true);
+    if (visual.children.length === 0) return;
+    visual.name = 'high-detail-tower-bridge';
+    visual.position.copy(placeholder.position);
+    visual.rotation.copy(placeholder.rotation);
+    visual.userData.assetId = 'landmark-tower-bridge';
     visual.userData.assetSource = 'generated-original-glb';
     visual.userData.visualFidelity = 'imported-pbr-glb';
     placeholder.userData.highDetailAssetMounted = true;
