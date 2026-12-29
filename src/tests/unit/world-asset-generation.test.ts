@@ -143,6 +143,20 @@ test('Westminster Abbey GLB is generated locally with twin towers and a long Got
   assert.ok(maxY > 59, 'Abbey twin towers should retain their spire height');
 });
 
+test('National Gallery GLB is generated locally with a neoclassical colonnade and pediment', () => {
+  const file = path.resolve(process.cwd(), 'public/models/london-national-gallery.glb');
+  assert.equal(existsSync(file), true, 'pretest should generate the National Gallery GLB');
+  const bytes = readFileSync(file);
+  assert.ok(bytes.length > 100_000);
+  const gltf = readGeneratedGlbJson(file);
+  assert.equal(gltf.asset.version, '2.0');
+  assert.ok(gltf.meshes.length >= 4);
+  assert.ok(gltf.materials.length >= 5);
+  assert.ok(gltf.images.length >= gltf.materials.length * 3);
+  const maxY = Math.max(...gltf.accessors.filter((accessor) => accessor.type === 'VEC3').map((accessor) => accessor.max?.[1] ?? 0));
+  assert.ok(maxY > 31, 'front pediment and roof pavilion details should retain full height');
+});
+
 test('Palace of Westminster GLB is generated locally with a long PBR Gothic Revival facade', () => {
   const file = path.resolve(process.cwd(), 'public/models/london-palace-of-westminster.glb');
   assert.equal(existsSync(file), true, 'pretest should generate the Palace of Westminster GLB');
@@ -259,6 +273,7 @@ test('London architectural, bedroom and street-furniture manifest entries are sa
     ['transport-thames-passenger-boat', '/models/london-thames-passenger-boat.glb'],
     ['landmark-buckingham-palace', '/models/london-buckingham-palace.glb'],
     ['landmark-palace-of-westminster', '/models/london-palace-of-westminster.glb'],
+    ['landmark-national-gallery', '/models/london-national-gallery.glb'],
     ['landmark-westminster-abbey', '/models/london-westminster-abbey.glb'],
     ['landmark-vauxhall-headquarters', '/models/london-vauxhall-sis-headquarters.glb'],
     ['landmark-london-eye', '/models/london-eye-wheel.glb'],
