@@ -7,11 +7,13 @@ This feature branch extends the current Project Atlas rendering engine without r
 - A London-only scene layer positioned from geographic WGS84 anchors and projected into the active floating origin.
 - Central Westminster / Whitehall landmarks: Elizabeth Tower, Palace of Westminster, Westminster Abbey, London Eye, Nelson's Column and the National Gallery.
 - A Westminster Bridge scene with road deck, side walks, parapets, curved iron ribs, hangers, piers and lanterns.
+- Deterministic 128px limestone and brick DataTexture sets for PBR albedo, normal and roughness maps, applied to stone landmark surfaces and the cafe facade. The maps are generated in code and require no remote image request or DOM canvas.
 - Thames surface and animated passenger boats.
 - A red double-decker bus on a nearby eligible OSM drivable-road polyline.
 - Road selection now measures distance to each polyline segment, not only its vertices. This prevents a valid road crossing the target point from being rejected simply because its endpoints are far away.
 - Category-specific procedural fallback objects for lamps, trees, benches, bollards, sedans, generic building shells and hotel bedroom furnishings. Imported GLB load errors and fallback provenance are retained in object metadata instead of disappearing silently.
-- Regression tests for fallback geometry, simulated remote asset failure, London landmarks, bridge presence and moving transport.
+- Regression tests for fallback geometry, simulated remote asset failure, London landmarks, bridge presence, moving transport and PBR DataTexture presence.
+- Explicit London texture disposal on chunk reload and engine shutdown.
 
 ## Architectural constraints
 
