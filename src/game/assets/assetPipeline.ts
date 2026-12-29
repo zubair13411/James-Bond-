@@ -121,14 +121,13 @@ export const DEFAULT_ASSET_MANIFEST: readonly AssetManifestEntry[] = [
   {
     id: 'interior-hotel-room',
     category: 'prop',
-    url: 'https://mint.gg/free-3d-models/download/hotel-room-interior.glb',
+    url: '/models/london-hotel-bedroom-set.glb',
     fallbackKind: 'hotel-room',
     lodDistances: [8, 24, 60],
     provenance: {
-      source: 'Mint Free 3D Library — Hotel Room Interior',
-      author: 'Mint',
-      license: 'CC0-1.0',
-      licenseUrl: 'https://creativecommons.org/publicdomain/zero/1.0/',
+      source: 'Project Atlas original London luxury hotel bedroom furniture GLB',
+      author: 'Project Atlas Asset Generator',
+      license: 'PROPRIETARY-ORIGINAL',
       verifiedOriginal: true,
     },
   },
