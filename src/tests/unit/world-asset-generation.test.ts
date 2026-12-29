@@ -109,6 +109,26 @@ test('Elizabeth Tower landmark GLB is generated locally with detailed PBR materi
   assert.ok(maxHeight > 98, 'Elizabeth Tower GLB should retain its roughly 99m architectural height');
 });
 
+test('London Eye wheel GLB is generated locally with a full 32-capsule radial assembly', () => {
+  const file = path.resolve(process.cwd(), 'public/models/london-eye-wheel.glb');
+  assert.equal(existsSync(file), true, 'pretest should generate the London Eye wheel GLB');
+  const bytes = readFileSync(file);
+  assert.ok(bytes.length > 100_000);
+  const gltf = readGeneratedGlbJson(file);
+  assert.equal(gltf.asset.version, '2.0');
+  assert.ok(gltf.meshes.length >= 4);
+  assert.ok(gltf.materials.length >= 5);
+  assert.equal(gltf.nodes[0].children.length, gltf.meshes.length);
+  assert.ok(gltf.images.length >= gltf.materials.length * 3);
+  const positionAccessors = gltf.accessors.filter((accessor) => accessor.type === 'VEC3');
+  const minX = Math.min(...positionAccessors.map((accessor) => accessor.min?.[0] ?? 0));
+  const maxX = Math.max(...positionAccessors.map((accessor) => accessor.max?.[0] ?? 0));
+  const minY = Math.min(...positionAccessors.map((accessor) => accessor.min?.[1] ?? 0));
+  const maxY = Math.max(...positionAccessors.map((accessor) => accessor.max?.[1] ?? 0));
+  assert.ok(maxX - minX >= 115, 'wheel should retain full 116m diameter');
+  assert.ok(maxY - minY >= 115, 'wheel should retain full 116m diameter');
+});
+
 test('Tower Bridge GLB is generated locally with PBR stone, steel, glass and road meshes', () => {
   const file = path.resolve(process.cwd(), 'public/models/london-tower-bridge.glb');
   assert.equal(existsSync(file), true, 'pretest should generate the Tower Bridge landmark GLB');
@@ -152,6 +172,7 @@ test('London architectural, bedroom and street-furniture manifest entries are sa
   const expected = new Map([
     ['building-realistic-city', '/models/london-luxury-hotel.glb'],
     ['landmark-elizabeth-tower', '/models/london-elizabeth-tower.glb'],
+    ['landmark-london-eye', '/models/london-eye-wheel.glb'],
     ['landmark-tower-bridge', '/models/london-tower-bridge.glb'],
     ['interior-hotel-room', '/models/london-hotel-bedroom-set.glb'],
     ['street-victorian-lamp', '/models/london-victorian-street-lamp.glb'],
