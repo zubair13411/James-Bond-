@@ -158,6 +158,19 @@ export const DEFAULT_ASSET_MANIFEST: readonly AssetManifestEntry[] = [
     },
   },
   {
+    id: 'landmark-london-eye',
+    category: 'building',
+    url: '/models/london-eye-wheel.glb',
+    fallbackKind: 'building',
+    lodDistances: [80, 160, 320],
+    provenance: {
+      source: 'Project Atlas original London Eye rotating wheel PBR GLB',
+      author: 'Project Atlas Landmark Asset Generator',
+      license: 'PROPRIETARY-ORIGINAL',
+      verifiedOriginal: true,
+    },
+  },
+  {
     id: 'landmark-tower-bridge',
     category: 'building',
     url: '/models/london-tower-bridge.glb',
