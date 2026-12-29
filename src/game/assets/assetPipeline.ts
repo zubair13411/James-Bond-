@@ -158,6 +158,32 @@ export const DEFAULT_ASSET_MANIFEST: readonly AssetManifestEntry[] = [
     },
   },
   {
+    id: 'landmark-buckingham-palace',
+    category: 'building',
+    url: '/models/london-buckingham-palace.glb',
+    fallbackKind: 'building',
+    lodDistances: [130, 240, 430],
+    provenance: {
+      source: 'Project Atlas original Buckingham Palace PBR landmark GLB',
+      author: 'Project Atlas Landmark Asset Generator',
+      license: 'PROPRIETARY-ORIGINAL',
+      verifiedOriginal: true,
+    },
+  },
+  {
+    id: 'landmark-vauxhall-headquarters',
+    category: 'building',
+    url: '/models/london-vauxhall-sis-headquarters.glb',
+    fallbackKind: 'building',
+    lodDistances: [90, 180, 360],
+    provenance: {
+      source: 'Project Atlas original Vauxhall SIS-inspired headquarters PBR GLB',
+      author: 'Project Atlas Landmark Asset Generator',
+      license: 'PROPRIETARY-ORIGINAL',
+      verifiedOriginal: true,
+    },
+  },
+  {
     id: 'landmark-london-eye',
     category: 'building',
     url: '/models/london-eye-wheel.glb',
