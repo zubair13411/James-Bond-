@@ -10,6 +10,7 @@ function readGeneratedGlbJson(file: string): {
   meshes: Array<{ primitives: Array<{ attributes: Record<string, unknown> }> }>;
   materials: Array<{ pbrMetallicRoughness?: { baseColorFactor?: number[] }; emissiveFactor?: number[] }>;
   nodes: Array<{ children: number[] }>;
+  accessors: Array<{ type: string; max?: number[]; min?: number[] }>;
 } {
   const bytes = readFileSync(file);
   assert.equal(bytes.readUInt32LE(0), 0x46546c67);
@@ -119,6 +120,8 @@ test('Elizabeth Tower landmark GLB is generated locally with detailed PBR materi
     material.pbrMetallicRoughness?.metallicRoughnessTexture &&
     material.normalTexture
   ));
+  const maxHeight = Math.max(...gltf.accessors.filter((accessor) => accessor.type === 'VEC3').map((accessor) => accessor.max?.[1] ?? 0));
+  assert.ok(maxHeight > 98, 'Elizabeth Tower GLB should retain its roughly 99m architectural height');
 });
 
 test('original London street-lamp and park-bench GLBs are generated locally with distinct PBR meshes', () => {
