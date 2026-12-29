@@ -142,6 +142,62 @@ describe('London showcase environment', () => {
     environment.dispose();
   });
 
+  it('replaces the procedural London bus with a cloned high-detail model and preserves its route animation', () => {
+    const trafalgar = latLonToLocal(51.508, -0.1281, origin.lat, origin.lon);
+    const roads = [{
+      id: 'test-bus-road',
+      osmId: 1003,
+      name: 'Test Bus Road',
+      highway: 'primary',
+      width: 12,
+      surface: 'asphalt',
+      coordinates: [],
+      points: [
+        [trafalgar.x - 120, trafalgar.z],
+        [trafalgar.x + 120, trafalgar.z],
+      ],
+    }] as unknown as OsmRoad[];
+    const environment = buildLondonEnvironment({
+      cityName: 'London',
+      chunkId: 'england-london-bus-replacement',
+      regionId: 'england',
+      originLat: origin.lat,
+      originLon: origin.lon,
+      roads,
+    });
+    assert.ok(environment);
+    const bus = environment.group.getObjectByName('london-double-decker-bus') as THREE.Group;
+    assert.ok(bus?.isGroup);
+    const template = new THREE.Group();
+    template.name = 'test-high-detail-double-decker-template';
+    template.add(new THREE.Mesh(
+      new THREE.BoxGeometry(2.55, 4.3, 11.7),
+      new THREE.MeshStandardMaterial({ color: 0x9b1820 })
+    ));
+    assert.equal(environment.replaceBusModel(template), true);
+    assert.ok(bus.getObjectByName('high-detail-london-double-decker-bus'));
+    assert.equal(bus.children.length, 1, 'procedural bus primitives should be replaced, not layered underneath');
+    assert.notEqual(bus.children[0], template, 'runtime should mount an independent model clone');
+    const before = bus.position.clone();
+    environment.update(1);
+    assert.ok(bus.position.distanceTo(before) > 0.1, 'the replacement model root should continue following the moving route');
+    environment.dispose();
+  });
+
+  it('declines a high-detail bus replacement when the active road chunk has no bus route', () => {
+    const environment = buildLondonEnvironment({
+      cityName: 'London',
+      chunkId: 'england-london-no-road',
+      regionId: 'england',
+      originLat: origin.lat,
+      originLon: origin.lon,
+      roads: [],
+    });
+    assert.ok(environment);
+    assert.equal(environment.replaceBusModel(new THREE.Group()), false);
+    environment.dispose();
+  });
+
   it('animates the Ferris wheel, river traffic and road bus without recreating the scene', () => {
     const trafalgar = latLonToLocal(51.508, -0.1281, origin.lat, origin.lon);
     const roads = [{
