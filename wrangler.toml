@@ -21,6 +21,10 @@ migrations_dir = "migrations"
 # and the project bucket has been created. The Worker handles a missing
 # ATLAS_WORLD_BUCKET binding and keeps local/sample world fallback available.
 
+[[kv_namespaces]]
+binding = "ATLAS_WORLD_SECTORS"
+id = "b8bd715363284fcb8fc5d410b3cb4a78"
+
 [vars]
 ENVIRONMENT = "production"
 WORLD_MANIFEST_VERSION = "2026-12-26"

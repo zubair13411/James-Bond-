@@ -34,6 +34,7 @@ import {
   verifyCookieMutationCsrf,
 } from './lib/rangeAndAuth';
 import { fetchNearbyOsmChunk, NearbyOsmChunkError } from './worldOnDemand';
+import { buildSectorCacheKey, readWorldSectorCache, writeWorldSectorCache, type SectorKVNamespace } from './sectorCache';
 import {
   isValidRegionId,
   isValidWorldReleaseManifest,
@@ -75,6 +76,7 @@ export interface Env {
   ASSETS: { fetch: (req: Request) => Promise<Response> };
   ATLAS_DB?: D1DatabaseLike;
   ATLAS_WORLD_BUCKET?: R2BucketLike;
+  ATLAS_WORLD_SECTORS?: SectorKVNamespace;
   ENVIRONMENT?: string;
   WORLD_MANIFEST_VERSION?: string;
   OSM_ATTRIBUTION?: string;
@@ -285,6 +287,8 @@ export async function handleWorkerRequest(request: Request, env: Env): Promise<R
           phase: '02.3',
           d1Bound: Boolean(env.ATLAS_DB),
           r2Bound: Boolean(env.ATLAS_WORLD_BUCKET),
+          kvBound: Boolean(env.ATLAS_WORLD_SECTORS),
+          persistentSectorStorage: env.ATLAS_WORLD_SECTORS ? 'workers-kv' : 'memory-only',
           manifestVersion: env.WORLD_MANIFEST_VERSION ?? 'unconfigured',
           attribution: env.OSM_ATTRIBUTION ?? '© OpenStreetMap contributors',
         },
@@ -384,6 +388,8 @@ export async function handleWorkerRequest(request: Request, env: Env): Promise<R
           sourceMode: manifest?.sourceMode ?? 'SAMPLE_OSM',
           d1Bound: Boolean(env.ATLAS_DB),
           r2Bound: Boolean(env.ATLAS_WORLD_BUCKET),
+          kvBound: Boolean(env.ATLAS_WORLD_SECTORS),
+          persistentSectorStorage: env.ATLAS_WORLD_SECTORS ? 'workers-kv' : 'memory-only',
           manifestAvailable: Boolean(manifest),
           manifestVersion: manifest?.version ?? null,
           regions: regionsSummary,
@@ -411,11 +417,24 @@ export async function handleWorkerRequest(request: Request, env: Env): Promise<R
         return json({ error: 'INVALID_SECTOR_REQUEST', message: 'Valid lat, lon, region and radius parameters are required.' }, 400, corsHeaders);
       }
 
-      const cacheKey = `${regionId}:${lat.toFixed(3)}:${lon.toFixed(3)}:${Math.round(radiusMeters)}:${city.trim().toLowerCase().slice(0, 60)}`;
+      const cacheKey = buildSectorCacheKey({ regionId, lat, lon, radiusMeters, city });
       const cached = nearbySectorCache.get(cacheKey);
       if (cached && cached.expiresAt > Date.now()) {
         return json(
-          { chunk: cached.chunk, sourceMode: 'ON_DEMAND_OSM', attribution: '© OpenStreetMap contributors', licence: 'ODbL 1.0', cached: true },
+          { chunk: cached.chunk, sourceMode: 'ON_DEMAND_OSM', attribution: '© OpenStreetMap contributors', licence: 'ODbL 1.0', cached: true, cacheLayer: 'worker-memory' },
+          200,
+          { ...corsHeaders, 'Cache-Control': 'public, max-age=3600' }
+        );
+      }
+
+      // Durable cache survives Worker isolate restarts and deployments. KV is
+      // deliberately best-effort: an unavailable/invalid cache entry never
+      // prevents the upstream OSM sector request from running.
+      const persistentChunk = await readWorldSectorCache(env.ATLAS_WORLD_SECTORS, cacheKey);
+      if (persistentChunk) {
+        nearbySectorCache.set(cacheKey, { expiresAt: Date.now() + 60 * 60 * 1000, chunk: persistentChunk });
+        return json(
+          { chunk: persistentChunk, sourceMode: 'ON_DEMAND_OSM', attribution: '© OpenStreetMap contributors', licence: 'ODbL 1.0', cached: true, cacheLayer: 'workers-kv' },
           200,
           { ...corsHeaders, 'Cache-Control': 'public, max-age=3600' }
         );
@@ -432,6 +451,7 @@ export async function handleWorkerRequest(request: Request, env: Env): Promise<R
 
       try {
         const chunk = await fetchNearbyOsmChunk({ lat, lon, regionId, city, radiusMeters });
+        const persisted = await writeWorldSectorCache(env.ATLAS_WORLD_SECTORS, cacheKey, chunk);
         nearbySectorCache.set(cacheKey, { expiresAt: now + 60 * 60 * 1000, chunk });
         while (nearbySectorCache.size > 48) {
           const oldest = nearbySectorCache.keys().next().value;
@@ -439,7 +459,7 @@ export async function handleWorkerRequest(request: Request, env: Env): Promise<R
           nearbySectorCache.delete(oldest);
         }
         return json(
-          { chunk, sourceMode: 'ON_DEMAND_OSM', attribution: '© OpenStreetMap contributors', licence: 'ODbL 1.0', cached: false },
+          { chunk, sourceMode: 'ON_DEMAND_OSM', attribution: '© OpenStreetMap contributors', licence: 'ODbL 1.0', cached: false, cachePersisted: persisted },
           200,
           { ...corsHeaders, 'Cache-Control': 'public, max-age=3600' }
         );
