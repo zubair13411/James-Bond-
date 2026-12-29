@@ -3235,7 +3235,6 @@ export class AtlasEngine {
           entry.record.center[0] - this.player.x,
           entry.record.center[1] - this.player.z
         );
-        const useHighDetailVisual = selected && distance > 90;
         let visual = entry.visual;
 
         if (selected && !visual) {
@@ -3273,11 +3272,12 @@ export class AtlasEngine {
           visual = null;
         }
 
-        if (visual) visual.visible = Boolean(useHighDetailVisual && visual === entry.visual);
+        const useHighDetailVisual = selected && Boolean(visual) && distance > 90;
+        if (visual) visual.visible = useHighDetailVisual;
 
         for (const source of entry.record.sourceObjects) {
           const decorative = Boolean(source.userData.photorealisticDetailObject);
-          source.userData.photorealisticLodLinked = selected;
+          source.userData.photorealisticLodLinked = Boolean(selected && visual);
           source.visible = !useHighDetailVisual && (!decorative || showDetails);
         }
       }
