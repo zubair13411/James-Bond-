@@ -246,6 +246,26 @@ export function computeBuildingArchitectureSpec(
   };
 }
 
+export interface FacadeModuleLayout {
+  bayCount: number;
+  pilasterFractions: number[];
+  floorBandFractions: number[];
+}
+
+/** Deterministic bay-and-floor module layout shared by London facade kits. */
+export function computeFacadeModuleLayout(edgeLength: number, floorCount: number): FacadeModuleLayout {
+  if (!Number.isFinite(edgeLength) || edgeLength < 6 || !Number.isFinite(floorCount) || floorCount < 1) {
+    return { bayCount: 0, pilasterFractions: [], floorBandFractions: [] };
+  }
+  const bays = Math.max(1, Math.min(7, Math.floor((edgeLength - 1.8) / 2.8)));
+  const floors = Math.max(1, Math.min(5, Math.floor(floorCount)));
+  return {
+    bayCount: bays,
+    pilasterFractions: Array.from({ length: Math.max(0, bays - 1) }, (_, index) => (index + 1) / bays),
+    floorBandFractions: Array.from({ length: Math.max(0, floors - 1) }, (_, index) => (index + 1) / floors),
+  };
+}
+
 function addDetailedFacadeWindows(
   spec: BuildingArchitectureSpec,
   materials: WorldMaterialLibrary,
@@ -272,6 +292,8 @@ function addDetailedFacadeWindows(
   const balconyFrontRailMatrices: THREE.Matrix4[] = [];
   const balconySideRailMatrices: THREE.Matrix4[] = [];
   const balconyPostMatrices: THREE.Matrix4[] = [];
+  const pilasterMatrices: THREE.Matrix4[] = [];
+  const stringCourseMatrices: THREE.Matrix4[] = [];
   const up = new THREE.Vector3(0, 1, 0);
   const position = new THREE.Vector3();
   const quaternion = new THREE.Quaternion();
@@ -287,9 +309,38 @@ function addDetailedFacadeWindows(
     const nx = pointsOutward >= 0 ? nx0 : -nx0;
     const nz = pointsOutward >= 0 ? nz0 : -nz0;
     const yaw = Math.atan2(nx, nz);
-    const count = Math.min(7, Math.max(1, Math.floor((edge.length - 1.8) / 2.8)));
     const floorCount = Math.max(1, Math.min(5, Math.floor(spec.upperHeight / 3.05)));
+    const moduleLayout = computeFacadeModuleLayout(edge.length, floorCount);
+    const count = moduleLayout.bayCount;
     const windowHeight = Math.min(1.52, (spec.upperHeight / floorCount) * 0.58);
+
+    // Reusable stone/brick vertical piers sit between window bays; horizontal
+    // string courses align with floor plates. Both are instanced per building.
+    if (spec.materialStyle !== 'modern-glass') {
+      for (const fraction of moduleLayout.pilasterFractions) {
+        const t = Math.min(0.96, Math.max(0.04, fraction));
+        position.set(
+          edge.a[0] + edge.dx * t + nx * 0.13,
+          spec.baseHeight + spec.upperHeight * 0.5,
+          edge.a[1] + edge.dz * t + nz * 0.13
+        );
+        quaternion.setFromAxisAngle(up, yaw);
+        scale.set(0.16, spec.upperHeight, 0.24);
+        matrix.compose(position, quaternion, scale);
+        pilasterMatrices.push(matrix.clone());
+      }
+      for (const fraction of moduleLayout.floorBandFractions) {
+        position.set(
+          midX + nx * 0.14,
+          spec.baseHeight + spec.upperHeight * fraction,
+          midZ + nz * 0.14
+        );
+        quaternion.setFromAxisAngle(up, yaw);
+        scale.set(Math.max(1, edge.length - 0.24), 0.105, 0.25);
+        matrix.compose(position, quaternion, scale);
+        stringCourseMatrices.push(matrix.clone());
+      }
+    }
     const windowWidth = Math.min(1.16, (edge.length - 1.4) / (count * 1.7));
 
     for (let floor = 0; floor < floorCount; floor++) {
@@ -400,6 +451,30 @@ function addDetailedFacadeWindows(
   balconyPostMatrices.forEach((entry, index) => balconyPosts?.setMatrixAt(index, entry));
 
   const meshes: THREE.Object3D[] = [frames, glazing, sills];
+  if (pilasterMatrices.length > 0) {
+    const pilasters = new THREE.InstancedMesh(
+      new THREE.BoxGeometry(1, 1, 1),
+      materials.corniceTrim,
+      pilasterMatrices.length
+    );
+    pilasters.name = `facade-pilasters-${spec.id}`;
+    pilasterMatrices.forEach((entry, index) => pilasters.setMatrixAt(index, entry));
+    pilasters.instanceMatrix.needsUpdate = true;
+    pilasters.computeBoundingSphere();
+    meshes.push(pilasters);
+  }
+  if (stringCourseMatrices.length > 0) {
+    const courses = new THREE.InstancedMesh(
+      new THREE.BoxGeometry(1, 1, 1),
+      materials.corniceTrim,
+      stringCourseMatrices.length
+    );
+    courses.name = `facade-string-courses-${spec.id}`;
+    stringCourseMatrices.forEach((entry, index) => courses.setMatrixAt(index, entry));
+    courses.instanceMatrix.needsUpdate = true;
+    courses.computeBoundingSphere();
+    meshes.push(courses);
+  }
   if (balconySlabs) meshes.push(balconySlabs);
   if (balconyFrontRails) meshes.push(balconyFrontRails);
   if (balconySideRails) meshes.push(balconySideRails);
