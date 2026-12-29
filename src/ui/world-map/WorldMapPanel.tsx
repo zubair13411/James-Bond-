@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import * as maplibregl from 'maplibre-gl';
 import { Protocol } from 'pmtiles';
 import { X, Search, Bookmark, Navigation, Layers } from 'lucide-react';
-import type { MapBookmark, RegionId, StreamChunkState } from '../../shared/types/atlas';
+import type { MapBookmark, RegionId, StreamChunkState, UkSettlement } from '../../shared/types/atlas';
 import { ALL_CHUNKS_LIST, UK_SETTLEMENTS, WORLD_MANIFEST } from '../../geospatial/worldRegistry';
 import { buildRegionAvailabilityTree } from '../../geospatial/regionAvailability';
 import { fetchPublishedWorldManifest } from '../../backend/api/cloudSaveClient';
@@ -39,6 +39,7 @@ interface WorldMapPanelProps {
   bookmarks: MapBookmark[];
   onAddBookmark: (b: MapBookmark) => void;
   onDeployChunk: (chunkId: string) => void;
+  onDeploySettlement: (settlement: UkSettlement) => void;
   onClose: () => void;
 }
 
@@ -185,6 +186,7 @@ export function WorldMapPanel({
   bookmarks,
   onAddBookmark,
   onDeployChunk,
+  onDeploySettlement,
   onClose,
 }: WorldMapPanelProps) {
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
@@ -739,16 +741,28 @@ export function WorldMapPanel({
               ))}
             </div>
             <div className="mt-2 max-h-40 overflow-y-auto atlas-scroll divide-y divide-[#F1ECE2]/8 border border-[#F1ECE2]/10 bg-[#0B0D11]">
+              <div className="px-3 py-2 text-[10px] text-[#8F8A7F]">{UK_SETTLEMENTS.settlements.length} indexed markers · LOAD AREA fetches a live local OSM sector, not a full city download.</div>
               {searchResults.map((s) => (
-                <button
-                  key={s.id}
-                  type="button"
-                  onClick={() => flyTo(s.lon, s.lat, 11.2, 20)}
-                  className="flex items-center justify-between w-full px-3 py-2 text-xs text-left hover:bg-[#181B21] cursor-pointer"
-                >
-                  <span className="text-[#F1ECE2]">{s.name}</span>
-                  <span className="text-[11px] text-[#8F8A7F] capitalize">{s.region}</span>
-                </button>
+                <div key={s.id} className="flex items-center gap-2 px-2 py-2 hover:bg-[#181B21]">
+                  <button
+                    type="button"
+                    onClick={() => flyTo(s.lon, s.lat, 11.2, 20)}
+                    className="flex-1 min-w-0 flex flex-col text-left cursor-pointer"
+                    aria-label={`Fly map to ${s.name}`}
+                  >
+                    <span className="text-[#F1ECE2] truncate">{s.name}</span>
+                    <span className="text-[10px] text-[#8F8A7F] capitalize">{s.region} · {s.place}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onDeploySettlement(s)}
+                    className="shrink-0 border border-[#C6A667]/45 bg-[#C6A667]/10 px-2 py-1.5 text-[9px] tracking-wide text-[#DFC389] hover:bg-[#C6A667]/20 cursor-pointer"
+                    aria-label={`Load live 3D OpenStreetMap sector near ${s.name}`}
+                    title="Load a real local OSM gameplay sector"
+                  >
+                    LOAD AREA
+                  </button>
+                </div>
               ))}
               {searchResults.length === 0 && (
                 <div className="p-3 text-xs text-[#8F8A7F]">No matching settlement found.</div>
