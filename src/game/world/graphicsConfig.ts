@@ -220,6 +220,15 @@ function lerpHex(hexA: number, hexB: number, t: number): number {
   return (r << 16) | (g << 8) | b;
 }
 
+/** Game clock advances 0.6 in-game minutes per real second (one full day in 40 minutes). */
+export const GAME_MINUTES_PER_REAL_SECOND = 0.6;
+
+export function advanceGameTimeMinutes(currentMinutes: number, deltaSeconds: number): number {
+  const current = Number.isFinite(currentMinutes) ? currentMinutes : 0;
+  const delta = Number.isFinite(deltaSeconds) ? Math.max(0, deltaSeconds) : 0;
+  return ((current + delta * GAME_MINUTES_PER_REAL_SECOND) % 1440 + 1440) % 1440;
+}
+
 export function computeAtmosphereState(minutes: number, weather: WeatherMode): AtmosphereParams {
   const normMin = ((minutes % 1440) + 1440) % 1440;
   const hr = normMin / 60;
