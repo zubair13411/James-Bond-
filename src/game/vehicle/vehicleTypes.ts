@@ -69,6 +69,7 @@ export const VEHICLE_PAINT_OPTIONS: VehiclePaintOption[] = [
   { id: 'racing-green', label: 'British Green', hex: 0x1e5c42, roughness: 0.42, metalness: 0.18 },
   { id: 'midnight', label: 'Thames Navy', hex: 0x1b355e, roughness: 0.40, metalness: 0.22 },
   { id: 'burgundy', label: 'Caledonia Wine', hex: 0x6b222e, roughness: 0.42, metalness: 0.18 },
+  { id: 'heritage-gold', label: 'London Taxi Gold', hex: 0xd7a52b, roughness: 0.3, metalness: 0.54 },
 ];
 
 export const VEHICLE_WHEEL_FINISHES: VehicleFinishOption[] = [

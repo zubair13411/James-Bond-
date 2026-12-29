@@ -44,7 +44,7 @@ import { findNearbyInvestigationClue, generateInteriorLayout, type InteriorLayou
 import { createWorldMaterialLibrary, type WorldMaterialLibrary } from '../world/materials';
 import { createSkyDome, type SkyDomeController } from '../world/skyAtmosphere';
 import { buildBuildingsForChunk, type BuildingVisualRecord } from '../world/buildingGenerator';
-import { buildStreetEnvironmentForChunk } from '../world/streetEnvironment';
+import { buildStreetEnvironmentForChunk, updateStreetSteam, type StreetSteamSystem } from '../world/streetEnvironment';
 import { buildTerrainForChunk } from '../world/terrainGenerator';
 import { advanceGameTimeMinutes, computeAtmosphereState, resolveEffectiveGraphics } from '../world/graphicsConfig';
 import { getCityNpcName } from '../world/cityIdentity';
@@ -215,6 +215,7 @@ export class AtlasEngine {
     streetGroup: THREE.Group;
     lamps: Array<{ x: number; z: number; yaw: number }>;
     benches: Array<{ x: number; z: number; yaw: number }>;
+    steam: StreetSteamSystem | null;
     lampsAttached: boolean;
     benchesAttached: boolean;
   }> = [];
@@ -343,6 +344,7 @@ export class AtlasEngine {
   // Scratch vectors to avoid GC inside loop
   private readonly _vA = new THREE.Vector3();
   private readonly _vB = new THREE.Vector3();
+  private readonly _vC = new THREE.Vector3();
   private readonly _fwd = new THREE.Vector3();
   private readonly _right = new THREE.Vector3();
   private readonly _bgColor = new THREE.Color();
@@ -1085,6 +1087,7 @@ export class AtlasEngine {
       streetGroup: streets.group,
       lamps: streets.lampPlacements,
       benches: streets.benchPlacements,
+      steam: streets.steamSystem,
       lampsAttached: false,
       benchesAttached: false,
     });
@@ -3381,6 +3384,26 @@ export class AtlasEngine {
       this.weatherPoints.position.set(this.player.x, 0, this.player.z);
     }
 
+    // Steam vents become visible in damp/cold conditions; each streamed street
+    // batch owns its own bounded particle pool and naturally pauses when unloaded.
+    const hourForSteam = ((this.settings.gameTimeMinutes % 1440) + 1440) % 1440;
+    const coldStreetAtmosphere =
+      this.settings.weather === 'rain' ||
+      this.settings.weather === 'fog' ||
+      this.settings.weather === 'mist' ||
+      hourForSteam < 360 ||
+      hourForSteam >= 1260;
+    const steamIntensity =
+      !this.activeInterior && this.settings.weatherEffectsEnabled && coldStreetAtmosphere ? 0.9 : 0;
+    for (const batch of this.streetVisualBatches) {
+      if (!batch.steam) continue;
+      if (!batch.chunkGroup.parent) {
+        batch.steam.points.visible = false;
+        continue;
+      }
+      updateStreetSteam(batch.steam, dt, steamIntensity);
+    }
+
     // Living-city NPC AI simulation + 3-tier LOD + smooth animation blending
     if (!this.activeInterior) {
       this.npcSim.step({
@@ -4022,8 +4045,28 @@ export class AtlasEngine {
     const dt = Math.min(Math.max(rawDt, 0.001), maxStepDt);
 
     this.updateSimulation(dt);
-    if (this.postProcessing) this.postProcessing.render(dt);
-    else this.renderer.render(this.scene, this.camera);
+    if (this.postProcessing) {
+      this._vC.copy(this.sunLight.position).project(this.camera);
+      const sunVisible =
+        this._vC.z >= -1 &&
+        this._vC.z <= 1 &&
+        this._vC.x >= -1.15 &&
+        this._vC.x <= 1.15 &&
+        this._vC.y >= -1.15 &&
+        this._vC.y <= 1.15;
+      const shaftStrength = sunVisible
+        ? Math.min(0.085, Math.max(0, this.sunLight.intensity * 0.038))
+        : 0;
+      this.postProcessing.setSunPosition(
+        this._vC.x * 0.5 + 0.5,
+        this._vC.y * 0.5 + 0.5,
+        shaftStrength
+      );
+      this.postProcessing.setLensFocus(this.camera.position.distanceTo(this.camLook));
+      this.postProcessing.render(dt);
+    } else {
+      this.renderer.render(this.scene, this.camera);
+    }
 
     this.hudAccum += dt;
     if (this.hudAccum >= 0.08) {

@@ -77,11 +77,14 @@ test('vehicle types & physics presets provide realistic differentiated specs', (
   const taxi = createDefaultPhysicsConfig('taxi');
   assert.ok(sedan.maxForwardSpeedMps > hatch.maxForwardSpeedMps);
   assert.ok(taxi.massKg > hatch.massKg);
-  assert.ok(VEHICLE_PAINT_OPTIONS.length >= 5);
+  assert.ok(VEHICLE_PAINT_OPTIONS.length >= 6);
+  assert.ok(VEHICLE_PAINT_OPTIONS.some((paint) => paint.id === 'heritage-gold' && paint.hex === 0xd7a52b));
   assert.ok(VEHICLE_WHEEL_FINISHES.length >= 3);
   assert.ok(VEHICLE_TRIM_FINISHES.length >= 2);
   const custom = createDefaultCustomization('racing-green');
   assert.equal(custom.paintId, 'racing-green');
+  const goldCab = createDefaultCustomization('heritage-gold');
+  assert.equal(goldCab.paintHex, 0xd7a52b);
 });
 
 test('vehicle registry prevents duplicate spawns, enforces single occupancy, and cleans chunk unload', () => {

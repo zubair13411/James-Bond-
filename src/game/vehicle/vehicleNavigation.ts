@@ -140,6 +140,7 @@ const TRAFFIC_MODELS: Array<{
   { modelId: 'city-hatchback', category: 'hatchback', name: 'City Hatchback', paintIds: ['burgundy', 'racing-green', 'silver'] },
   { modelId: 'city-hatchback', category: 'hatchback', name: 'Compact Delivery Car', paintIds: ['silver', 'graphite'] },
   { modelId: 'london-taxi', category: 'taxi', name: 'Metropolitan Black Cab', paintIds: ['graphite'] },
+  { modelId: 'london-taxi', category: 'taxi', name: 'London Heritage Gold Taxi', paintIds: ['heritage-gold'] },
   { modelId: 'service-van', category: 'service', name: 'Local Service Van', paintIds: ['silver', 'graphite'] },
 ];
 

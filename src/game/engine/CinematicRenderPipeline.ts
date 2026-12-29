@@ -4,6 +4,7 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { BokehPass } from 'three/addons/postprocessing/BokehPass.js';
 
 /**
  * Cinematic WebGL post-processing chain.
@@ -13,6 +14,7 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 export class CinematicPostProcessing {
   private readonly composer: EffectComposer;
   private readonly bloomPass: UnrealBloomPass;
+  private readonly dofPass: BokehPass;
   private readonly vignettePass: ShaderPass;
 
   constructor(
@@ -35,6 +37,16 @@ export class CinematicPostProcessing {
     this.bloomPass.enabled = false;
     this.composer.addPass(this.bloomPass);
 
+    // A restrained cinematic depth-of-field pass is reserved for ULTRA. It is
+    // driven by the live camera focus distance and remains disabled on lower tiers.
+    this.dofPass = new BokehPass(scene, camera, {
+      focus: 8,
+      aperture: 0.000025,
+      maxblur: 0.0035,
+    });
+    this.dofPass.enabled = false;
+    this.composer.addPass(this.dofPass);
+
     const vignetteMaterial = new THREE.ShaderMaterial({
       uniforms: {
         tDiffuse: { value: null },
@@ -44,6 +56,8 @@ export class CinematicPostProcessing {
         uSaturation: { value: 0.96 },
         uWarmth: { value: 0.012 },
         uTime: { value: 0 },
+        uSunUv: { value: new THREE.Vector2(0.5, 0.5) },
+        uSunShaftStrength: { value: 0 },
       },
       vertexShader: `
         varying vec2 vUv;
@@ -60,6 +74,8 @@ export class CinematicPostProcessing {
         uniform float uSaturation;
         uniform float uWarmth;
         uniform float uTime;
+        uniform vec2 uSunUv;
+        uniform float uSunShaftStrength;
         varying vec2 vUv;
 
         float hashNoise(vec2 p) {
@@ -74,6 +90,21 @@ export class CinematicPostProcessing {
           vec3 graded = mix(vec3(luminance), color.rgb, uSaturation);
           graded = (graded - 0.5) * uContrast + 0.5;
           graded += vec3(uWarmth, uWarmth * 0.22, -uWarmth * 0.42);
+
+          // Low-cost screen-space light scattering approximates soft sun shafts.
+          // It samples only eight points and is disabled outside HIGH/ULTRA.
+          vec2 sunRay = (uSunUv - vUv) * 0.72;
+          vec3 scatter = vec3(0.0);
+          float scatterDecay = 1.0;
+          for (int tap = 0; tap < 8; tap++) {
+            float t = float(tap + 1) / 8.0;
+            vec2 sampleUv = clamp(vUv + sunRay * t, vec2(0.001), vec2(0.999));
+            vec3 sampleColor = texture2D(tDiffuse, sampleUv).rgb;
+            scatter += max(sampleColor - vec3(0.68), vec3(0.0)) * (scatterDecay * 0.18);
+            scatterDecay *= 0.87;
+          }
+          graded += scatter * uSunShaftStrength;
+
           vec2 centered = vUv * 2.0 - 1.0;
           float falloff = smoothstep(0.28, 1.42, dot(centered, centered));
           float vignette = 1.0 - falloff * uIntensity;
@@ -91,9 +122,28 @@ export class CinematicPostProcessing {
     this.composer.setPixelRatio(renderer.getPixelRatio());
   }
 
+  setSunPosition(u: number, v: number, intensity: number): void {
+    const uniforms = this.vignettePass.uniforms;
+    (uniforms.uSunUv.value as THREE.Vector2).set(
+      THREE.MathUtils.clamp(u, -0.5, 1.5),
+      THREE.MathUtils.clamp(v, -0.5, 1.5)
+    );
+    uniforms.uSunShaftStrength.value = THREE.MathUtils.clamp(intensity, 0, 0.12);
+  }
+
+  setLensFocus(distanceMeters: number): void {
+    const uniforms = (this.dofPass as unknown as {
+      uniforms: Record<string, { value: unknown }>;
+    }).uniforms;
+    const focus = uniforms?.focus;
+    if (focus) focus.value = THREE.MathUtils.clamp(distanceMeters, 2.0, 100.0);
+  }
+
   setQuality(preset: 'LOW' | 'MEDIUM' | 'HIGH' | 'ULTRA'): void {
     const uniforms = this.vignettePass.uniforms;
+    this.dofPass.enabled = preset === 'ULTRA';
     if (preset === 'LOW') {
+      uniforms.uSunShaftStrength.value = 0;
       this.bloomPass.enabled = false;
       uniforms.uIntensity.value = 0.1;
       uniforms.uGrain.value = 0.0025;
@@ -104,6 +154,7 @@ export class CinematicPostProcessing {
     }
     if (preset === 'MEDIUM') {
       this.bloomPass.enabled = false;
+      uniforms.uSunShaftStrength.value = 0;
       uniforms.uIntensity.value = 0.14;
       uniforms.uGrain.value = 0.0035;
       uniforms.uContrast.value = 1.035;
@@ -113,6 +164,7 @@ export class CinematicPostProcessing {
     }
 
     this.bloomPass.enabled = true;
+    uniforms.uSunShaftStrength.value = preset === 'ULTRA' ? 0.085 : 0.052;
     this.bloomPass.strength = preset === 'ULTRA' ? 0.25 : 0.18;
     this.bloomPass.radius = preset === 'ULTRA' ? 0.36 : 0.26;
     this.bloomPass.threshold = 0.9;
@@ -138,6 +190,7 @@ export class CinematicPostProcessing {
 
   dispose(): void {
     this.bloomPass.dispose();
+    (this.dofPass as unknown as { dispose?: () => void }).dispose?.();
     (this.vignettePass.material as THREE.Material).dispose();
     this.composer.dispose();
   }
