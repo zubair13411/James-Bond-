@@ -27,6 +27,7 @@ function cylinderZ(m,x,y,z,r,depth,segs=48){for(let i=0;i<segs;i++){const a=i/se
 function cylinderX(m,x,y,z,r,depth,segs=48){for(let i=0;i<segs;i++){const a=i/segs*Math.PI*2,b=(i+1)/segs*Math.PI*2,p0=[x-depth/2,y+Math.cos(a)*r,z+Math.sin(a)*r],p1=[x-depth/2,y+Math.cos(b)*r,z+Math.sin(b)*r],p2=[x+depth/2,y+Math.cos(b)*r,z+Math.sin(b)*r],p3=[x+depth/2,y+Math.cos(a)*r,z+Math.sin(a)*r],ny=Math.cos(a)+Math.cos(b),nz=Math.sin(a)+Math.sin(b),l=Math.hypot(ny,nz)||1;face(m,[p0,p1,p2,p3],[0,ny/l,nz/l]);}const circle=(xx,rev)=>Array.from({length:segs},(_,i)=>{const k=rev?segs-1-i:i,a=k/segs*Math.PI*2;return[xx,y+Math.cos(a)*r,z+Math.sin(a)*r];});face(m,circle(x+depth/2,true),[1,0,0]);face(m,circle(x-depth/2,false),[-1,0,0]);}
 function beamXY(m,x,y,z,x2,y2,t){const dx=x2-x,dy=y2-y,len=Math.hypot(dx,dy)||1,nx=-dy/len*t/2,ny=dx/len*t/2;face(m,[[x+nx,y+ny,z],[x-nx,y-ny,z],[x2-nx,y2-ny,z],[x2+nx,y2+ny,z]],[0,0,1]);}
 
+function beamYZ(m,x,y,z,y2,z2,t){const dy=y2-y,dz=z2-z,len=Math.hypot(dy,dz)||1,ny=-dz/len*t/2,nz=dy/len*t/2;face(m,[[x,y+ny,z+nz],[x,y-ny,z-nz],[x,y2-ny,z2-nz],[x,y2+ny,z2+nz]],[1,0,0]);}
 const STONE=0,PALE=1,DIAL=2,BRONZE=3,SLATE=4,GLASS=5;
 // Broad plinth, stepped lower storeys and the tall square shaft.
 box(STONE,0,1.6,0,17.2,3.2,17.2);
@@ -65,7 +66,8 @@ for(const side of [-1,1]){
  cylinderX(BRONZE,frontX+side*.08,clockY,0,4.35,.18);
  cylinderX(DIAL,frontX+side*.19,clockY,0,3.98,.1);
  for(let i=0;i<12;i++){const a=i/12*Math.PI*2;box(BRONZE,frontX+side*.27,clockY+Math.cos(a)*3.46,Math.sin(a)*3.46,.035,.48,.14);}
- beamXY(BRONZE,clockY,0,frontX+side*.28,clockY+2.0,0,0.18);
+ beamYZ(BRONZE,frontX+side*.28,clockY,0,clockY+2.0,0,0.18);
+ beamYZ(BRONZE,frontX+side*.29,clockY,0,clockY+Math.cos(Math.PI*.58)*2.55,Math.sin(Math.PI*.58)*2.55,0.14);
 }
 // Belfry openings, colonnettes, arched-looking lintels and upper parapets.
 box(STONE,0,75.3,0,14.2,2.0,14.2);
