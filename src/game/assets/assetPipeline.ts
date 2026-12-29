@@ -184,6 +184,19 @@ export const DEFAULT_ASSET_MANIFEST: readonly AssetManifestEntry[] = [
     },
   },
   {
+    id: 'landmark-westminster-abbey',
+    category: 'building',
+    url: '/models/london-westminster-abbey.glb',
+    fallbackKind: 'building',
+    lodDistances: [90, 180, 360],
+    provenance: {
+      source: 'Project Atlas original Westminster Abbey PBR landmark GLB',
+      author: 'Project Atlas Landmark Asset Generator',
+      license: 'PROPRIETARY-ORIGINAL',
+      verifiedOriginal: true,
+    },
+  },
+  {
     id: 'landmark-vauxhall-headquarters',
     category: 'building',
     url: '/models/london-vauxhall-sis-headquarters.glb',
