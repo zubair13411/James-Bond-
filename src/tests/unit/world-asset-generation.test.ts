@@ -374,6 +374,34 @@ test('London luxury hotel lobby GLB contains self-contained PBR reception, loung
   assert.ok(maxZ - minZ >= 4.7, 'lobby set should preserve its reception and seating depth');
 });
 
+test('London restaurant dining GLB contains a PBR table-and-chair set with embedded material maps', () => {
+  const file = path.resolve(process.cwd(), 'public/models/london-restaurant-dining-set.glb');
+  assert.equal(existsSync(file), true, 'pretest should generate the original restaurant dining GLB');
+  const bytes = readFileSync(file);
+  assert.ok(bytes.length > 70_000, 'dining asset should include furniture geometry and embedded PBR maps');
+  const gltf = readGeneratedGlbJson(file);
+  assert.equal(gltf.asset.version, '2.0');
+  assert.ok(gltf.meshes.length >= 7);
+  assert.ok(gltf.materials.length >= 7);
+  assert.equal(gltf.nodes[0].children.length, gltf.meshes.length);
+  assert.ok(gltf.images.length >= gltf.materials.length * 3);
+  assert.ok(gltf.materials.every((material) =>
+    material.pbrMetallicRoughness?.baseColorTexture &&
+    material.pbrMetallicRoughness?.metallicRoughnessTexture &&
+    material.normalTexture
+  ));
+  const positions = gltf.accessors.filter((accessor) => accessor.type === 'VEC3');
+  const minX = Math.min(...positions.map((accessor) => accessor.min?.[0] ?? 0));
+  const maxX = Math.max(...positions.map((accessor) => accessor.max?.[0] ?? 0));
+  const minY = Math.min(...positions.map((accessor) => accessor.min?.[1] ?? 0));
+  const maxY = Math.max(...positions.map((accessor) => accessor.max?.[1] ?? 0));
+  const minZ = Math.min(...positions.map((accessor) => accessor.min?.[2] ?? 0));
+  const maxZ = Math.max(...positions.map((accessor) => accessor.max?.[2] ?? 0));
+  assert.ok(maxX - minX >= 7.7 && maxX - minX <= 8.1, 'dining set should preserve its 7.9m room-scale span');
+  assert.ok(maxY - minY >= 2.7 && maxY - minY <= 3.1, 'pendants should fit within a standard restaurant ceiling');
+  assert.ok(maxZ - minZ >= 5.5 && maxZ - minZ <= 5.9, 'dining set should preserve table and banquette depth');
+});
+
 test('London architectural, bedroom and street-furniture manifest entries are same-origin assets', () => {
   const expected = new Map([
     ['building-realistic-city', '/models/london-luxury-hotel.glb'],
@@ -392,6 +420,7 @@ test('London architectural, bedroom and street-furniture manifest entries are sa
     ['landmark-tower-bridge', '/models/london-tower-bridge.glb'],
     ['interior-hotel-room', '/models/london-hotel-bedroom-set.glb'],
     ['interior-hotel-lobby', '/models/london-hotel-lobby-set.glb'],
+    ['interior-restaurant-dining', '/models/london-restaurant-dining-set.glb'],
     ['street-victorian-lamp', '/models/london-victorian-street-lamp.glb'],
     ['street-park-bench', '/models/london-park-bench.glb'],
   ]);
