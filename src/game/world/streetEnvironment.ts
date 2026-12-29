@@ -236,6 +236,21 @@ export function updateStreetSteam(system: StreetSteamSystem, deltaSeconds: numbe
   (system.points.geometry.attributes.aSize as THREE.BufferAttribute).needsUpdate = true;
 }
 
+export function updateStreetPuddles(root: THREE.Object3D, wetness: number): void {
+  const strength = THREE.MathUtils.clamp(Number.isFinite(wetness) ? wetness : 0, 0, 1);
+  root.traverse((node) => {
+    const mesh = node as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+    for (const material of materials) {
+      if (!material.userData.streetPuddle) continue;
+      const maxOpacity = Number(material.userData.maxWetOpacity ?? 0.52);
+      material.opacity = maxOpacity * Math.pow(strength, 1.18);
+      material.visible = strength > 0.08;
+    }
+  });
+}
+
 export function buildStreetEnvironmentForChunk(
   roads: OsmRoad[],
   buildings: OsmBuilding[],
@@ -256,6 +271,7 @@ export function buildStreetEnvironmentForChunk(
   const busStopPlacements: Array<{ x: number; z: number; yaw: number; roadName: string | null }> = [];
   const trafficLightPlacements: Array<{ x: number; z: number; yaw: number }> = [];
   const streetSignPlacements: Array<{ x: number; z: number; yaw: number; name: string }> = [];
+  const puddlePlacements: Array<{ x: number; z: number; yaw: number; scale: number; seed: number }> = [];
   const steamEmitterPositions: THREE.Vector3[] = [];
   const steamVentMatrices: THREE.Matrix4[] = [];
   const dashMatrices: THREE.Matrix4[] = [];
@@ -295,6 +311,32 @@ export function buildStreetEnvironmentForChunk(
       road.highway === 'pedestrian';
     const isMajor =
       road.highway === 'primary' || road.highway === 'secondary' || road.highway === 'trunk' || road.highway === 'tertiary';
+
+    // Rainwater collects in shallow, irregular depressions on wider
+    // streets. The meshes are always streamed with the road and their
+    // opacity is driven by the active weather state below.
+    if (!isFoot && isMajor && road.width >= 6 && puddlePlacements.length < 24) {
+      for (const fraction of [0.28, 0.7]) {
+        if (puddlePlacements.length >= 24) break;
+        const a = road.points[0];
+        const b = road.points[road.points.length - 1];
+        const dx = b[0] - a[0];
+        const dz = b[1] - a[1];
+        const len = Math.hypot(dx, dz);
+        if (len < 36 || Math.abs(a[0]) > 190 || Math.abs(a[1]) > 190) continue;
+        const yaw = Math.atan2(dx, dz);
+        const nx = -dz / len;
+        const nz = dx / len;
+        const side = fraction > 0.5 ? -1 : 1;
+        puddlePlacements.push({
+          x: a[0] + dx * fraction + nx * side * road.width * 0.18,
+          z: a[1] + dz * fraction + nz * side * road.width * 0.18,
+          yaw,
+          scale: 0.82 + ((road.osmId + Math.round(fraction * 100)) % 7) * 0.065,
+          seed: road.osmId + Math.round(fraction * 1000),
+        });
+      }
+    }
 
     // Road surface ribbon
     const roadGeo = buildRibbonGeometry(road.points, road.width, isFoot ? 0.08 : 0.05);
@@ -554,6 +596,46 @@ export function buildStreetEnvironmentForChunk(
         detailObjects.push(inst);
       }
     }
+  }
+
+  // Irregular shallow water surfaces use the shared water normal map but
+  // their own per-chunk physical materials so weather can control opacity.
+  for (const [index, placement] of puddlePlacements.entries()) {
+    const shape = new THREE.Shape();
+    const vertexCount = 11;
+    for (let vertex = 0; vertex < vertexCount; vertex++) {
+      const angle = (vertex / vertexCount) * Math.PI * 2;
+      const noise = 0.78 + (((placement.seed + vertex * 37) >>> 0) % 23) / 100;
+      const x = Math.cos(angle) * 1.25 * placement.scale * noise;
+      const y = Math.sin(angle) * 0.48 * placement.scale * noise;
+      if (vertex === 0) shape.moveTo(x, y);
+      else shape.lineTo(x, y);
+    }
+    shape.closePath();
+    const geometry = new THREE.ShapeGeometry(shape, 2);
+    geometry.rotateX(-Math.PI / 2);
+    geometry.computeVertexNormals();
+    const material = materials.water.clone();
+    material.color.setHex(0x657783);
+    material.roughness = 0.12;
+    material.metalness = 0.08;
+    material.clearcoat = 1;
+    material.clearcoatRoughness = 0.035;
+    material.transparent = true;
+    material.opacity = 0;
+    material.depthWrite = false;
+    material.userData.streetPuddle = true;
+    material.userData.maxWetOpacity = 0.52;
+    const puddle = new THREE.Mesh(geometry, material);
+    puddle.name = `road-puddle-${index + 1}`;
+    puddle.position.set(placement.x, 0.064, placement.z);
+    puddle.rotation.y = placement.yaw;
+    puddle.renderOrder = 2;
+    puddle.userData.streetPuddle = true;
+    puddle.castShadow = false;
+    puddle.receiveShadow = true;
+    group.add(puddle);
+    detailObjects.push(puddle);
   }
 
   // UK-style traffic signals: dark cast-iron mast, signal head and three
