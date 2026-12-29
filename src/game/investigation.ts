@@ -27,8 +27,8 @@ export const EVIDENCE_CATALOGUE: EvidenceDefinition[] = [
 ];
 
 export const INVESTIGATION_PUZZLES = [
-  { id:'puzzle-document-order', title:'Reconstruct the Paper Trail', missionId:'ms-glass-archive', prompt:'Which sequence best matches the timestamps and registry marks across the courier slip, catalogue entry and duplicate seal?', options:[{id:'receipt-dispatch-transfer',label:'Receipt → dispatch → transfer'},{id:'dispatch-transfer-receipt',label:'Dispatch → transfer → receipt'},{id:'transfer-receipt-dispatch',label:'Transfer → receipt → dispatch'}], answerId:'dispatch-transfer-receipt', explanation:'The dispatch was prepared first, the transfer was recorded second, and the duplicate receipt was filed last.' },
-  { id:'puzzle-contradiction', title:'The Two-Guest Contradiction', missionId:'ms-quiet-registration', prompt:'Which statement is directly contradicted by the combined records?', options:[{id:'one-guest',label:'The booking named two guests, but only one checked in.'},{id:'both-arrived',label:'Both registered guests checked in.'},{id:'no-booking',label:'No booking was made under A. Vale.'}], answerId:'both-arrived', explanation:'The guest ledger contains a second guest field but no arrival record for that person. The witness note supports a single visitor, while the booking was for two.' },
+  { id:'puzzle-document-order', title:'Reconstruct the Paper Trail', missionId:'ms-glass-archive', prompt:'Which sequence best matches the timestamps and registry marks across the courier slip, catalogue entry and duplicate seal?', requiredEvidenceIds:['clue-courier-slip','clue-glass-catalogue','clue-double-seal'], options:[{id:'receipt-dispatch-transfer',label:'Receipt → dispatch → transfer'},{id:'dispatch-transfer-receipt',label:'Dispatch → transfer → receipt'},{id:'transfer-receipt-dispatch',label:'Transfer → receipt → dispatch'}], answerId:'dispatch-transfer-receipt', explanation:'The dispatch was prepared first, the transfer was recorded second, and the duplicate receipt was filed last.' },
+  { id:'puzzle-contradiction', title:'The Two-Guest Contradiction', missionId:'ms-quiet-registration', prompt:'Which statement is directly contradicted by the combined records?', requiredEvidenceIds:['clue-witness-note','clue-guest-ledger'], options:[{id:'one-guest',label:'The booking named two guests, but only one checked in.'},{id:'both-arrived',label:'Both registered guests checked in.'},{id:'no-booking',label:'No booking was made under A. Vale.'}], answerId:'both-arrived', explanation:'The guest ledger contains a second guest field but no arrival record for that person. The witness note supports a single visitor, while the booking was for two.' },
 ];
 
 export function createInitialInvestigationState(): InvestigationState {
@@ -51,8 +51,9 @@ export function connectEvidence(state: InvestigationState, from: string, to: str
 export function solveInvestigationPuzzle(state: InvestigationState, puzzleId: string, answerId: string): {state:InvestigationState; correct:boolean; explanation:string} {
   const puzzle=INVESTIGATION_PUZZLES.find((item)=>item.id===puzzleId);
   if (!puzzle || !puzzle.options.some((option)=>option.id===answerId)) return {state,correct:false,explanation:'Invalid puzzle selection.'};
-  const correct=answerId===puzzle.answerId;
-  return {state:correct ? {...state,solvedPuzzleIds:state.solvedPuzzleIds.includes(puzzleId)?state.solvedPuzzleIds:[...state.solvedPuzzleIds,puzzleId]}:state,correct,explanation:correct?puzzle.explanation:'That conclusion does not fit every record. Re-read the evidence and compare the dates and entries.'};
+  const evidenceReady=puzzle.requiredEvidenceIds.every((id)=>state.clues[id]?.collected);
+  const correct=evidenceReady && answerId===puzzle.answerId;
+  return {state:correct ? {...state,solvedPuzzleIds:state.solvedPuzzleIds.includes(puzzleId)?state.solvedPuzzleIds:[...state.solvedPuzzleIds,puzzleId]}:state,correct,explanation:correct?puzzle.explanation:!evidenceReady?'Collect and examine every required record before submitting this deduction.':'That conclusion does not fit every record. Re-read the evidence and compare the dates and entries.'};
 }
 export function isEvidenceAvailable(clue: EvidenceDefinition, missions: MissionRecord[]): boolean {
   return missions.some((mission)=>mission.id===clue.missionId && (mission.status==='active'||mission.status==='completed'));
