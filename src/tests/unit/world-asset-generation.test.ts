@@ -124,6 +124,24 @@ test('Elizabeth Tower landmark GLB is generated locally with detailed PBR materi
   assert.ok(maxHeight > 98, 'Elizabeth Tower GLB should retain its roughly 99m architectural height');
 });
 
+test('Tower Bridge GLB is generated locally with PBR stone, steel, glass and road meshes', () => {
+  const file = path.resolve(process.cwd(), 'public/models/london-tower-bridge.glb');
+  assert.equal(existsSync(file), true, 'pretest should generate the Tower Bridge landmark GLB');
+  const bytes = readFileSync(file);
+  assert.ok(bytes.length > 100_000);
+  const gltf = readGeneratedGlbJson(file);
+  assert.equal(gltf.asset.version, '2.0');
+  assert.ok(gltf.meshes.length >= 4);
+  assert.ok(gltf.materials.length >= 5);
+  assert.ok(gltf.images.length >= gltf.materials.length * 3);
+  const positionAccessors = gltf.accessors.filter((accessor) => accessor.type === 'VEC3');
+  const minZ = Math.min(...positionAccessors.map((accessor) => accessor.min?.[2] ?? 0));
+  const maxZ = Math.max(...positionAccessors.map((accessor) => accessor.max?.[2] ?? 0));
+  assert.ok(maxZ - minZ > 240, 'Tower Bridge GLB should preserve its long horizontal span');
+  const maxY = Math.max(...positionAccessors.map((accessor) => accessor.max?.[1] ?? 0));
+  assert.ok(maxY > 60, 'Tower Bridge GLB should preserve the towers and pedestrian walkways');
+});
+
 test('original London street-lamp and park-bench GLBs are generated locally with distinct PBR meshes', () => {
   const lampFile = path.resolve(process.cwd(), 'public/models/london-victorian-street-lamp.glb');
   const benchFile = path.resolve(process.cwd(), 'public/models/london-park-bench.glb');
@@ -149,6 +167,7 @@ test('London architectural, bedroom and street-furniture manifest entries are sa
   const expected = new Map([
     ['building-realistic-city', '/models/london-luxury-hotel.glb'],
     ['landmark-elizabeth-tower', '/models/london-elizabeth-tower.glb'],
+    ['landmark-tower-bridge', '/models/london-tower-bridge.glb'],
     ['interior-hotel-room', '/models/london-hotel-bedroom-set.glb'],
     ['street-victorian-lamp', '/models/london-victorian-street-lamp.glb'],
     ['street-park-bench', '/models/london-park-bench.glb'],
