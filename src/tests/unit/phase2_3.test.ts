@@ -163,6 +163,18 @@ test('Worker /api/health reports JAMES BOND and environment', async () => {
   assert.equal(body.d1Bound, false);
 });
 
+test('Worker /api/world/nearby exposes its provider version on validation errors', async () => {
+  const response = await handleWorkerRequest(
+    new Request('https://local.test/api/world/nearby?lat=invalid&lon=-0.12621&region=england&radius=220'),
+    { ASSETS: mockAssets() }
+  );
+  assert.equal(response.status, 400);
+  assert.equal(response.headers.get('X-Atlas-World-Provider'), 'overpass-failover-v1');
+  const body = (await response.json()) as Record<string, unknown>;
+  assert.equal(body.error, 'INVALID_SECTOR_REQUEST');
+  assert.equal(body.providerVersion, 'overpass-failover-v1');
+});
+
 test('Worker /api/world/status and /api/world/regions never fake PUBLISHED when manifest missing', async () => {
   const env = {
     ASSETS: mockAssets(),

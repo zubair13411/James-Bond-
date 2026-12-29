@@ -32,6 +32,7 @@ async function fetchJson<T>(url: string, timeoutMs = 30_000): Promise<{ response
     method: 'GET',
     headers: { Accept: 'application/json' },
     signal: AbortSignal.timeout(timeoutMs),
+    cache: 'no-store',
   });
   const body = await response.text();
   let payload: T;
@@ -41,7 +42,7 @@ async function fetchJson<T>(url: string, timeoutMs = 30_000): Promise<{ response
     throw new Error(`Expected JSON from ${url}; HTTP ${response.status}, body: ${body.slice(0, 300)}`);
   }
   if (!response.ok) {
-    throw new Error(`Production Worker returned HTTP ${response.status} from ${url}: ${body.slice(0, 500)}`);
+    throw new Error(`Production Worker returned HTTP ${response.status} from ${url}; provider=${response.headers.get('X-Atlas-World-Provider') ?? 'unreported'}; cf-ray=${response.headers.get('cf-ray') ?? 'unreported'}; body=${body.slice(0, 900)}`);
   }
   return { response, payload };
 }
@@ -98,6 +99,7 @@ async function main(): Promise<void> {
   const { payload } = await fetchJson<{
     chunk?: WorldChunkData;
     sourceMode?: string;
+    providerVersion?: string;
     cached?: boolean;
     cachePersisted?: boolean;
     cacheLayer?: string;
@@ -110,6 +112,7 @@ async function main(): Promise<void> {
   if (!validation.valid) {
     throw new Error(`Production Worker OSM conversion failed schema validation: ${validation.errors.slice(0, 5).join('; ')}`);
   }
+  if (payload.providerVersion !== EXPECTED_PROVIDER) throw new Error(`Nearby route ran provider ${payload.providerVersion ?? 'unknown'}, expected ${EXPECTED_PROVIDER}.`);
   if (payload.sourceMode !== 'ON_DEMAND_OSM') throw new Error(`Unexpected sector source mode: ${payload.sourceMode}`);
   if (payload.cachePersisted !== true) throw new Error('Production Worker returned the sector but did not confirm a successful Workers KV write.');
   if (payload.chunk.counts.buildings < 1 || payload.chunk.counts.roads < 1) {
@@ -129,6 +132,7 @@ async function main(): Promise<void> {
     persistentSectorStorage: health.persistentSectorStorage,
     worldSectorProvider: health.worldSectorProvider,
     sourceMode: payload.sourceMode,
+    sectorProviderVersion: payload.providerVersion,
     cachePersisted: payload.cachePersisted,
     chunkId: payload.chunk.chunkId,
     city: payload.chunk.city,
