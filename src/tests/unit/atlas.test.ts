@@ -14,6 +14,8 @@ import {
   formatGameClock,
   transitionMissionStatus,
   completeMissionObjective,
+  completeMissionTrigger,
+  isMissionUnlocked,
   validateSavePayload,
 } from '../../game/state';
 import { INITIAL_MISSIONS } from '../../shared/constants/missions';
@@ -77,6 +79,32 @@ test('mission state machine supports accept, decline, ignore, and objective comp
   progressed = completeMissionObjective(progressed, 'obj-enter-building');
   progressed = completeMissionObjective(progressed, 'obj-speak-npc');
   assert.equal(progressed.find((m) => m.id === 'ms-whitehall-ledger')?.status, 'completed');
+});
+
+test('original campaign unlocks chapters in order and completes only matching active objectives', () => {
+  assert.equal(INITIAL_MISSIONS.length, 6);
+  assert.equal(INITIAL_MISSIONS[0].chapter, 1);
+  assert.equal(isMissionUnlocked(INITIAL_MISSIONS[0], INITIAL_MISSIONS), true);
+  assert.equal(isMissionUnlocked(INITIAL_MISSIONS[1], INITIAL_MISSIONS), false);
+
+  const acceptedFirst = transitionMissionStatus(INITIAL_MISSIONS, 'ms-whitehall-ledger', 'active');
+  const arrived = completeMissionTrigger(acceptedFirst, 'arrive-chunk', 'england-london-whitehall');
+  assert.equal(arrived[0].objectives[0].completed, true);
+  assert.equal(arrived[1].objectives[0].completed, false);
+
+  const entered = completeMissionTrigger(arrived, 'enter-building');
+  const spoke = completeMissionTrigger(entered, 'talk-npc', 'npc-clara-mercer');
+  assert.equal(spoke[0].status, 'completed');
+  assert.equal(isMissionUnlocked(spoke[1], spoke), true);
+
+  const acceptedSecond = transitionMissionStatus(spoke, 'ms-edinburgh-signal', 'active');
+  const northernArrival = completeMissionTrigger(acceptedSecond, 'arrive-chunk', 'scotland-edinburgh-oldtown');
+  assert.equal(northernArrival[1].objectives[0].completed, true);
+  assert.equal(northernArrival[1].status, 'active');
+  assert.equal(northernArrival[0].status, 'completed');
+
+  const rejectedParallel = transitionMissionStatus(northernArrival, 'ms-glass-archive', 'active');
+  assert.equal(rejectedParallel.find((mission) => mission.id === 'ms-glass-archive')?.status, 'incoming');
 });
 
 test('save payload validator rejects corrupt records and accepts valid saves', () => {
