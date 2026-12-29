@@ -764,6 +764,80 @@ export function createHumanRig(options: {
 }
 
 
+export interface TwoBoneIKResult {
+  reachable: boolean;
+  handErrorMeters: number;
+}
+
+/**
+ * Solves a two-segment shoulder/elbow chain toward a world-space target.
+ * The bend plane is biased forward so the elbow naturally folds in front of
+ * the torso. This is applied after the animation mixer as an IK layer.
+ */
+export function solveTwoBoneArmIK(
+  rig: ArticulatedHuman,
+  targetWorld: THREE.Vector3,
+  side: 'left' | 'right' = 'left',
+  weight = 1
+): TwoBoneIKResult {
+  const blend = THREE.MathUtils.clamp(Number.isFinite(weight) ? weight : 0, 0, 1);
+  const shoulder = side === 'left' ? rig.leftArm : rig.rightArm;
+  const forearm = side === 'left' ? rig.leftForearm : rig.rightForearm;
+  const hand = rig.handMeshes[side === 'left' ? 0 : 1];
+  const parent = shoulder.parent;
+  if (!parent || !hand || blend <= 0) return { reachable: false, handErrorMeters: Infinity };
+
+  rig.root.updateMatrixWorld(true);
+  const targetLocal = parent.worldToLocal(targetWorld.clone());
+  const shoulderLocal = shoulder.position.clone();
+  const delta = targetLocal.clone().sub(shoulderLocal);
+  const distanceRaw = delta.length();
+  const upperLength = Math.max(0.05, forearm.position.length());
+  const lowerLength = Math.max(0.05, hand.position.length());
+  const minimumReach = Math.abs(upperLength - lowerLength) + 0.002;
+  const maximumReach = upperLength + lowerLength - 0.002;
+  const distance = THREE.MathUtils.clamp(distanceRaw, minimumReach, maximumReach);
+  const direction = delta.normalize();
+
+  const bendDirection = new THREE.Vector3(0, 0, -1);
+  bendDirection.addScaledVector(direction, -bendDirection.dot(direction));
+  if (bendDirection.lengthSq() < 0.0001) {
+    bendDirection.set(side === 'left' ? -1 : 1, 0, 0);
+    bendDirection.addScaledVector(direction, -bendDirection.dot(direction));
+  }
+  bendDirection.normalize();
+
+  const along = THREE.MathUtils.clamp(
+    (upperLength * upperLength + distance * distance - lowerLength * lowerLength) /
+      (2 * distance * upperLength),
+    -1,
+    1
+  );
+  const perpendicular = Math.sqrt(Math.max(0, 1 - along * along));
+  const elbowDirection = direction.clone().multiplyScalar(along)
+    .addScaledVector(bendDirection, perpendicular)
+    .normalize();
+  const down = new THREE.Vector3(0, -1, 0);
+  const desiredShoulder = new THREE.Quaternion().setFromUnitVectors(down, elbowDirection);
+  shoulder.quaternion.slerp(desiredShoulder, blend);
+
+  const elbowLocal = shoulderLocal.clone().add(
+    down.clone().multiplyScalar(upperLength).applyQuaternion(shoulder.quaternion)
+  );
+  const forearmDirection = targetLocal.clone().sub(elbowLocal)
+    .applyQuaternion(shoulder.quaternion.clone().invert())
+    .normalize();
+  const desiredForearm = new THREE.Quaternion().setFromUnitVectors(down, forearmDirection);
+  forearm.quaternion.slerp(desiredForearm, blend);
+
+  rig.root.updateMatrixWorld(true);
+  const actualHand = hand.getWorldPosition(new THREE.Vector3());
+  return {
+    reachable: distanceRaw <= upperLength + lowerLength,
+    handErrorMeters: actualHand.distanceTo(targetWorld),
+  };
+}
+
 export function disposeHumanRig(rig: ArticulatedHuman): void {
   rig.mixer.stopAllAction();
   rig.mixer.uncacheRoot(rig.root);
