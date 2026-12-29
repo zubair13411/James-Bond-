@@ -20,6 +20,7 @@ import {
   validateSavePayload,
 } from '../../game/state';
 import { INITIAL_MISSIONS } from '../../shared/constants/missions';
+import { createInitialInvestigationState, collectEvidence, solveInvestigationPuzzle } from '../../game/investigation';
 import { buildChunkGridPlan, GEOFABRIK_REGIONS } from '../../../scripts/geography/ingest-geofabrik';
 
 test('geospatial projection round-trips accurately for London and Edinburgh', () => {
@@ -110,6 +111,65 @@ test('original campaign unlocks chapters in order and completes only matching ac
 
   const rejectedParallel = transitionMissionStatus(northernArrival, 'ms-glass-archive', 'active');
   assert.equal(rejectedParallel.find((mission) => mission.id === 'ms-glass-archive')?.status, 'incoming');
+});
+
+test('complete Glass Meridian campaign can progress end-to-end through evidence and deductions', () => {
+  let missions = INITIAL_MISSIONS;
+  let investigation = createInitialInvestigationState();
+  const begin = (id: string, chunkId: string) => {
+    missions = transitionMissionStatus(missions, id, 'active');
+    missions = completeMissionTrigger(missions, 'arrive-chunk', chunkId);
+  };
+  const collect = (id: string) => {
+    investigation = collectEvidence(investigation, id);
+    missions = completeMissionTrigger(missions, 'collect-evidence', id);
+  };
+  const talk = (id: string) => { missions = completeMissionTrigger(missions, 'talk-npc', id); };
+
+  begin('ms-whitehall-ledger', 'england-london-whitehall');
+  missions = completeMissionTrigger(missions, 'enter-building');
+  talk('npc-clara-mercer');
+  collect('clue-double-seal');
+  collect('clue-courier-slip');
+  assert.equal(missions[0].status, 'completed');
+
+  begin('ms-edinburgh-signal', 'scotland-edinburgh-oldtown');
+  talk('npc-callum-fraser');
+  collect('clue-northern-annotation');
+  assert.equal(missions[1].status, 'completed');
+
+  begin('ms-glass-archive', 'england-london-whitehall');
+  missions = completeMissionTrigger(missions, 'enter-building');
+  talk('npc-david-hale');
+  collect('clue-glass-catalogue');
+  collect('clue-cabinet-dust-line');
+  const documentDeduction = solveInvestigationPuzzle(investigation, 'puzzle-document-order', 'dispatch-transfer-receipt');
+  assert.equal(documentDeduction.correct, true);
+  investigation = documentDeduction.state;
+  missions = completeMissionTrigger(missions, 'solve-puzzle', 'puzzle-document-order');
+  assert.equal(missions[2].status, 'completed');
+
+  begin('ms-the-witness-ledger', 'england-london-whitehall');
+  talk('npc-nadia-okafor');
+  collect('clue-witness-note');
+  assert.equal(missions[3].status, 'completed');
+
+  begin('ms-quiet-registration', 'scotland-edinburgh-oldtown');
+  missions = completeMissionTrigger(missions, 'enter-building');
+  talk('npc-fiona-grant');
+  collect('clue-guest-ledger');
+  const contradiction = solveInvestigationPuzzle(investigation, 'puzzle-contradiction', 'both-arrived');
+  assert.equal(contradiction.correct, true);
+  investigation = contradiction.state;
+  missions = completeMissionTrigger(missions, 'solve-puzzle', 'puzzle-contradiction');
+  assert.equal(missions[4].status, 'completed');
+
+  begin('ms-glass-meridian', 'england-london-whitehall');
+  talk('npc-clara-mercer');
+  assert.equal(missions[5].status, 'completed');
+  missions = selectMissionChoice(missions, 'ms-glass-meridian', 'independent-review');
+  assert.equal(missions[5].selectedChoiceId, 'independent-review');
+  assert.equal(investigation.solvedPuzzleIds.length, 2);
 });
 
 test('campaign finale accepts one valid narrative choice and keeps it persistent', () => {
