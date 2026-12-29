@@ -41,6 +41,7 @@ import {
   completeMissionObjective,
   completeMissionTrigger,
   isMissionUnlocked,
+  selectMissionChoice,
   formatKeyCode,
   loadLocalSaves,
   loadLocalSettings,
@@ -475,7 +476,7 @@ export default function App() {
         gameTimeMinutes: snap.gameTimeMinutes,
         weather: snap.weather,
         discoveredBuildingIds,
-        missions: missions.map((m) => ({ id: m.id, status: m.status, objectives: m.objectives })),
+        missions: missions.map((m) => ({ id: m.id, status: m.status, objectives: m.objectives, selectedChoiceId: m.selectedChoiceId })),
         journal,
         bookmarks,
         npcMemory,
@@ -539,6 +540,7 @@ export default function App() {
             return {
               ...m,
               status: saved.status,
+              selectedChoiceId: saved.selectedChoiceId,
               objectives: m.objectives.map((objective) => ({
                 ...objective,
                 completed: savedObjectives.find((item) => item.id === objective.id)?.completed ?? objective.completed,
@@ -635,6 +637,11 @@ export default function App() {
     },
     [hud.chunkId, showToast]
   );
+
+  const handleSelectMissionChoice = useCallback((missionId: string, choiceId: string) => {
+    setMissions((prev) => selectMissionChoice(prev, missionId, choiceId));
+    showToast('Final decision recorded in the campaign file');
+  }, [showToast]);
 
   const handleAddNote = useCallback((title: string, body: string) => {
     setJournal((prev) => [
@@ -776,6 +783,7 @@ export default function App() {
         <MissionPanel
           missions={missions}
           onUpdateStatus={handleUpdateMissionStatus}
+          onSelectChoice={handleSelectMissionChoice}
           onDeployToMission={handleDeployChunk}
           onClose={closeOverlay}
         />
