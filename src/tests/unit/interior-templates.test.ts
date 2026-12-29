@@ -39,9 +39,37 @@ test('station buildings receive an enterable underground concourse layout', () =
   assert.equal(layout.templateId, 'underground');
   assert.ok(layout.ceilingHeight >= 6);
   assert.ok(layout.props.some((prop) => prop.id === 'u-route-map'));
+  assert.ok(layout.props.some((prop) => prop.kind === 'elevator'));
   assert.ok(layout.props.some((prop) => prop.kind === 'pillar'));
   assert.ok(layout.npcs.some((npc) => npc.role === 'Station Attendant'));
   assert.match(layout.disclaimer, /Fictional procedural interior/);
+});
+
+test('luxury hotel interiors include a full elevator fixture', () => {
+  const report = convertFeaturesToWorldChunk({
+    chunkId: 'england-london-hotel-test',
+    regionId: 'england',
+    city: 'London',
+    district: 'Mayfair',
+    displayName: 'London Hotel Interior',
+    bounds: { south: 51.502, west: -0.127, north: 51.505, east: -0.124 },
+    features: [{
+      id: 'way/81004',
+      osmId: 81004,
+      properties: { building: 'hotel', tourism: 'hotel', name: 'Fictional Mayfair Hotel' },
+      geometry: { type: 'Polygon', coordinates: ring(-0.126, 51.503) },
+    }],
+    source: 'unit-test',
+    datasetVersion: '1.0.0',
+  });
+  assert.equal(report.chunk.buildings.length, 1);
+  const hotel = report.chunk.buildings[0];
+  assert.equal(hotel.interiorTemplate, 'hotel');
+  const layout = generateInteriorLayout(hotel, report.chunk.chunkId, 'London', 'england');
+  const elevator = layout.props.find((prop) => prop.kind === 'elevator');
+  assert.ok(elevator);
+  assert.ok(elevator.w >= 1.5);
+  assert.ok(elevator.h >= 2.7);
 });
 
 test('authored safehouse and private lounge tags create distinct, enterable fictional interiors', () => {
