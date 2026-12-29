@@ -3264,22 +3264,25 @@ export class AtlasEngine {
   private updatePhotorealisticBuildingLod(): void {
     const showDetails = this.settings.environmentDetail !== 'low';
     const allowImportedLod = !this.activeInterior && showDetails;
-
-    for (const batch of this.buildingVisualBatches) {
-      const eligibleRecords = allowImportedLod
-        ? batch.entries
+    // Select across every loaded chunk, not six per chunk. This is a global
+    // near-player budget so streaming more districts cannot multiply GLB draw calls.
+    const eligibleRecords = allowImportedLod
+      ? this.buildingVisualBatches.flatMap((batch) =>
+          batch.entries
             .filter((entry) => this.getPhotorealisticBuildingTemplate(entry.record) !== null)
             .map((entry) => entry.record)
-        : [];
-      const selectedRecords = selectNearestBuildingVisualRecords(
-        eligibleRecords,
-        this.player.x,
-        this.player.z,
-        6,
-        90
-      );
-      const selectedIds = new Set(selectedRecords.map((record) => record.osmId));
+        )
+      : [];
+    const selectedRecords = selectNearestBuildingVisualRecords(
+      eligibleRecords,
+      this.player.x,
+      this.player.z,
+      6,
+      90
+    );
+    const selectedIds = new Set(selectedRecords.map((record) => record.osmId));
 
+    for (const batch of this.buildingVisualBatches) {
       for (const entry of batch.entries) {
         const selected = selectedIds.has(entry.record.osmId);
         const distance = Math.hypot(
