@@ -8,7 +8,11 @@
 import { validateWorldChunkData } from '../../src/geospatial/ingestion';
 import type { WorldChunkData } from '../../src/shared/types/atlas';
 
-const BASE_URL = (process.env.ATLAS_WORKER_URL ?? 'https://james-bond.zubair5mw.workers.dev').replace(/\\/$/, '');
+const BASE_URL = (() => {
+  let value = process.env.ATLAS_WORKER_URL ?? 'https://james-bond.zubair5mw.workers.dev';
+  while (value.endsWith('/')) value = value.slice(0, -1);
+  return value;
+})();
 const EXPECTED_PROVIDER = 'overpass-failover-v1';
 const DEPLOYMENT_WAIT_ATTEMPTS = 30;
 const DEPLOYMENT_WAIT_INTERVAL_MS = 5_000;
