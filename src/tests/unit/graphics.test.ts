@@ -433,6 +433,47 @@ test('every production humanoid rig contains a complete head-to-feet body on bot
       isProtagonist,
     });
     try {
+      // Every character segment must inherit the same hips transform. A prior
+      // disconnected leg-root hierarchy let mocap move the upper body alone.
+      assert.equal(rig.leftLeg.parent, rig.torso, 'left thigh must be parented to the shared hips bone');
+      assert.equal(rig.rightLeg.parent, rig.torso, 'right thigh must be parented to the shared hips bone');
+      assert.equal(rig.headBone.parent, rig.torso, 'head must remain on the same upper-body hierarchy');
+      rig.root.updateMatrixWorld(true);
+      const hipsBefore = rig.torso.getWorldPosition(new THREE.Vector3());
+      const leftHipBefore = rig.leftLeg.getWorldPosition(new THREE.Vector3());
+      const rightHipBefore = rig.rightLeg.getWorldPosition(new THREE.Vector3());
+      assert.ok(Math.abs(leftHipBefore.y - hipsBefore.y) < 1e-5, 'left hip pivot must meet the shared pelvis height');
+      assert.ok(Math.abs(rightHipBefore.y - hipsBefore.y) < 1e-5, 'right hip pivot must meet the shared pelvis height');
+
+      // Moving the shared hips bone must carry both legs by the exact same delta.
+      rig.torso.position.y += 0.08;
+      rig.root.updateMatrixWorld(true);
+      const hipsAfter = rig.torso.getWorldPosition(new THREE.Vector3());
+      const leftHipAfter = rig.leftLeg.getWorldPosition(new THREE.Vector3());
+      const rightHipAfter = rig.rightLeg.getWorldPosition(new THREE.Vector3());
+      assert.ok(Math.abs((hipsAfter.y - hipsBefore.y) - (leftHipAfter.y - leftHipBefore.y)) < 1e-5);
+      assert.ok(Math.abs((hipsAfter.y - hipsBefore.y) - (rightHipAfter.y - rightHipBefore.y)) < 1e-5);
+      rig.torso.position.y = 0.88;
+      rig.root.updateMatrixWorld(true);
+
+      const torsoBoneIndex = rig.skeleton.bones.indexOf(rig.torso);
+      for (const side of ['leftLeg', 'rightLeg']) {
+        const legMesh = rig.skinnedMeshes.find((mesh) => mesh.userData.primaryBoneName === side);
+        assert.ok(legMesh, `missing skinned geometry for ${side}`);
+        const indices = legMesh!.geometry.getAttribute('skinIndex');
+        const weights = legMesh!.geometry.getAttribute('skinWeight');
+        let pelvisWeightedVertices = 0;
+        for (let vertex = 0; vertex < weights.count; vertex++) {
+          for (let slot = 0; slot < 4; slot++) {
+            if (
+              [indices.getX(vertex), indices.getY(vertex), indices.getZ(vertex), indices.getW(vertex)][slot] === torsoBoneIndex &&
+              [weights.getX(vertex), weights.getY(vertex), weights.getZ(vertex), weights.getW(vertex)][slot] > 0.0001
+            ) pelvisWeightedVertices++;
+          }
+        }
+        assert.ok(pelvisWeightedVertices > 0, `${side} must have blended skin weights across the pelvis seam`);
+      }
+
       const boneNames = new Set(rig.skeleton.bones.map((bone) => bone.name));
       for (const segment of requiredSegments) {
         assert.ok(boneNames.has(segment), `missing ${segment} bone`);
