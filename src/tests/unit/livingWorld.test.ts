@@ -1,7 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import * as THREE from 'three';
 import { getCityIdentityProfile, getCityNpcName, getCityPedestrianRole } from '../../game/world/cityIdentity';
-import { fetchNearbyOsmChunk, NearbyOsmChunkError } from '../../../workers/api/worldOnDemand';
+import { fetchNearbyOsmChunk, fetchTerrainElevationGrid, NearbyOsmChunkError } from '../../../workers/api/worldOnDemand';
+import { buildTerrainForChunk } from '../../game/world/terrainGenerator';
 
 const edinburghElements = [
   {
@@ -74,6 +76,13 @@ test('live Overpass response is converted into a validated playable local OSM ch
   let requestedBody = '';
   const mockFetch: typeof fetch = async (input, init) => {
     requestedUrl = String(input);
+    if (requestedUrl.startsWith('https://api.opentopodata.org/')) {
+      const locations = new URL(requestedUrl).searchParams.get('locations')?.split('|') ?? [];
+      return new Response(JSON.stringify({
+        status: 'OK',
+        results: locations.map((_, index) => ({ elevation: 40 + Math.floor(index / 10) * 2 + (index % 10) })),
+      }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    }
     requestedBody = String(init?.body ?? '');
     return new Response(JSON.stringify({ elements: edinburghElements }), {
       status: 200,
@@ -96,6 +105,9 @@ test('live Overpass response is converted into a validated playable local OSM ch
   assert.equal(chunk.metadata.attribution, '© OpenStreetMap contributors');
   assert.ok(chunk.counts.buildings >= 1);
   assert.ok(chunk.counts.roads >= 1);
+  assert.ok(chunk.terrain);
+  assert.equal(chunk.terrain?.points.length, 100);
+  assert.equal(chunk.terrain?.source, 'EU-DEM 25m with SRTM 30m fallback via OpenTopoData');
   assert.ok(chunk.greenAreas.length >= 1);
   assert.ok(chunk.pois.length >= 1);
   assert.ok(chunk.chunkId.startsWith('live-scotland-'));
@@ -144,4 +156,81 @@ test('live OSM sector loader refuses oversized upstream responses', async () => 
     }, mockFetch),
     (error: unknown) => error instanceof NearbyOsmChunkError && error.status === 413
   );
+});
+
+test('DEM request stays within the public 100-location limit and maps samples into chunk metres', async () => {
+  let requestUrl = '';
+  const grid = await fetchTerrainElevationGrid(
+    { south: 55.94, west: -3.20, north: 55.96, east: -3.18 },
+    { lat: 55.95, lon: -3.19 },
+    async (input) => {
+      requestUrl = String(input);
+      return new Response(JSON.stringify({
+        status: 'OK',
+        results: Array.from({ length: 100 }, (_, index) => ({ elevation: 5 + index * 0.25 })),
+      }), { status: 200 });
+    }
+  );
+
+  assert.ok(grid);
+  assert.equal(grid?.columns, 10);
+  assert.equal(grid?.rows, 10);
+  assert.equal(grid?.points.length, 100);
+  assert.ok(grid?.points.every((point) => Number.isFinite(point.x) && Number.isFinite(point.z) && Number.isFinite(point.elevationM)));
+  assert.ok(requestUrl.startsWith('https://api.opentopodata.org/v1/eudem25m,srtm30m?'));
+  assert.equal(new URL(requestUrl).searchParams.get('locations')?.split('|').length, 100);
+});
+
+test('DEM failure is non-fatal and the local elevation grid is omitted cleanly', async () => {
+  const grid = await fetchTerrainElevationGrid(
+    { south: 55.94, west: -3.20, north: 55.96, east: -3.18 },
+    { lat: 55.95, lon: -3.19 },
+    async () => new Response('unavailable', { status: 503 })
+  );
+  assert.equal(grid, null);
+});
+
+test('terrain mesh uses DEM relief but flattens roadway and building zones for gameplay alignment', () => {
+  const grid = {
+    columns: 3,
+    rows: 3,
+    source: 'fixture DEM',
+    referenceElevationM: 0,
+    points: [
+      { x: -20, z: 20, elevationM: 0 },
+      { x: 0, z: 20, elevationM: 0 },
+      { x: 20, z: 20, elevationM: 0 },
+      { x: -20, z: 0, elevationM: 10 },
+      { x: 0, z: 0, elevationM: 10 },
+      { x: 20, z: 0, elevationM: 10 },
+      { x: -20, z: -20, elevationM: 20 },
+      { x: 0, z: -20, elevationM: 20 },
+      { x: 20, z: -20, elevationM: 20 },
+    ],
+  };
+  const road = {
+    id: 'terrain-road',
+    osmId: 123,
+    points: [[-20, 0], [20, 0]],
+    width: 5,
+  } as unknown as import('../../shared/types/atlas').OsmRoad;
+  const grass = new THREE.MeshStandardMaterial({ color: 0x52624b });
+  const built = buildTerrainForChunk(grid, [road], [], grass, 8);
+  assert.ok(built);
+  assert.equal(built?.vertexCount, 81);
+  const mesh = built?.group.children[0] as THREE.Mesh;
+  const positions = mesh.geometry.getAttribute('position');
+  let centreHeight = Number.NaN;
+  let hillHeight = Number.NaN;
+  for (let i = 0; i < positions.count; i++) {
+    const x = positions.getX(i);
+    const y = positions.getY(i);
+    const z = positions.getZ(i);
+    if (Math.hypot(x, z) < 0.01) centreHeight = y;
+    if (Math.hypot(x - 20, z + 20) < 0.01) hillHeight = y;
+  }
+  assert.ok(centreHeight < 0.1, `roadway should be flattened, got ${centreHeight}`);
+  assert.ok(hillHeight > 15, `undeveloped landscape should retain DEM elevation, got ${hillHeight}`);
+  mesh.geometry.dispose();
+  grass.dispose();
 });
