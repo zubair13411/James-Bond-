@@ -115,7 +115,7 @@ export interface VehiclePhysicsInput {
 
 export interface VehicleEntityState {
   id: string;
-  modelId: 'executive-sedan' | 'city-hatchback' | 'london-taxi';
+  modelId: 'executive-sedan' | 'city-hatchback' | 'london-taxi' | 'service-van';
   displayName: string;
   category: VehicleCategory;
   chunkId: string;
