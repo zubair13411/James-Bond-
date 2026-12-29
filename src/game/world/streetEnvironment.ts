@@ -5,12 +5,25 @@ import type { RegionId } from '../../shared/types/atlas';
 import type { WorldMaterialLibrary } from './materials';
 import { getCityIdentityProfile, type CityTreeSpecies } from './cityIdentity';
 
+export interface StreetSteamSystem {
+  points: THREE.Points<THREE.BufferGeometry, THREE.ShaderMaterial>;
+  emitterPositions: THREE.Vector3[];
+  positions: Float32Array;
+  velocities: Float32Array;
+  ages: Float32Array;
+  lifetimes: Float32Array;
+  alpha: Float32Array;
+  sizes: Float32Array;
+  emitterIndices: Uint8Array;
+}
+
 export interface StreetEnvironmentResult {
   group: THREE.Group;
   detailObjects: THREE.Object3D[];
   lampLightPositions: Array<[number, number]>;
   lampPlacements: Array<{ x: number; z: number; yaw: number }>;
   benchPlacements: Array<{ x: number; z: number; yaw: number }>;
+  steamSystem: StreetSteamSystem | null;
 }
 
 function buildRibbonGeometry(
@@ -93,6 +106,101 @@ function buildInstancedTransformList(
   return inst;
 }
 
+function createStreetSteamSystem(emitterPositions: THREE.Vector3[]): StreetSteamSystem | null {
+  if (emitterPositions.length === 0) return null;
+  const particlesPerEmitter = 9;
+  const count = emitterPositions.length * particlesPerEmitter;
+  const positions = new Float32Array(count * 3);
+  const velocities = new Float32Array(count * 3);
+  const ages = new Float32Array(count);
+  const lifetimes = new Float32Array(count);
+  const alpha = new Float32Array(count);
+  const sizes = new Float32Array(count);
+  const emitterIndices = new Uint8Array(count);
+
+  for (let i = 0; i < count; i++) {
+    const emitterIndex = Math.floor(i / particlesPerEmitter);
+    const emitter = emitterPositions[emitterIndex];
+    const seed = (i * 73 + emitterIndex * 131) >>> 0;
+    const jitterX = ((seed % 17) / 17 - 0.5) * 0.12;
+    const jitterZ = (((seed >>> 3) % 19) / 19 - 0.5) * 0.12;
+    positions[i * 3] = emitter.x + jitterX;
+    positions[i * 3 + 1] = emitter.y;
+    positions[i * 3 + 2] = emitter.z + jitterZ;
+    velocities[i * 3] = ((seed % 11) / 11 - 0.5) * 0.13;
+    velocities[i * 3 + 1] = 0.26 + (seed % 5) * 0.045;
+    velocities[i * 3 + 2] = (((seed >>> 5) % 13) / 13 - 0.5) * 0.12;
+    ages[i] = (i % 3) * 0.12;
+    lifetimes[i] = 1.8 + (seed % 7) * 0.16;
+    alpha[i] = 0;
+    sizes[i] = 0.16;
+    emitterIndices[i] = emitterIndex;
+  }
+
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geometry.setAttribute('aAlpha', new THREE.BufferAttribute(alpha, 1));
+  geometry.setAttribute('aSize', new THREE.BufferAttribute(sizes, 1));
+  const material = new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    vertexShader: `
+      attribute float aAlpha;
+      attribute float aSize;
+      varying float vAlpha;
+      void main() {
+        vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
+        gl_PointSize = aSize * (240.0 / max(1.0, -mvPosition.z));
+        gl_Position = projectionMatrix * mvPosition;
+        vAlpha = aAlpha;
+      }
+    `,
+    fragmentShader: `
+      varying float vAlpha;
+      void main() {
+        vec2 p = gl_PointCoord - vec2(0.5);
+        float radius = length(p);
+        float softEdge = 1.0 - smoothstep(0.12, 0.5, radius);
+        float alpha = softEdge * vAlpha;
+        gl_FragColor = vec4(vec3(0.72, 0.77, 0.80), alpha);
+      }
+    `,
+  });
+  const points = new THREE.Points(geometry, material);
+  points.name = 'street-steam-particles';
+  points.frustumCulled = false;
+  points.visible = false;
+  points.renderOrder = 3;
+  return { points, emitterPositions, positions, velocities, ages, lifetimes, alpha, sizes, emitterIndices };
+}
+
+export function updateStreetSteam(system: StreetSteamSystem, deltaSeconds: number, intensity: number): void {
+  const strength = Math.max(0, Math.min(1, Number.isFinite(intensity) ? intensity : 0));
+  system.points.visible = strength > 0.015;
+  if (!system.points.visible) return;
+  const dt = Math.max(0, Math.min(0.08, deltaSeconds));
+  for (let i = 0; i < system.ages.length; i++) {
+    const emitter = system.emitterPositions[system.emitterIndices[i]];
+    system.ages[i] += dt;
+    if (system.ages[i] >= system.lifetimes[i]) {
+      system.ages[i] = 0;
+      system.positions[i * 3] = emitter.x;
+      system.positions[i * 3 + 1] = emitter.y;
+      system.positions[i * 3 + 2] = emitter.z;
+    }
+    const age = system.ages[i];
+    const progress = Math.min(1, age / system.lifetimes[i]);
+    system.positions[i * 3] += system.velocities[i * 3] * dt;
+    system.positions[i * 3 + 1] += system.velocities[i * 3 + 1] * dt;
+    system.positions[i * 3 + 2] += system.velocities[i * 3 + 2] * dt;
+    system.alpha[i] = strength * Math.sin(progress * Math.PI) * 0.22;
+    system.sizes[i] = 0.14 + progress * 0.27;
+  }
+  (system.points.geometry.attributes.position as THREE.BufferAttribute).needsUpdate = true;
+  (system.points.geometry.attributes.aAlpha as THREE.BufferAttribute).needsUpdate = true;
+  (system.points.geometry.attributes.aSize as THREE.BufferAttribute).needsUpdate = true;
+}
+
 export function buildStreetEnvironmentForChunk(
   roads: OsmRoad[],
   buildings: OsmBuilding[],
@@ -111,6 +219,8 @@ export function buildStreetEnvironmentForChunk(
   const benchPlacements: Array<{ x: number; z: number; yaw: number }> = [];
   const treePlacements: Array<{ x: number; z: number; scale: number; tint: number; species: CityTreeSpecies }> = [];
   const busStopPlacements: Array<{ x: number; z: number; yaw: number }> = [];
+  const steamEmitterPositions: THREE.Vector3[] = [];
+  const steamVentMatrices: THREE.Matrix4[] = [];
   const dashMatrices: THREE.Matrix4[] = [];
 
   const _m = new THREE.Matrix4();
@@ -248,6 +358,30 @@ export function buildStreetEnvironmentForChunk(
             const sz = az + dz * 0.38 + nz * side;
             if (!findCollidingBuilding(sx, sz, 1.8, buildings)) {
               busStopPlacements.push({ x: sx, z: sz, yaw });
+            }
+          }
+
+          // Road manholes with subtle steam are placed sparingly on major streets.
+          if (
+            isMajor &&
+            len > 34 &&
+            steamEmitterPositions.length < 8 &&
+            ((road.osmId + i * 3) % 4 === 0)
+          ) {
+            const t = 0.35 + ((road.osmId + i) % 30) / 100;
+            const vx = ax + dx * t;
+            const vz = az + dz * t;
+            const separated = steamEmitterPositions.every((existing) =>
+              Math.hypot(existing.x - vx, existing.z - vz) > 18
+            );
+            if (separated && !findCollidingBuilding(vx, vz, 0.42, buildings)) {
+              const emitter = new THREE.Vector3(vx, 0.085, vz);
+              steamEmitterPositions.push(emitter);
+              _p.copy(emitter);
+              _q.setFromAxisAngle(_up, 0);
+              _s.set(1, 1, 1);
+              _m.compose(_p, _q, _s);
+              steamVentMatrices.push(_m.clone());
             }
           }
         }
@@ -494,5 +628,20 @@ export function buildStreetEnvironmentForChunk(
     }
   }
 
-  return { group, detailObjects, lampLightPositions, lampPlacements, benchPlacements };
+  if (steamVentMatrices.length > 0) {
+    const ventGeo = new THREE.RingGeometry(0.22, 0.34, 18);
+    ventGeo.rotateX(-Math.PI / 2);
+    const vents = new THREE.InstancedMesh(ventGeo, materials.ironMetal, steamVentMatrices.length);
+    vents.name = 'street-steam-manhole-vents';
+    steamVentMatrices.forEach((entry, index) => vents.setMatrixAt(index, entry));
+    vents.instanceMatrix.needsUpdate = true;
+    vents.computeBoundingSphere();
+    group.add(vents);
+    detailObjects.push(vents);
+  }
+
+  const steamSystem = createStreetSteamSystem(steamEmitterPositions);
+  if (steamSystem) group.add(steamSystem.points);
+
+  return { group, detailObjects, lampLightPositions, lampPlacements, benchPlacements, steamSystem };
 }
