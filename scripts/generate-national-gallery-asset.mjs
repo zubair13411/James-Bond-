@@ -38,7 +38,6 @@ function rod(m,a,b,r,segments=8){const start=new THREE.Vector3(...a),end=new THR
 const STONE=0,STEEL=1,GLASS=2,ROAD=3,BRONZE=4;
 // Neoclassical National Gallery elevation: limestone plinth, broad
 // sash-window wings, Ionic-style portico columns, triangular pediment and steps.
-const STONE=0,STEEL=1,GLASS=2,ROAD=3,BRONZE=4;
 box(STONE,0,1.3,0,101,2.6,42);
 box(STONE,0,13.0,0,98,21,39);
 box(STONE,0,24.0,0,102,1.4,43);
