@@ -44,6 +44,28 @@ export interface InteriorLayout {
   disclaimer: string;
 }
 
+/** Returns the nearest evidence-bearing prop within the interaction radius. */
+export function findNearbyInvestigationClue(
+  layout: InteriorLayout,
+  x: number,
+  z: number,
+  radius = 2.8
+): InteriorProp | null {
+  let nearest: InteriorProp | null = null;
+  let nearestDistanceSquared = radius * radius;
+  for (const prop of layout.props) {
+    if (!prop.investigationClueId) continue;
+    const dx = x - prop.x;
+    const dz = z - prop.z;
+    const distanceSquared = dx * dx + dz * dz;
+    if (distanceSquared <= nearestDistanceSquared) {
+      nearest = prop;
+      nearestDistanceSquared = distanceSquared;
+    }
+  }
+  return nearest;
+}
+
 /**
  * Generates a deterministic category-specific fictional interior layout
  * scaled to the actual imported OpenStreetMap building footprint.
