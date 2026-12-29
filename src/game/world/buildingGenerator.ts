@@ -43,6 +43,7 @@ export interface BuildingArchitectureSpec {
 
 export interface BuildingVisualRecord {
   osmId: number;
+  category: OsmBuilding['category'];
   center: [number, number];
   width: number;
   depth: number;
@@ -844,6 +845,7 @@ export function buildBuildingsForChunk(
           });
           visualRecords.push({
             osmId: spec.osmId,
+            category: b.category,
             center: bounds.center,
             width: bounds.width,
             depth: bounds.depth,
