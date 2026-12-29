@@ -43,6 +43,7 @@ import {
 import { findNearbyInvestigationClue, generateInteriorLayout, type InteriorLayout, type InteriorProp } from '../interiors/templates';
 import { createWorldMaterialLibrary, type WorldMaterialLibrary } from '../world/materials';
 import { createSkyDome, type SkyDomeController } from '../world/skyAtmosphere';
+import { buildLondonEnvironment, type LondonEnvironmentController } from '../world/londonEnvironment';
 import { buildBuildingsForChunk, type BuildingVisualRecord } from '../world/buildingGenerator';
 import { buildStreetEnvironmentForChunk, updateStreetSteam, type StreetSteamSystem } from '../world/streetEnvironment';
 import { buildTerrainForChunk } from '../world/terrainGenerator';
@@ -226,6 +227,7 @@ export class AtlasEngine {
   private buildingLodAccum = 0;
   private farVehicleVisuals = new Map<string, THREE.Group>();
   private skyDome: SkyDomeController;
+  private londonEnvironment: LondonEnvironmentController | null = null;
   private assetPipeline: AssetPipeline;
   private audio: AtlasAudioManager;
   private input: UnifiedInputManager;
@@ -1138,6 +1140,7 @@ export class AtlasEngine {
     this.activeChunk = chunk;
     this.worldOrigin = { lat: chunk.origin.lat, lon: chunk.origin.lon };
     this.disposeGroupChildren(this.exteriorGroup);
+    this.londonEnvironment = null;
     this.streetVisualBatches = [];
     this.buildingVisualBatches = [];
     this.buildingLodAccum = 0;
@@ -1186,6 +1189,21 @@ export class AtlasEngine {
     ridge.material.side = THREE.BackSide;
     ridge.position.y = chunk.regionId === 'scotland' ? 22 : 8;
     this.exteriorGroup.add(ridge);
+
+    // Named London landmarks and public-transport set dressing are authored in
+    // WGS84 and projected into this chunk's floating origin. The scene is local
+    // to the active London chunk and is disposed with the exterior group.
+    this.londonEnvironment = buildLondonEnvironment({
+      cityName: chunk.city,
+      chunkId: chunk.chunkId,
+      regionId: chunk.regionId,
+      originLat: this.worldOrigin.lat,
+      originLon: this.worldOrigin.lon,
+      roads: chunk.roads,
+    });
+    if (this.londonEnvironment) {
+      this.exteriorGroup.add(this.londonEnvironment.group);
+    }
 
     // Populate primary chunk geometry via deduplicated streaming pipeline
     const bDedup = deduplicateByOsmId(chunk.buildings);
@@ -3323,6 +3341,7 @@ export class AtlasEngine {
     // The six-face capture runs only on HIGH/ULTRA and genuinely wet exteriors.
     if (!this.activeInterior) {
       this.materials.updateWater(this.elapsedSec);
+      this.londonEnvironment?.update(dt);
       const atmo = computeAtmosphereState(this.settings.gameTimeMinutes, this.settings.weather);
       this.skyDome.update(atmo, this.elapsedSec, this.camera.position);
       if (this.reflectionProbe && this.reflectionsEnabled && atmo.wetness >= 0.55) {
