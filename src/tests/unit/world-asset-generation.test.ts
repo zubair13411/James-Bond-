@@ -402,6 +402,34 @@ test('London restaurant dining GLB contains a PBR table-and-chair set with embed
   assert.ok(maxZ - minZ >= 5.5 && maxZ - minZ <= 5.9, 'dining set should preserve table and banquette depth');
 });
 
+test('London Underground concourse GLB includes PBR service desks, seating, route map and safety markings', () => {
+  const file = path.resolve(process.cwd(), 'public/models/london-underground-concourse-set.glb');
+  assert.equal(existsSync(file), true, 'pretest should generate the original underground concourse GLB');
+  const bytes = readFileSync(file);
+  assert.ok(bytes.length > 70_000, 'station asset should include fixture geometry and embedded PBR material maps');
+  const gltf = readGeneratedGlbJson(file);
+  assert.equal(gltf.asset.version, '2.0');
+  assert.ok(gltf.meshes.length >= 7);
+  assert.ok(gltf.materials.length >= 7);
+  assert.equal(gltf.nodes[0].children.length, gltf.meshes.length);
+  assert.ok(gltf.images.length >= gltf.materials.length * 3);
+  assert.ok(gltf.materials.every((material) =>
+    material.pbrMetallicRoughness?.baseColorTexture &&
+    material.pbrMetallicRoughness?.metallicRoughnessTexture &&
+    material.normalTexture
+  ));
+  const positions = gltf.accessors.filter((accessor) => accessor.type === 'VEC3');
+  const minX = Math.min(...positions.map((accessor) => accessor.min?.[0] ?? 0));
+  const maxX = Math.max(...positions.map((accessor) => accessor.max?.[0] ?? 0));
+  const minY = Math.min(...positions.map((accessor) => accessor.min?.[1] ?? 0));
+  const maxY = Math.max(...positions.map((accessor) => accessor.max?.[1] ?? 0));
+  const minZ = Math.min(...positions.map((accessor) => accessor.min?.[2] ?? 0));
+  const maxZ = Math.max(...positions.map((accessor) => accessor.max?.[2] ?? 0));
+  assert.ok(maxX - minX >= 9.8 && maxX - minX <= 10.1, 'station set should preserve its approximately 10m footprint');
+  assert.ok(maxY - minY >= 3.2 && maxY - minY <= 3.4, 'station light poles should fit the designed concourse ceiling height');
+  assert.ok(maxZ - minZ >= 7.3 && maxZ - minZ <= 7.5, 'station set should preserve its circulation and information-wall depth');
+});
+
 test('London architectural, bedroom and street-furniture manifest entries are same-origin assets', () => {
   const expected = new Map([
     ['building-realistic-city', '/models/london-luxury-hotel.glb'],
@@ -421,6 +449,7 @@ test('London architectural, bedroom and street-furniture manifest entries are sa
     ['interior-hotel-room', '/models/london-hotel-bedroom-set.glb'],
     ['interior-hotel-lobby', '/models/london-hotel-lobby-set.glb'],
     ['interior-restaurant-dining', '/models/london-restaurant-dining-set.glb'],
+    ['interior-underground-station', '/models/london-underground-concourse-set.glb'],
     ['street-victorian-lamp', '/models/london-victorian-street-lamp.glb'],
     ['street-park-bench', '/models/london-park-bench.glb'],
   ]);
