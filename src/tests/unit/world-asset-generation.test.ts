@@ -103,6 +103,24 @@ test('original London hotel bedroom set is a valid self-contained GLB with multi
   ), 'bedside lamp diffusers should retain emissive PBR material factors');
 });
 
+test('Elizabeth Tower landmark GLB is generated locally with detailed PBR material meshes', () => {
+  const file = path.resolve(process.cwd(), 'public/models/london-elizabeth-tower.glb');
+  assert.equal(existsSync(file), true, 'pretest should generate the Elizabeth Tower landmark GLB');
+  const bytes = readFileSync(file);
+  assert.ok(bytes.length > 100_000);
+  const gltf = readGeneratedGlbJson(file);
+  assert.equal(gltf.asset.version, '2.0');
+  assert.ok(gltf.meshes.length >= 5);
+  assert.ok(gltf.materials.length >= 5);
+  assert.equal(gltf.nodes[0].children.length, gltf.meshes.length);
+  assert.ok(gltf.images.length >= gltf.materials.length * 3);
+  assert.ok(gltf.materials.every((material: { pbrMetallicRoughness?: { baseColorTexture?: unknown; metallicRoughnessTexture?: unknown }; normalTexture?: unknown }) =>
+    material.pbrMetallicRoughness?.baseColorTexture &&
+    material.pbrMetallicRoughness?.metallicRoughnessTexture &&
+    material.normalTexture
+  ));
+});
+
 test('original London street-lamp and park-bench GLBs are generated locally with distinct PBR meshes', () => {
   const lampFile = path.resolve(process.cwd(), 'public/models/london-victorian-street-lamp.glb');
   const benchFile = path.resolve(process.cwd(), 'public/models/london-park-bench.glb');
