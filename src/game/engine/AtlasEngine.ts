@@ -1147,7 +1147,7 @@ export class AtlasEngine {
     if (built.visualRecords.length > 0) {
       this.buildingVisualBatches.push({
         chunkGroup: targetGroup,
-        entries: selectNearestBuildingVisualRecords(built.visualRecords, this.player.x, this.player.z).map((record) => ({ record, visual: null })),
+        entries: built.visualRecords.map((record) => ({ record, visual: null })),
       });
       this.attachPhotorealisticBuildingAssets();
     }
@@ -3199,69 +3199,85 @@ export class AtlasEngine {
   }
 
   private attachPhotorealisticBuildingAssets(): void {
-    if (!this.highDetailBuildingTemplate && !this.highDetailResidentialTemplate && !this.highDetailOfficeTemplate && !this.highDetailRetailTemplate) return;
-
-    for (const batch of this.buildingVisualBatches) {
-      for (const entry of batch.entries) {
-        if (entry.visual) continue;
-        const template =
-          entry.record.category === 'hotel'
-            ? this.highDetailBuildingTemplate
-            : entry.record.category === 'residential'
-              ? this.highDetailResidentialTemplate
-              : entry.record.category === 'office'
-                ? this.highDetailOfficeTemplate
-                : entry.record.category === 'retail' || entry.record.category === 'commercial'
-                  ? this.highDetailRetailTemplate
-                  : null;
-        if (!template) continue;
-
-        const isRetailFrontage =
-          entry.record.category === 'retail' || entry.record.category === 'commercial';
-        const visual = isRetailFrontage
-          ? this.createNormalizedAssetVisual(template, entry.record.width, true)
-          : this.createNormalizedAssetVisual(template, entry.record.height);
-        if (visual.children.length === 0) continue;
-
-        visual.name = `building-high-detail-lod-${entry.record.osmId}`;
-        visual.visible = false;
-        visual.position.set(entry.record.center[0], 0, entry.record.center[1]);
-        visual.rotation.y = entry.record.yaw;
-        visual.traverse((node) => {
-          const mesh = node as THREE.Mesh;
-          if (!mesh.isMesh) return;
-          mesh.castShadow = !this.isSoftwareGl && this.settings.shadowQuality !== 'off';
-          mesh.receiveShadow = true;
-        });
-
-        entry.record.sourceObjects.forEach((source) => {
-          source.userData.photorealisticLodLinked = true;
-        });
-        entry.visual = visual;
-        batch.chunkGroup.add(visual);
-      }
-    }
-
     this.updatePhotorealisticBuildingLod();
+  }
+
+  private getPhotorealisticBuildingTemplate(record: BuildingVisualRecord): THREE.Object3D | null {
+    if (record.category === 'hotel') return this.highDetailBuildingTemplate;
+    if (record.category === 'residential') return this.highDetailResidentialTemplate;
+    if (record.category === 'office') return this.highDetailOfficeTemplate;
+    if (record.category === 'retail' || record.category === 'commercial') return this.highDetailRetailTemplate;
+    return null;
   }
 
   private updatePhotorealisticBuildingLod(): void {
     const showDetails = this.settings.environmentDetail !== 'low';
+    const allowImportedLod = !this.activeInterior && showDetails;
 
     for (const batch of this.buildingVisualBatches) {
-      for (const entry of batch.entries) {
-        const visual = entry.visual;
-        if (!visual) continue;
+      const eligibleRecords = allowImportedLod
+        ? batch.entries
+            .filter((entry) => this.getPhotorealisticBuildingTemplate(entry.record) !== null)
+            .map((entry) => entry.record)
+        : [];
+      const selectedRecords = selectNearestBuildingVisualRecords(
+        eligibleRecords,
+        this.player.x,
+        this.player.z,
+        6,
+        90
+      );
+      const selectedIds = new Set(selectedRecords.map((record) => record.osmId));
 
+      for (const entry of batch.entries) {
+        const selected = selectedIds.has(entry.record.osmId);
         const distance = Math.hypot(
           entry.record.center[0] - this.player.x,
           entry.record.center[1] - this.player.z
         );
-        const useHighDetailVisual = !this.activeInterior && showDetails && distance > 90;
-        visual.visible = useHighDetailVisual;
+        const useHighDetailVisual = selected && distance > 90;
+        let visual = entry.visual;
+
+        if (selected && !visual) {
+          const template = this.getPhotorealisticBuildingTemplate(entry.record);
+          if (template) {
+            const isRetailFrontage =
+              entry.record.category === 'retail' || entry.record.category === 'commercial';
+            const created = isRetailFrontage
+              ? this.createNormalizedAssetVisual(template, entry.record.width, true)
+              : this.createNormalizedAssetVisual(template, entry.record.height);
+            if (created.children.length > 0) {
+              created.name = `building-high-detail-lod-${entry.record.osmId}`;
+              created.visible = false;
+              created.position.set(entry.record.center[0], 0, entry.record.center[1]);
+              created.rotation.y = entry.record.yaw;
+              created.traverse((node) => {
+                const mesh = node as THREE.Mesh;
+                if (!mesh.isMesh) return;
+                mesh.castShadow = !this.isSoftwareGl && this.settings.shadowQuality !== 'off';
+                mesh.receiveShadow = true;
+              });
+              entry.record.sourceObjects.forEach((source) => {
+                source.userData.photorealisticLodLinked = true;
+              });
+              entry.visual = created;
+              batch.chunkGroup.add(created);
+              visual = created;
+            }
+          }
+        }
+
+        if (!selected && visual) {
+          batch.chunkGroup.remove(visual);
+          entry.visual = null;
+          visual = null;
+        }
+
+        if (visual) visual.visible = Boolean(useHighDetailVisual && visual === entry.visual);
 
         for (const source of entry.record.sourceObjects) {
           const decorative = Boolean(source.userData.photorealisticDetailObject);
+          source.userData.photorealisticLodLinked = selected;
           source.visible = !useHighDetailVisual && (!decorative || showDetails);
         }
       }
