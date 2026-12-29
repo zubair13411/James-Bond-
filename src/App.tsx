@@ -145,6 +145,7 @@ export default function App() {
   const [npcs, setNpcs] = useState<NpcProfile[]>(INITIAL_NPC_PROFILES);
   const [journal, setJournal] = useState<JournalEntry[]>(INITIAL_JOURNAL);
   const [investigation, setInvestigation] = useState<InvestigationState>(createInitialInvestigationState);
+  const [activeClueId, setActiveClueId] = useState<string | undefined>(undefined);
   const [bookmarks, setBookmarks] = useState<MapBookmark[]>(INITIAL_BOOKMARKS);
   const [discoveredBuildingIds, setDiscoveredBuildingIds] = useState<string[]>([]);
   const [hud, setHud] = useState<HudSnapshot>(INITIAL_HUD);
@@ -279,6 +280,12 @@ export default function App() {
       setActiveDialogue(null);
       setDialogueSession(null);
     },
+    onInspectClue: (clueId: string) => {
+      setInvestigation((prev) => inspectEvidence(prev, clueId));
+      setActiveClueId(clueId);
+      returnScreenRef.current = 'playing';
+      setScreen('investigation');
+    },
     onTalkNpc: (payload: { npcId: string; name: string; role: string; greeting: string; profileId?: string }) => {
       setActiveDialogue({ name: payload.name, role: payload.role, text: payload.greeting });
       setMissions((prev) =>
@@ -381,6 +388,7 @@ export default function App() {
               onEnterBuilding: (b, l) => callbacksRef.current.onEnterBuilding(b, l),
               onExitBuilding: () => callbacksRef.current.onExitBuilding(),
               onTalkNpc: (p) => callbacksRef.current.onTalkNpc(p),
+              onInspectClue: (id) => callbacksRef.current.onInspectClue(id),
               onDialogueUpdate: (v) => callbacksRef.current.onDialogueUpdate(v),
               onDialogueOutcome: (res, id, pid) => callbacksRef.current.onDialogueOutcome(res, id, pid),
               onChunkChanged: (c) => callbacksRef.current.onChunkChanged(c),
@@ -839,6 +847,7 @@ export default function App() {
             missions={missions}
             journal={journal}
             investigation={investigation}
+            selectedClueId={activeClueId}
             onInspect={handleInspectEvidence}
             onCollect={handleCollectEvidence}
             onConnect={handleConnectEvidence}
