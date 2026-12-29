@@ -301,7 +301,6 @@ function buildLondonEye(parent: THREE.Object3D, anchor: LocalPoint, materials: R
   eye.add(rotor);
   addMesh(rotor, new THREE.TorusGeometry(58, 0.82, 8, 144), materials.iron, new THREE.Vector3(0, 0, 0));
   addMesh(rotor, new THREE.SphereGeometry(2.6, 16, 12), materials.gold, new THREE.Vector3(0, 0, 0));
-  const spokes: Array<{ x: number; y: number; z: number; sx: number; sy: number; sz: number; ry: number }> = [];
   for (let index = 0; index < 32; index++) {
     const angle = (index / 32) * Math.PI * 2;
     const length = 55;
@@ -393,7 +392,7 @@ function createRiverGeometry(points: LocalPoint[], halfWidth: number): THREE.Buf
     positions.push(point.x - nx * halfWidth, 0.08, point.z - nz * halfWidth);
     if (index < points.length - 1) {
       const base = index * 2;
-      indices.push(base, base + 1, base + 2, base + 1, base + 3, base + 2);
+      indices.push(base, base + 2, base + 1, base + 1, base + 2, base + 3);
     }
   }
   const geometry = new THREE.BufferGeometry();
