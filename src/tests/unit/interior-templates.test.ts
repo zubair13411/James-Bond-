@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { convertFeaturesToWorldChunk } from '../../geospatial/ingestion';
-import { generateInteriorLayout } from '../../game/interiors/templates';
+import { generateInteriorLayout, shouldRenderInteriorFeatureWindow } from '../../game/interiors/templates';
 
 const ring = (west: number, south: number) => [[
   [west, south],
@@ -158,4 +158,10 @@ test('fictional casino-style lounge tags create a detailed non-gambling interior
   assert.ok(layout.npcs.some((npc) => npc.role === 'Floor Steward'));
   assert.ok(!layout.props.some((prop) => /bet|wager|roulette|poker|slot|gambl/i.test(prop.id)));
   assert.match(layout.disclaimer, /Fictional procedural interior/);
+});
+test('underground station interiors stay enclosed while above-ground venues retain feature windows', () => {
+  assert.equal(shouldRenderInteriorFeatureWindow('underground'), false);
+  assert.equal(shouldRenderInteriorFeatureWindow('hotel'), true);
+  assert.equal(shouldRenderInteriorFeatureWindow('casino-lounge'), true);
+  assert.equal(shouldRenderInteriorFeatureWindow('safehouse'), true);
 });
