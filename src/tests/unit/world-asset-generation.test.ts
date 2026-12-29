@@ -514,6 +514,37 @@ test('London private members salon GLB contains PBR marble, velvet, walnut, bras
   assert.ok(maxZ - minZ >= 5.5 && maxZ - minZ <= 6.2, 'salon set should preserve its seating and feature-wall depth');
 });
 
+test('London double-decker bus GLB contains two passenger decks, cabin geometry and embedded PBR materials', () => {
+  const file = path.resolve(process.cwd(), 'public/models/project-atlas-london-double-decker-bus.glb');
+  assert.equal(existsSync(file), true, 'pretest should generate the original London bus GLB');
+  const bytes = readFileSync(file);
+  assert.ok(bytes.length > 90_000, 'bus asset should include two decks, seating, poles, wheels and embedded PBR maps');
+  const gltf = readGeneratedGlbJson(file);
+  assert.equal(gltf.asset.version, '2.0');
+  assert.ok(gltf.meshes.length >= 7);
+  assert.ok(gltf.materials.length >= 7);
+  assert.equal(gltf.nodes[0].extras?.category, 'london-double-decker-bus');
+  assert.equal(gltf.nodes[0].extras?.forwardAxis, '+Z');
+  assert.equal(gltf.nodes[0].extras?.twoPassengerDecks, true);
+  assert.equal(gltf.nodes[0].children.length, gltf.meshes.length);
+  assert.ok(gltf.images.length >= gltf.materials.length * 3);
+  assert.ok(gltf.materials.every((material) =>
+    material.pbrMetallicRoughness?.baseColorTexture &&
+    material.pbrMetallicRoughness?.metallicRoughnessTexture &&
+    material.normalTexture
+  ));
+  const positions = gltf.accessors.filter((accessor) => accessor.type === 'VEC3');
+  const minX = Math.min(...positions.map((accessor) => accessor.min?.[0] ?? 0));
+  const maxX = Math.max(...positions.map((accessor) => accessor.max?.[0] ?? 0));
+  const minY = Math.min(...positions.map((accessor) => accessor.min?.[1] ?? 0));
+  const maxY = Math.max(...positions.map((accessor) => accessor.max?.[1] ?? 0));
+  const minZ = Math.min(...positions.map((accessor) => accessor.min?.[2] ?? 0));
+  const maxZ = Math.max(...positions.map((accessor) => accessor.max?.[2] ?? 0));
+  assert.ok(maxX - minX >= 2.6 && maxX - minX <= 2.9, 'bus width should include wheel/hub assemblies');
+  assert.ok(maxY - minY >= 4.0 && maxY - minY <= 4.3, 'bus geometry should preserve its two-deck silhouette');
+  assert.ok(maxZ - minZ >= 11.7 && maxZ - minZ <= 12.0, 'bus geometry should preserve its long single-decker-bus footprint');
+});
+
 test('London architectural, bedroom and street-furniture manifest entries are same-origin assets', () => {
   const expected = new Map([
     ['building-realistic-city', '/models/london-luxury-hotel.glb'],
@@ -523,6 +554,7 @@ test('London architectural, bedroom and street-furniture manifest entries are sa
     ['landmark-elizabeth-tower', '/models/london-elizabeth-tower.glb'],
     ['transport-thames-passenger-boat', '/models/london-thames-passenger-boat.glb'],
     ['vehicle-realistic-modern-sedan', '/models/project-atlas-modern-sedan.glb'],
+    ['vehicle-london-double-decker', '/models/project-atlas-london-double-decker-bus.glb'],
     ['landmark-buckingham-palace', '/models/london-buckingham-palace.glb'],
     ['landmark-palace-of-westminster', '/models/london-palace-of-westminster.glb'],
     ['landmark-national-gallery', '/models/london-national-gallery.glb'],
