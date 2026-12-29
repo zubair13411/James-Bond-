@@ -203,6 +203,10 @@ export function selectPopulationProfileForChunk(
   if (/trafalgar|george|oldtown/.test(chunkId)) base = DISTRICT_POPULATION_PROFILES.commercial;
   if (/cotswolds|bourton|inverness/.test(chunkId) || buildingCount < 55) base = DISTRICT_POPULATION_PROFILES.rural;
 
+  // Preserve the pre-city-profile contract for older callers; production game chunks
+  // always pass chunk.city and receive the richer city-specific distribution.
+  if (!cityName) return base;
+
   const density = { rural: 9, town: 12, urban: 17, metropolitan: 21 }[city.pedestrianDensity];
   const roleWeights = city.pedestrianDensity === 'metropolitan'
     ? { civilian: 0.34, office: 0.29, commercial: 0.25, service: 0.12, story: 0 }
