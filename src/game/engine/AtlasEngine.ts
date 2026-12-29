@@ -41,6 +41,7 @@ import {
   getPlatformStreamingBudget,
 } from '../../geospatial/chunkStreamManager';
 import { findNearbyInvestigationClue, generateInteriorLayout, shouldRenderInteriorFeatureWindow, type InteriorLayout, type InteriorProp } from '../interiors/templates';
+import { findNearestInteriorElevator, interactWithNearestInteriorElevator } from '../interiors/elevatorController';
 import { createWorldMaterialLibrary, type WorldMaterialLibrary } from '../world/materials';
 import { createSkyDome, type SkyDomeController } from '../world/skyAtmosphere';
 import { buildLondonEnvironment, type LondonEnvironmentController } from '../world/londonEnvironment';
@@ -1657,6 +1658,10 @@ export class AtlasEngine {
     root.name = `interior-prop-${prop.id}`;
     root.position.set(prop.x, 0, prop.z);
     root.rotation.y = prop.rotY ?? 0;
+    if (prop.kind === 'elevator') {
+      root.userData.interiorElevator = true;
+      root.userData.elevatorDoorSlideMeters = Math.min(0.9, Math.max(0.55, prop.w * 0.46));
+    }
 
     const isUpholstered = prop.kind === 'sofa' || prop.kind === 'chair' || prop.kind === 'bed';
     const isTimber = ['table', 'desk', 'counter', 'reception', 'shelf'].includes(prop.kind);
@@ -2745,6 +2750,12 @@ export class AtlasEngine {
       if (b) this.enterBuilding(b);
     } else if (act.type === 'building-exit') {
       this.exitBuilding();
+    } else if (act.type === 'elevator') {
+      if (this.activeInterior && interactWithNearestInteriorElevator(this.interiorGroup, this.player.x, this.player.z)) {
+        this.audio.playUiTick();
+        this.detectInteraction();
+        this.emitHudSnapshot();
+      }
     } else if (act.type === 'npc' && act.npcId) {
       const pool = this.activeInterior ? this.interiorNpcs : this.exteriorNpcs;
       const npc = pool.find((n) => n.id === act.npcId);
@@ -4488,30 +4499,41 @@ export class AtlasEngine {
           detail: 'Return to street',
         };
       } else {
-        const clueProp = findNearbyInvestigationClue(
-          this.activeInterior.layout,
-          this.player.x,
-          this.player.z
-        );
-        if (clueProp?.investigationClueId) {
+        const nearbyElevator = findNearestInteriorElevator(this.interiorGroup, this.player.x, this.player.z);
+        if (nearbyElevator) {
+          const open = Boolean(nearbyElevator.userData.elevatorOpen);
           found = {
-            id: clueProp.id,
-            type: 'prop',
-            clueId: clueProp.investigationClueId,
-            label: clueProp.investigationClueLabel ?? 'Inspect evidence',
-            detail: 'Examine the object and record its clue',
+            id: `elevator-${nearbyElevator.uuid}`,
+            type: 'elevator',
+            label: open ? 'Close elevator doors' : 'Open elevator doors',
+            detail: 'Use the lift call panel · single-floor interior',
           };
         } else {
-          for (const npc of this.interiorNpcs) {
-            if (Math.hypot(this.player.x - npc.x, this.player.z - npc.z) < 3.2) {
-              found = {
-                id: npc.id,
-                type: 'npc',
-                npcId: npc.id,
-                label: `Speak with ${npc.name}`,
-                detail: npc.role,
-              };
-              break;
+          const clueProp = findNearbyInvestigationClue(
+            this.activeInterior.layout,
+            this.player.x,
+            this.player.z
+          );
+          if (clueProp?.investigationClueId) {
+            found = {
+              id: clueProp.id,
+              type: 'prop',
+              clueId: clueProp.investigationClueId,
+              label: clueProp.investigationClueLabel ?? 'Inspect evidence',
+              detail: 'Examine the object and record its clue',
+            };
+          } else {
+            for (const npc of this.interiorNpcs) {
+              if (Math.hypot(this.player.x - npc.x, this.player.z - npc.z) < 3.2) {
+                found = {
+                  id: npc.id,
+                  type: 'npc',
+                  npcId: npc.id,
+                  label: `Speak with ${npc.name}`,
+                  detail: npc.role,
+                };
+                break;
+              }
             }
           }
         }

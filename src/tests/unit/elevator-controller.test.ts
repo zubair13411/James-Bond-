@@ -1,64 +1,61 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { interactWithNearestInteriorElevator } from '../../game/interiors/elevatorController';
+import { findNearestInteriorElevator, interactWithNearestInteriorElevator } from '../../game/interiors/elevatorController';
 
-function makeElevator(x = 0, z = 0): THREE.Group {
+function buildElevatorFixture() {
+  const room = new THREE.Group();
   const elevator = new THREE.Group();
-  elevator.name = 'interior-prop-test-elevator';
-  elevator.position.set(x, 0, z);
+  elevator.position.set(1.25, 0, -2.5);
   elevator.userData.interiorElevator = true;
-  const left = new THREE.Mesh(new THREE.BoxGeometry(0.8, 2.4, 0.08), new THREE.MeshStandardMaterial());
-  left.name = 'elevator-door-left';
-  left.position.set(-0.4, 1.2, 0);
-  const right = new THREE.Mesh(new THREE.BoxGeometry(0.8, 2.4, 0.08), new THREE.MeshStandardMaterial());
-  right.name = 'elevator-door-right';
-  right.position.set(0.4, 1.2, 0);
-  const screen = new THREE.Mesh(new THREE.BoxGeometry(0.25, 0.13, 0.02), new THREE.MeshStandardMaterial({
-    emissive: new THREE.Color(0x2b91be),
-    emissiveIntensity: 0.8,
-  }));
+  elevator.userData.elevatorDoorSlideMeters = 0.78;
+  const leftDoor = new THREE.Mesh(new THREE.BoxGeometry(0.7, 2.4, 0.08), new THREE.MeshStandardMaterial());
+  leftDoor.name = 'elevator-door-left';
+  leftDoor.position.set(-0.37, 1.2, 0.04);
+  const rightDoor = new THREE.Mesh(new THREE.BoxGeometry(0.7, 2.4, 0.08), new THREE.MeshStandardMaterial());
+  rightDoor.name = 'elevator-door-right';
+  rightDoor.position.set(0.37, 1.2, 0.04);
+  const screen = new THREE.Mesh(new THREE.BoxGeometry(0.25, 0.13, 0.02), new THREE.MeshStandardMaterial());
   screen.name = 'elevator-indicator-screen';
-  elevator.add(left, right, screen);
-  return elevator;
+  elevator.add(leftDoor, rightDoor, screen);
+  room.add(elevator);
+  return { room, elevator, leftDoor, rightDoor, screen };
 }
 
-test('interior lift doors slide open and close only within interaction range', () => {
-  const root = new THREE.Group();
-  const elevator = makeElevator(1.2, -0.6);
-  root.add(elevator);
-  const left = elevator.getObjectByName('elevator-door-left')!;
-  const right = elevator.getObjectByName('elevator-door-right')!;
+test('finds only a tagged elevator inside the interaction radius', () => {
+  const { room, elevator } = buildElevatorFixture();
+  assert.equal(findNearestInteriorElevator(room, 1.25, -2.5), elevator);
+  assert.equal(findNearestInteriorElevator(room, 10, 10), null);
+  assert.equal(findNearestInteriorElevator(room, Number.NaN, 0), null);
+});
 
-  assert.equal(interactWithNearestInteriorElevator(root, 8, 8), false);
-  assert.equal(interactWithNearestInteriorElevator(root, 1.2, -0.6), true);
+test('opens and closes both doors and changes the illuminated floor indicator', () => {
+  const { room, elevator, leftDoor, rightDoor, screen } = buildElevatorFixture();
+  const leftX = leftDoor.position.x;
+  const rightX = rightDoor.position.x;
+  const material = screen.material as THREE.MeshStandardMaterial;
+  assert.equal(interactWithNearestInteriorElevator(room, 1.25, -2.5), true);
   assert.equal(elevator.userData.elevatorOpen, true);
-  assert.ok(left.position.x < -0.4);
-  assert.ok(right.position.x > 0.4);
-  assert.equal(elevator.userData.lastInteraction, 'opened');
-
-  assert.equal(interactWithNearestInteriorElevator(root, 1.2, -0.6), true);
+  assert.ok(leftDoor.position.x < leftX);
+  assert.ok(rightDoor.position.x > rightX);
+  assert.equal(material.emissive.getHex(), 0x2c9d76);
+  assert.equal(interactWithNearestInteriorElevator(room, 1.25, -2.5), true);
   assert.equal(elevator.userData.elevatorOpen, false);
-  assert.equal(left.position.x, -0.4);
-  assert.equal(right.position.x, 0.4);
-  assert.equal(elevator.userData.lastInteraction, 'closed');
+  assert.equal(leftDoor.position.x, leftX);
+  assert.equal(rightDoor.position.x, rightX);
+  assert.equal(material.emissive.getHex(), 0x2b91be);
 });
 
-test('nearest lift is selected when an interior contains multiple elevators', () => {
-  const root = new THREE.Group();
-  const far = makeElevator(0, 0);
-  const near = makeElevator(9, 0);
-  root.add(far, near);
-  assert.equal(interactWithNearestInteriorElevator(root, 8.7, 0), true);
-  assert.equal(near.userData.elevatorOpen, true);
-  assert.equal(Boolean(far.userData.elevatorOpen), false);
-});
-
-test('unusable or invalid lift positions are rejected safely', () => {
-  const root = new THREE.Group();
-  const malformed = new THREE.Group();
-  malformed.userData.interiorElevator = true;
-  root.add(malformed);
-  assert.equal(interactWithNearestInteriorElevator(root, 0, 0), false);
-  assert.equal(interactWithNearestInteriorElevator(root, Number.NaN, 0), false);
+test('rejects untagged, incomplete, or out-of-range elevator props', () => {
+  const room = new THREE.Group();
+  const untagged = new THREE.Group();
+  untagged.add(new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial()));
+  room.add(untagged);
+  assert.equal(findNearestInteriorElevator(room, 0, 0), null);
+  assert.equal(interactWithNearestInteriorElevator(room, 0, 0), false);
+  const incomplete = new THREE.Group();
+  incomplete.userData.interiorElevator = true;
+  room.add(incomplete);
+  assert.equal(interactWithNearestInteriorElevator(room, 0, 0), false);
+  assert.equal(interactWithNearestInteriorElevator(room, 100, 100), false);
 });

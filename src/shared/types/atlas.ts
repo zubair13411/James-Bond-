@@ -397,7 +397,7 @@ export interface SaveSlotPayload {
 
 export interface InteractionPrompt {
   id: string;
-  type: 'building-enter' | 'building-exit' | 'npc' | 'prop' | 'vehicle';
+  type: 'building-enter' | 'building-exit' | 'elevator' | 'npc' | 'prop' | 'vehicle';
   label: string;
   detail: string;
   buildingId?: string;
