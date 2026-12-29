@@ -329,7 +329,7 @@ export function createArticulatedVehicleRig(
     trimMat
   );
   driverDoorHandle.name = 'driver-door-handle';
-  driverDoorHandle.position.set(0.052, 0.055, 0.70);
+  driverDoorHandle.position.set(0.052, 0.175, 0.70);
   driverDoorHandle.userData.isDriverDoorHandle = true;
   driverDoorPivot.add(driverDoorPanel, driverDoorGlass, driverDoorHandle);
   chassisTiltGroup.add(driverDoorPivot);
