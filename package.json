@@ -13,9 +13,9 @@
     "world:bake-dem": "tsx scripts/geography/bake-bundled-dem.ts",
     "world:probe-overpass": "tsx scripts/geography/probe-live-overpass.ts",
     "world:probe-production": "tsx scripts/geography/probe-production-worker.ts",
-    "predev": "node scripts/generate-world-assets.mjs && node scripts/generate-hotel-bedroom-asset.mjs && node scripts/generate-street-assets.mjs",
-    "prebuild": "node scripts/generate-world-assets.mjs && node scripts/generate-hotel-bedroom-asset.mjs && node scripts/generate-street-assets.mjs",
-    "pretest": "node scripts/generate-world-assets.mjs && node scripts/generate-hotel-bedroom-asset.mjs && node scripts/generate-street-assets.mjs"
+    "predev": "node scripts/generate-world-assets.mjs && node scripts/generate-hotel-bedroom-asset.mjs && node scripts/generate-street-assets.mjs && node scripts/generate-landmark-assets.mjs",
+    "prebuild": "node scripts/generate-world-assets.mjs && node scripts/generate-hotel-bedroom-asset.mjs && node scripts/generate-street-assets.mjs && node scripts/generate-landmark-assets.mjs",
+    "pretest": "node scripts/generate-world-assets.mjs && node scripts/generate-hotel-bedroom-asset.mjs && node scripts/generate-street-assets.mjs && node scripts/generate-landmark-assets.mjs"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",
