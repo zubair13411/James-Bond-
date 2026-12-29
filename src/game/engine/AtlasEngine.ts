@@ -2669,9 +2669,9 @@ export class AtlasEngine {
     for (const result of results) {
       if (!result) continue;
 
-      // Preserve source and failure diagnostics on each mounted visual. A
-      // failed remote GLB now has a useful category-specific procedural
-      // fallback for supported street props, vehicles and hotel furnishings.
+      // Preserve source and failure diagnostics on each mounted visual.
+      // The London hotel LOD is generated locally during dev/build and served
+      // same-origin, avoiding a runtime dependency on a third-party model CDN.
       result.object.userData.assetId = result.id;
       result.object.userData.assetSource = result.source;
       result.object.userData.visualFidelity =
