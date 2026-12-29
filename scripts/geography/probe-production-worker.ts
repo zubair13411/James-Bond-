@@ -1,18 +1,27 @@
 /**
  * End-to-end live smoke test against the deployed Cloudflare Worker.
  *
- * Verifies:
- * 1. Production health and Workers KV binding.
- * 2. A real public OSM request through the production Worker route.
- * 3. The Worker's actual OSM -> WorldChunkData conversion and client schema.
- * 4. Successful persistence of the returned sector in Workers KV.
- *
- * One uncached request is deliberately made per run to respect Overpass quotas.
+ * Waits for the main-branch deployment's provider marker before issuing one
+ * bounded real OSM request. It then validates the converted chunk and requires
+ * the production Workers KV write to succeed.
  */
 import { validateWorldChunkData } from '../../src/geospatial/ingestion';
 import type { WorldChunkData } from '../../src/shared/types/atlas';
 
-const BASE_URL = (process.env.ATLAS_WORKER_URL ?? 'https://james-bond.zubair5mw.workers.dev').replace(/\/$/, '');
+const BASE_URL = (process.env.ATLAS_WORKER_URL ?? 'https://james-bond.zubair5mw.workers.dev').replace(/\\/$/, '');
+const EXPECTED_PROVIDER = 'overpass-failover-v1';
+const DEPLOYMENT_WAIT_ATTEMPTS = 30;
+const DEPLOYMENT_WAIT_INTERVAL_MS = 5_000;
+
+interface ProductionHealth {
+  service?: string;
+  d1Bound?: boolean;
+  r2Bound?: boolean;
+  kvBound?: boolean;
+  persistentSectorStorage?: string;
+  environment?: string;
+  worldSectorProvider?: string;
+}
 
 async function fetchJson<T>(url: string, timeoutMs = 30_000): Promise<{ response: Response; payload: T }> {
   const response = await fetch(url, {
@@ -33,27 +42,47 @@ async function fetchJson<T>(url: string, timeoutMs = 30_000): Promise<{ response
   return { response, payload };
 }
 
+async function waitForDeployedWorker(): Promise<ProductionHealth> {
+  const healthUrl = `${BASE_URL}/api/health`;
+  let lastState = 'The health endpoint has not responded yet.';
+
+  for (let attempt = 1; attempt <= DEPLOYMENT_WAIT_ATTEMPTS; attempt += 1) {
+    try {
+      const { payload } = await fetchJson<ProductionHealth>(healthUrl, 8_000);
+      if (payload.service === 'project-atlas-api' && payload.worldSectorProvider === EXPECTED_PROVIDER) {
+        return payload;
+      }
+      lastState = `Worker still reports provider ${payload.worldSectorProvider ?? 'unknown'}.`;
+    } catch (error) {
+      lastState = error instanceof Error ? error.message : String(error);
+    }
+
+    if (attempt < DEPLOYMENT_WAIT_ATTEMPTS) {
+      console.log(`Waiting for Cloudflare production deployment (${attempt}/${DEPLOYMENT_WAIT_ATTEMPTS}): ${lastState}`);
+      await new Promise((resolve) => setTimeout(resolve, DEPLOYMENT_WAIT_INTERVAL_MS));
+    }
+  }
+
+  throw new Error(`Production Worker did not deploy ${EXPECTED_PROVIDER} within the verification window. Last state: ${lastState}`);
+}
+
 async function main(): Promise<void> {
   const startedAt = Date.now();
-  const healthUrl = `${BASE_URL}/api/health`;
-  const { payload: health } = await fetchJson<{
-    service?: string;
-    d1Bound?: boolean;
-    r2Bound?: boolean;
-    kvBound?: boolean;
-    persistentSectorStorage?: string;
-    environment?: string;
-  }>(healthUrl);
+  const health = await waitForDeployedWorker();
 
-  if (health.service !== 'project-atlas-api') throw new Error('Production health check did not identify the Atlas API.');
   if (health.kvBound !== true || health.persistentSectorStorage !== 'workers-kv') {
-    throw new Error('Production Worker does not report the expected Workers KV binding.');
+    throw new Error(`Production Worker does not report the expected Workers KV binding: ${JSON.stringify({
+      kvBound: health.kvBound,
+      persistentSectorStorage: health.persistentSectorStorage,
+    })}`);
   }
   if (health.r2Bound !== false) {
-    throw new Error('Unexpected R2 binding state: this audit expects R2 to remain disabled, not to claim national archive storage.');
+    throw new Error('Unexpected R2 binding state: the national archive bucket is not provisioned.');
   }
 
-  const city = `Phase F live verification ${Date.now()}`;
+  // The unique label creates a new seven-day KV key; the geographic request
+  // remains one bounded 220 m Whitehall sample and is capped by the Worker.
+  const city = `Phase F production KV verification ${Date.now()}`;
   const params = new URLSearchParams({
     lat: '51.50362',
     lon: '-0.12621',
@@ -70,7 +99,7 @@ async function main(): Promise<void> {
     cacheLayer?: string;
     attribution?: string;
     licence?: string;
-  }>(nearbyUrl);
+  }>(nearbyUrl, 35_000);
 
   if (!payload.chunk) throw new Error('Production nearby-sector route did not return a WorldChunkData payload.');
   const validation = validateWorldChunkData(payload.chunk);
@@ -94,6 +123,7 @@ async function main(): Promise<void> {
     r2Bound: health.r2Bound,
     kvBound: health.kvBound,
     persistentSectorStorage: health.persistentSectorStorage,
+    worldSectorProvider: health.worldSectorProvider,
     sourceMode: payload.sourceMode,
     cachePersisted: payload.cachePersisted,
     chunkId: payload.chunk.chunkId,
