@@ -139,6 +139,7 @@ try {
   });
 
   diagnostics.page = snapshot;
+  diagnostics.gameplayStarted = !/\\bNew Game\\b/.test(snapshot?.bodyText || '');
   diagnostics.consoleErrors = diagnostics.consoleErrors.slice(0, 60);
   diagnostics.pageErrors = diagnostics.pageErrors.slice(0, 40);
   diagnostics.requestFailures = diagnostics.requestFailures.slice(0, 40);
@@ -158,6 +159,8 @@ try {
     snapshot?.canvasCount > 0 &&
     snapshot.webgl2 === true &&
     snapshot.contextLost === false &&
+    (snapshot.glErrors?.length ?? 1) === 0 &&
+    diagnostics.gameplayStarted === true &&
     shaderOrRuntimeErrors.length === 0 &&
     diagnostics.pageErrors.length === 0;
 
