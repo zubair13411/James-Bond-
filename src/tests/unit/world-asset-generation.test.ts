@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
+import { DEFAULT_ASSET_MANIFEST } from '../../game/assets/assetPipeline';
 
 
 function readGeneratedGlbJson(file: string): {
@@ -116,5 +117,22 @@ test('original London street-lamp and park-bench GLBs are generated locally with
     assert.ok(gltf.meshes.every((mesh) =>
       mesh.primitives.length > 0 && mesh.primitives[0].attributes.POSITION !== undefined
     ));
+  }
+});
+
+
+test('London architectural, bedroom and street-furniture manifest entries are same-origin assets', () => {
+  const expected = new Map([
+    ['building-realistic-city', '/models/london-luxury-hotel.glb'],
+    ['interior-hotel-room', '/models/london-hotel-bedroom-set.glb'],
+    ['street-victorian-lamp', '/models/london-victorian-street-lamp.glb'],
+    ['street-park-bench', '/models/london-park-bench.glb'],
+  ]);
+  for (const [id, url] of expected) {
+    const entry = DEFAULT_ASSET_MANIFEST.find((asset) => asset.id === id);
+    assert.ok(entry, `manifest entry ${id} should exist`);
+    assert.equal(entry.url, url);
+    assert.equal(entry.provenance.license, 'PROPRIETARY-ORIGINAL');
+    assert.equal(entry.provenance.verifiedOriginal, true);
   }
 });
