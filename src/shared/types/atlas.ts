@@ -20,7 +20,10 @@ export type InteriorTemplateId =
   | 'office'
   | 'retail'
   | 'museum'
-  | 'residential';
+  | 'residential'
+  | 'underground'
+  | 'safehouse'
+  | 'private-lounge';
 
 export type GraphicsPreset = 'AUTO' | 'LOW' | 'MEDIUM' | 'HIGH' | 'ULTRA';
 export type ShadowQuality = 'off' | 'low' | 'medium' | 'high';
