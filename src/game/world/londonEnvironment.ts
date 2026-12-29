@@ -21,6 +21,7 @@ type RouteSample = { x: number; z: number; yaw: number };
 export interface LondonEnvironmentController {
   group: THREE.Group;
   update(deltaSeconds: number): void;
+  dispose(): void;
 }
 
 export function isLondonShowcaseLocation(
@@ -145,11 +146,164 @@ function addClockFace(parent: THREE.Object3D, z: number, rotationY: number, mate
   addMesh(face, new THREE.SphereGeometry(0.22, 12, 8), materials.gold, new THREE.Vector3(0, 0, 0.23));
 }
 
-function makeMaterials() {
+interface ProceduralMasonryTextureSet {
+  albedo: THREE.DataTexture;
+  normal: THREE.DataTexture;
+  roughness: THREE.DataTexture;
+  dispose(): void;
+}
+
+function hashPixel(x: number, y: number, seed: number): number {
+  let value = Math.imul(x + seed * 17, 374761393) + Math.imul(y + seed * 31, 668265263);
+  value = Math.imul(value ^ (value >>> 13), 1274126177);
+  value ^= value >>> 16;
+  return (value >>> 0) / 4294967295;
+}
+
+function createProceduralMasonryTextures(
+  kind: 'limestone' | 'brick',
+  seed: number
+): ProceduralMasonryTextureSet {
+  // Deterministic 128px DataTextures work in browser and in Node-based
+  // regression tests; no DOM canvas or external texture request is needed.
+  const size = 128;
+  const rgba = size * size * 4;
+  const albedoPixels = new Uint8Array(rgba);
+  const roughnessPixels = new Uint8Array(rgba);
+  const heights = new Float32Array(size * size);
+  const blockWidth = kind === 'brick' ? 32 : 40;
+  const blockHeight = kind === 'brick' ? 16 : 32;
+  const mortarWidth = kind === 'brick' ? 1.8 : 2.2;
+  const mortarHeight = kind === 'brick' ? 1.6 : 2.2;
+  const base = kind === 'brick' ? [126, 69, 54] : [184, 174, 154];
+
+  for (let y = 0; y < size; y++) {
+    const row = Math.floor(y / blockHeight);
+    const rowOffset = row % 2 === 0 ? 0 : blockWidth * 0.5;
+    for (let x = 0; x < size; x++) {
+      const localX = (x + rowOffset) % blockWidth;
+      const localY = y % blockHeight;
+      const isMortar = localX < mortarWidth || localY < mortarHeight;
+      const blockX = Math.floor((x + rowOffset) / blockWidth);
+      const blockSeed = seed + row * 37 + blockX * 101;
+      const blockVariation = (hashPixel(blockX, row, seed) - 0.5) * (kind === 'brick' ? 24 : 17);
+      const grain = (hashPixel(x, y, seed + 7919) - 0.5) * (kind === 'brick' ? 15 : 12);
+      const fine = (hashPixel(x * 3 + 5, y * 5 + 11, seed + 104729) - 0.5) * 7;
+      const mortarNoise = (hashPixel(x + 13, y + 29, seed + 17) - 0.5) * 12;
+      const shade = isMortar ? -34 + mortarNoise : blockVariation + grain + fine;
+      const index = (y * size + x);
+      const p = index * 4;
+      for (let channel = 0; channel < 3; channel++) {
+        albedoPixels[p + channel] = Math.max(0, Math.min(255, Math.round(base[channel] + shade * (channel === 0 ? 1 : channel === 1 ? 0.96 : 0.9))));
+      }
+      albedoPixels[p + 3] = 255;
+      const rough = isMortar ? 224 : kind === 'brick' ? 205 : 216;
+      const roughVariation = (hashPixel(x, y, seed + 53) - 0.5) * 28;
+      roughnessPixels[p] = roughnessPixels[p + 1] = roughnessPixels[p + 2] = Math.max(0, Math.min(255, rough + roughVariation));
+      roughnessPixels[p + 3] = 255;
+      heights[index] = isMortar
+        ? 0.28 + hashPixel(x, y, blockSeed + 13) * 0.035
+        : 0.58 + hashPixel(x, y, blockSeed + 29) * 0.13;
+    }
+  }
+
+  const normalPixels = new Uint8Array(rgba);
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const left = heights[y * size + ((x + size - 1) % size)];
+      const right = heights[y * size + ((x + 1) % size)];
+      const up = heights[((y + size - 1) % size) * size + x];
+      const down = heights[((y + 1) % size) * size + x];
+      const nx = -(right - left) * 2.8;
+      const ny = -(down - up) * 2.8;
+      const inverseLength = 1 / Math.max(0.0001, Math.hypot(nx, ny, 1));
+      const p = (y * size + x) * 4;
+      normalPixels[p] = Math.round((nx * inverseLength * 0.5 + 0.5) * 255);
+      normalPixels[p + 1] = Math.round((ny * inverseLength * 0.5 + 0.5) * 255);
+      normalPixels[p + 2] = Math.round((inverseLength * 0.5 + 0.5) * 255);
+      normalPixels[p + 3] = 255;
+    }
+  }
+
+  const makeTexture = (pixels: Uint8Array, color: boolean): THREE.DataTexture => {
+    const texture = new THREE.DataTexture(pixels, size, size, THREE.RGBAFormat, THREE.UnsignedByteType);
+    texture.wrapS = THREE.RepeatWrapping;
+    texture.wrapT = THREE.RepeatWrapping;
+    texture.magFilter = THREE.LinearFilter;
+    texture.minFilter = THREE.LinearMipmapLinearFilter;
+    texture.generateMipmaps = true;
+    texture.anisotropy = 8;
+    texture.colorSpace = color ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+    texture.needsUpdate = true;
+    return texture;
+  };
+
+  const albedo = makeTexture(albedoPixels, true);
+  const normal = makeTexture(normalPixels, false);
+  const roughness = makeTexture(roughnessPixels, false);
+  let disposed = false;
   return {
-    stone: new THREE.MeshStandardMaterial({ color: 0xc5bca9, roughness: 0.88 }),
-    paleStone: new THREE.MeshStandardMaterial({ color: 0xd4cdbb, roughness: 0.82 }),
-    stoneShadow: new THREE.MeshStandardMaterial({ color: 0x817e75, roughness: 0.9 }),
+    albedo,
+    normal,
+    roughness,
+    dispose() {
+      if (disposed) return;
+      disposed = true;
+      albedo.dispose();
+      normal.dispose();
+      roughness.dispose();
+    },
+  };
+}
+
+function makeMaterials() {
+  const limestone = createProceduralMasonryTextures('limestone', 37);
+  const brick = createProceduralMasonryTextures('brick', 71);
+  const stone = new THREE.MeshPhysicalMaterial({
+    color: 0xffffff,
+    map: limestone.albedo,
+    normalMap: limestone.normal,
+    normalScale: new THREE.Vector2(0.38, 0.38),
+    roughnessMap: limestone.roughness,
+    roughness: 0.88,
+    metalness: 0.015,
+    envMapIntensity: 0.48,
+  });
+  const paleStone = new THREE.MeshPhysicalMaterial({
+    color: 0xe5ddcd,
+    map: limestone.albedo,
+    normalMap: limestone.normal,
+    normalScale: new THREE.Vector2(0.3, 0.3),
+    roughnessMap: limestone.roughness,
+    roughness: 0.84,
+    metalness: 0.01,
+    envMapIntensity: 0.48,
+  });
+  const stoneShadow = new THREE.MeshPhysicalMaterial({
+    color: 0xaaa69b,
+    map: limestone.albedo,
+    normalMap: limestone.normal,
+    normalScale: new THREE.Vector2(0.34, 0.34),
+    roughnessMap: limestone.roughness,
+    roughness: 0.91,
+    metalness: 0.01,
+    envMapIntensity: 0.38,
+  });
+  const brickMaterial = new THREE.MeshPhysicalMaterial({
+    color: 0xffffff,
+    map: brick.albedo,
+    normalMap: brick.normal,
+    normalScale: new THREE.Vector2(0.42, 0.42),
+    roughnessMap: brick.roughness,
+    roughness: 0.86,
+    metalness: 0.01,
+    envMapIntensity: 0.42,
+  });
+  return {
+    stone,
+    paleStone,
+    stoneShadow,
+    brick: brickMaterial,
     roof: new THREE.MeshStandardMaterial({ color: 0x303c42, roughness: 0.82 }),
     darkWindow: new THREE.MeshPhysicalMaterial({ color: 0x111d25, roughness: 0.22, metalness: 0.18, clearcoat: 0.5 }),
     dial: new THREE.MeshStandardMaterial({ color: 0xe4dfce, roughness: 0.62 }),
@@ -165,6 +319,10 @@ function makeMaterials() {
     table: new THREE.MeshStandardMaterial({ color: 0x24272a, metalness: 0.5, roughness: 0.42 }),
     water: new THREE.MeshPhysicalMaterial({ color: 0x385568, roughness: 0.2, metalness: 0.28, clearcoat: 0.8, clearcoatRoughness: 0.14, envMapIntensity: 0.9 }),
     road: new THREE.MeshPhysicalMaterial({ color: 0x292d31, roughness: 0.72, metalness: 0.08, clearcoat: 0.18, clearcoatRoughness: 0.28 }),
+    disposeTextures() {
+      limestone.dispose();
+      brick.dispose();
+    },
   };
 }
 
@@ -761,6 +919,9 @@ export function buildLondonEnvironment(options: {
           bus.group.rotation.y = sample.yaw + (reverse ? Math.PI : 0);
         }
       }
+    },
+    dispose() {
+      materials.disposeTextures();
     },
   };
 }
