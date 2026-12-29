@@ -388,6 +388,7 @@ export interface InteractionPrompt {
   buildingId?: string;
   npcId?: string;
   templateId?: InteriorTemplateId;
+  clueId?: string;
 }
 
 export interface HudSnapshot {
