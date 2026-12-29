@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createInitialInvestigationState, inspectEvidence, collectEvidence, connectEvidence, solveInvestigationPuzzle, isEvidenceAvailable, EVIDENCE_CATALOGUE } from '../../game/investigation';
 import { INITIAL_MISSIONS } from '../../shared/constants/missions';
-import { generateInteriorLayout } from '../../game/interiors/templates';
+import { findNearbyInvestigationClue, generateInteriorLayout } from '../../game/interiors/templates';
 import { LONDON_CHUNK, EDINBURGH_CHUNK } from '../../geospatial/worldRegistry';
 
 test('evidence inspection is recorded without collecting the item', () => {
@@ -72,6 +72,16 @@ test('physical clue props are scoped to the authored campaign buildings and dist
 
   assert.equal(ids(londonSealOffice, EDINBURGH_CHUNK.chunkId).length, 0);
   assert.equal(ids(edinburghHotel, LONDON_CHUNK.chunkId).length, 0);
+});
+
+test('nearest-clue interaction resolver selects a nearby evidence prop and rejects distant positions', () => {
+  const cafe = LONDON_CHUNK.buildings.find((building) => building.id === 'osm-way-1457455332');
+  assert.ok(cafe);
+  const layout = generateInteriorLayout(cafe, LONDON_CHUNK.chunkId);
+  const target = layout.props.find((prop) => prop.investigationClueId === 'clue-courier-slip');
+  assert.ok(target);
+  assert.equal(findNearbyInvestigationClue(layout, target.x, target.z)?.id, target.id);
+  assert.equal(findNearbyInvestigationClue(layout, 1000, 1000), null);
 });
 
 test('evidence release follows the active campaign chapter', () => {
