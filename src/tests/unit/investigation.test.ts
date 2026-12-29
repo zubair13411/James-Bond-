@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createInitialInvestigationState, inspectEvidence, collectEvidence, connectEvidence, solveInvestigationPuzzle } from '../../game/investigation';
+import { generateInteriorLayout } from '../../game/interiors/templates';
+import { LONDON_CHUNK } from '../../geospatial/worldRegistry';
 
 test('evidence inspection is recorded without collecting the item', () => {
   const state = inspectEvidence(createInitialInvestigationState(), 'clue-double-seal');
@@ -47,4 +49,22 @@ test('unknown clue and puzzle ids cannot mutate investigation state', () => {
   assert.equal(inspectEvidence(state, 'not-a-clue'), state);
   assert.equal(collectEvidence(state, 'not-a-clue'), state);
   assert.equal(solveInvestigationPuzzle(state, 'not-a-puzzle', 'x').correct, false);
+});
+
+test('procedural interiors expose proximity-inspectable clues on existing props', () => {
+  const office = LONDON_CHUNK.buildings.find((building) => building.interiorTemplate === 'office');
+  const cafe = LONDON_CHUNK.buildings.find((building) => building.interiorTemplate === 'cafe');
+  const hotel = LONDON_CHUNK.buildings.find((building) => building.interiorTemplate === 'hotel');
+  const retail = LONDON_CHUNK.buildings.find((building) => building.interiorTemplate === 'retail');
+  assert.ok(office && cafe && hotel && retail);
+  const officeClues = generateInteriorLayout(office).props.map((prop) => prop.investigationClueId).filter(Boolean);
+  const cafeClues = generateInteriorLayout(cafe).props.map((prop) => prop.investigationClueId).filter(Boolean);
+  const hotelClues = generateInteriorLayout(hotel).props.map((prop) => prop.investigationClueId).filter(Boolean);
+  const retailClues = generateInteriorLayout(retail).props.map((prop) => prop.investigationClueId).filter(Boolean);
+  assert.ok(officeClues.includes('clue-double-seal'));
+  assert.ok(officeClues.includes('clue-glass-catalogue'));
+  assert.ok(cafeClues.includes('clue-witness-note'));
+  assert.ok(cafeClues.includes('clue-courier-slip'));
+  assert.ok(hotelClues.includes('clue-guest-ledger'));
+  assert.ok(retailClues.includes('clue-northern-annotation'));
 });
