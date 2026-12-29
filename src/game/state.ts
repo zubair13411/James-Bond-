@@ -159,6 +159,19 @@ export function completeMissionTrigger(
   });
 }
 
+export function selectMissionChoice(
+  missions: MissionRecord[],
+  missionId: string,
+  choiceId: string,
+  nowIso = new Date().toISOString()
+): MissionRecord[] {
+  return missions.map((mission) => {
+    if (mission.id !== missionId || mission.status !== 'completed') return mission;
+    if (!mission.choices?.some((choice) => choice.id === choiceId)) return mission;
+    return { ...mission, selectedChoiceId: choiceId, updatedAt: nowIso };
+  });
+}
+
 export function migrateSavePayload(raw: unknown): SaveSlotPayload | null {
   if (!raw || typeof raw !== 'object') return null;
   const obj = raw as Record<string, unknown>;
