@@ -18,7 +18,7 @@ permissions:
 jobs:
   production-worker:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - name: Check out deployed main source
         uses: actions/checkout@v4
@@ -36,10 +36,6 @@ jobs:
 
       - name: Full unit test suite
         run: npm test
-
-      - name: Allow the automatic Cloudflare deployment to finish
-        if: github.event_name == 'push'
-        run: sleep 45
 
       - name: Verify deployed Worker, live OSM route, conversion and KV persistence
         run: npm run world:probe-production
