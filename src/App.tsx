@@ -39,6 +39,8 @@ import {
 } from './backend/api/cloudSaveClient';
 import {
   completeMissionObjective,
+  completeMissionTrigger,
+  isMissionUnlocked,
   formatKeyCode,
   loadLocalSaves,
   loadLocalSettings,
@@ -250,12 +252,7 @@ export default function App() {
       setInteriorDisclaimer(layout.disclaimer);
       setActiveDialogue(null);
       setDiscoveredBuildingIds((prev) => (prev.includes(building.id) ? prev : [...prev, building.id]));
-      setMissions((prev) =>
-        completeMissionObjective(
-          completeMissionObjective(prev, 'obj-enter-building'),
-          'obj-enter-edi'
-        )
-      );
+      setMissions((prev) => completeMissionTrigger(prev, 'enter-building'));
       setJournal((prev) => {
         if (prev.some((j) => j.id === `loc-${building.id}`)) return prev;
         return [
@@ -278,7 +275,9 @@ export default function App() {
     },
     onTalkNpc: (payload: { npcId: string; name: string; role: string; greeting: string; profileId?: string }) => {
       setActiveDialogue({ name: payload.name, role: payload.role, text: payload.greeting });
-      setMissions((prev) => completeMissionObjective(prev, 'obj-speak-npc'));
+      setMissions((prev) =>
+        completeMissionTrigger(prev, 'talk-npc', payload.profileId ?? payload.npcId)
+      );
       if (payload.profileId) {
         setNpcs((prev) =>
           prev.map((n) =>
@@ -337,12 +336,7 @@ export default function App() {
       }
     },
     onChunkChanged: (chunk: WorldChunkData) => {
-      if (chunk.chunkId === 'scotland-edinburgh-oldtown') {
-        setMissions((prev) => completeMissionObjective(prev, 'obj-arrive-edi'));
-      }
-      if (chunk.chunkId === 'england-london-whitehall') {
-        setMissions((prev) => completeMissionObjective(prev, 'obj-explore-whitehall'));
-      }
+      setMissions((prev) => completeMissionTrigger(prev, 'arrive-chunk', chunk.chunkId));
     },
     onPauseToggle: () => {
       setScreen((curr) => (curr === 'playing' ? 'paused' : 'playing'));
@@ -450,7 +444,7 @@ export default function App() {
     engineRef.current?.loadChunk(LONDON_CHUNK);
     setInGameSession(true);
     setScreen('playing');
-    setMissions((prev) => completeMissionObjective(prev, 'obj-explore-whitehall'));
+    setMissions((prev) => completeMissionTrigger(prev, 'arrive-chunk', LONDON_CHUNK.chunkId));
     showToast('Deployed to Whitehall, London');
   }, [showToast]);
 
@@ -540,7 +534,16 @@ export default function App() {
         setMissions((prev) =>
           prev.map((m) => {
             const saved = slot.missions.find((sm) => sm.id === m.id);
-            return saved ? { ...m, status: saved.status, objectives: saved.objectives } : m;
+            if (!saved) return m;
+            const savedObjectives = Array.isArray(saved.objectives) ? saved.objectives : [];
+            return {
+              ...m,
+              status: saved.status,
+              objectives: m.objectives.map((objective) => ({
+                ...objective,
+                completed: savedObjectives.find((item) => item.id === objective.id)?.completed ?? objective.completed,
+              })),
+            };
           })
         );
       }
@@ -622,10 +625,15 @@ export default function App() {
 
   const handleUpdateMissionStatus = useCallback(
     (missionId: string, status: MissionStatus) => {
-      setMissions((prev) => transitionMissionStatus(prev, missionId, status));
-      showToast(`Mission marked as ${status}`);
+      setMissions((prev) => {
+        const next = transitionMissionStatus(prev, missionId, status);
+        return status === 'active'
+          ? completeMissionTrigger(next, 'arrive-chunk', hud.chunkId)
+          : next;
+      });
+      showToast(status === 'active' ? 'Chapter accepted — briefing added to active file' : `Mission marked as ${status}`);
     },
-    [showToast]
+    [hud.chunkId, showToast]
   );
 
   const handleAddNote = useCallback((title: string, body: string) => {
@@ -646,7 +654,9 @@ export default function App() {
 
   const latestSave = saves.length > 0 ? [...saves].sort((a, b) => b.savedAt.localeCompare(a.savedAt))[0] : null;
   const activeMission = missions.find((m) => m.status === 'active') ?? null;
-  const incomingCount = missions.filter((m) => m.status === 'incoming').length;
+  const incomingCount = missions.filter((mission) =>
+    mission.status === 'incoming' && isMissionUnlocked(mission, missions)
+  ).length;
 
   return (
     <div className="relative w-full h-full overflow-hidden bg-[#08090B]">
