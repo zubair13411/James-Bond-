@@ -44,7 +44,7 @@ import { findNearbyInvestigationClue, generateInteriorLayout, type InteriorLayou
 import { createWorldMaterialLibrary, type WorldMaterialLibrary } from '../world/materials';
 import { createSkyDome, type SkyDomeController } from '../world/skyAtmosphere';
 import { buildBuildingsForChunk, type BuildingVisualRecord } from '../world/buildingGenerator';
-import { buildStreetEnvironmentForChunk } from '../world/streetEnvironment';
+import { buildStreetEnvironmentForChunk, updateStreetSteam, type StreetSteamSystem } from '../world/streetEnvironment';
 import { buildTerrainForChunk } from '../world/terrainGenerator';
 import { advanceGameTimeMinutes, computeAtmosphereState, resolveEffectiveGraphics } from '../world/graphicsConfig';
 import { getCityNpcName } from '../world/cityIdentity';
@@ -215,6 +215,7 @@ export class AtlasEngine {
     streetGroup: THREE.Group;
     lamps: Array<{ x: number; z: number; yaw: number }>;
     benches: Array<{ x: number; z: number; yaw: number }>;
+    steam: StreetSteamSystem | null;
     lampsAttached: boolean;
     benchesAttached: boolean;
   }> = [];
@@ -1085,6 +1086,7 @@ export class AtlasEngine {
       streetGroup: streets.group,
       lamps: streets.lampPlacements,
       benches: streets.benchPlacements,
+      steam: streets.steamSystem,
       lampsAttached: false,
       benchesAttached: false,
     });
@@ -3379,6 +3381,26 @@ export class AtlasEngine {
       }
       attr.needsUpdate = true;
       this.weatherPoints.position.set(this.player.x, 0, this.player.z);
+    }
+
+    // Steam vents become visible in damp/cold conditions; each streamed street
+    // batch owns its own bounded particle pool and naturally pauses when unloaded.
+    const hourForSteam = ((this.settings.gameTimeMinutes % 1440) + 1440) % 1440;
+    const coldStreetAtmosphere =
+      this.settings.weather === 'rain' ||
+      this.settings.weather === 'fog' ||
+      this.settings.weather === 'mist' ||
+      hourForSteam < 360 ||
+      hourForSteam >= 1260;
+    const steamIntensity =
+      !this.activeInterior && this.settings.weatherEffectsEnabled && coldStreetAtmosphere ? 0.9 : 0;
+    for (const batch of this.streetVisualBatches) {
+      if (!batch.steam) continue;
+      if (!batch.chunkGroup.parent) {
+        batch.steam.points.visible = false;
+        continue;
+      }
+      updateStreetSteam(batch.steam, dt, steamIntensity);
     }
 
     // Living-city NPC AI simulation + 3-tier LOD + smooth animation blending
