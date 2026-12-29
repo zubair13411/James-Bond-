@@ -821,15 +821,43 @@ export function buildBuildingsForChunk(
         (b.category === 'office' || b.category === 'commercial' || b.category === 'retail' || b.category === 'hotel' || b.category === 'residential')) {
       const bounds = computeOrientedFootprintBounds(spec.footprint);
       if (bounds) {
-        const predictedScale = spec.height / 1.88;
-        const predictedWidth = 1.29 * predictedScale;
-        const predictedDepth = 1.15 * predictedScale;
-        const widthFit = bounds.width / predictedWidth;
-        const depthFit = bounds.depth / predictedDepth;
+        // Each authored GLB has its own architectural proportions. Match
+        // candidates against that asset's true ratio instead of applying the
+        // old generic office dimensions to every building category.
+        const isRetailFrontage = b.category === 'retail' || b.category === 'commercial';
+        let predictedWidth: number;
+        let predictedDepth: number;
+        let predictedHeight: number;
+        if (b.category === 'hotel') {
+          predictedWidth = spec.height * (22.6 / 25.3);
+          predictedDepth = spec.height * (16.4 / 25.3);
+          predictedHeight = spec.height;
+        } else if (b.category === 'residential') {
+          predictedWidth = spec.height * (11.7 / 20.0);
+          predictedDepth = spec.height * (9.6 / 20.0);
+          predictedHeight = spec.height;
+        } else if (b.category === 'office') {
+          predictedWidth = spec.height * (19.2 / 37.6);
+          predictedDepth = spec.height * (16.8 / 37.6);
+          predictedHeight = spec.height;
+        } else if (isRetailFrontage) {
+          // Retail GLB is matched by frontage width because its horizontal
+          // façade is its dominant axis, not its roof height.
+          predictedWidth = bounds.width;
+          predictedDepth = bounds.width * (9.0 / 12.9);
+          predictedHeight = bounds.width * (7.6 / 12.9);
+        } else {
+          predictedWidth = spec.height * (1.29 / 1.88);
+          predictedDepth = spec.height * (1.15 / 1.88);
+          predictedHeight = spec.height;
+        }
+        const widthFit = bounds.width / Math.max(0.01, predictedWidth);
+        const depthFit = bounds.depth / Math.max(0.01, predictedDepth);
+        const heightFit = spec.height / Math.max(0.01, predictedHeight);
         const compatible =
           bounds.rectangularity >= 0.82 &&
           spec.height >= 9.5 &&
-          spec.height <= 34 &&
+          spec.height <= 38 &&
           bounds.width >= 7 &&
           bounds.width <= 22 &&
           bounds.depth >= 6 &&
@@ -837,7 +865,9 @@ export function buildBuildingsForChunk(
           widthFit >= 0.72 &&
           widthFit <= 1.35 &&
           depthFit >= 0.72 &&
-          depthFit <= 1.35;
+          depthFit <= 1.35 &&
+          heightFit >= 0.72 &&
+          heightFit <= 1.35;
 
         if (compatible) {
           replacementSourceObjects.forEach((obj) => {
