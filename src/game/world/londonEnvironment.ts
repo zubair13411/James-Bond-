@@ -171,7 +171,7 @@ function createProceduralMasonryTextures(
   const albedoPixels = new Uint8Array(rgba);
   const roughnessPixels = new Uint8Array(rgba);
   const heights = new Float32Array(size * size);
-  const blockWidth = kind === 'brick' ? 32 : 40;
+  const blockWidth = 32;
   const blockHeight = kind === 'brick' ? 16 : 32;
   const mortarWidth = kind === 'brick' ? 1.8 : 2.2;
   const mortarHeight = kind === 'brick' ? 1.6 : 2.2;
@@ -184,9 +184,11 @@ function createProceduralMasonryTextures(
       const localX = (x + rowOffset) % blockWidth;
       const localY = y % blockHeight;
       const isMortar = localX < mortarWidth || localY < mortarHeight;
-      const blockX = Math.floor((x + rowOffset) / blockWidth);
-      const blockSeed = seed + row * 37 + blockX * 101;
-      const blockVariation = (hashPixel(blockX, row, seed) - 0.5) * (kind === 'brick' ? 24 : 17);
+      const blockX = Math.floor((x + rowOffset) / blockWidth) % (size / blockWidth);
+      const blockRows = size / blockHeight;
+      const blockRow = row % blockRows;
+      const blockSeed = seed + blockRow * 37 + blockX * 101;
+      const blockVariation = (hashPixel(blockX, blockRow, seed) - 0.5) * (kind === 'brick' ? 24 : 17);
       const grain = (hashPixel(x, y, seed + 7919) - 0.5) * (kind === 'brick' ? 15 : 12);
       const fine = (hashPixel(x * 3 + 5, y * 5 + 11, seed + 104729) - 0.5) * 7;
       const mortarNoise = (hashPixel(x + 13, y + 29, seed + 17) - 0.5) * 12;
