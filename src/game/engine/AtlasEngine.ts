@@ -140,6 +140,7 @@ export interface AtlasEngineCallbacks {
   onEnterBuilding: (building: OsmBuilding, layout: InteriorLayout) => void;
   onExitBuilding: () => void;
   onTalkNpc: (payload: { npcId: string; name: string; role: string; greeting: string; profileId?: string }) => void;
+  onInspectClue?: (clueId: string) => void;
   onDialogueUpdate?: (view: NpcDialogueSessionView | null) => void;
   onDialogueOutcome?: (result: DialogueChoiceExecutionResult, npcId: string, profileId?: string) => void;
   onChunkChanged: (chunk: WorldChunkData) => void;
@@ -2309,6 +2310,9 @@ export class AtlasEngine {
         this.audio.playUiTick();
         this.startDialogueWithNpc(npc);
       }
+    } else if (act.type === 'prop' && act.clueId) {
+      this.audio.playUiTick();
+      this.callbacks.onInspectClue?.(act.clueId);
     } else if (act.type === 'vehicle') {
       const driving = this.vehicleRegistry.getActivePlayerVehicle();
       if (driving) {
@@ -3695,16 +3699,30 @@ export class AtlasEngine {
           detail: 'Return to street',
         };
       } else {
-        for (const npc of this.interiorNpcs) {
-          if (Math.hypot(this.player.x - npc.x, this.player.z - npc.z) < 3.2) {
-            found = {
-              id: npc.id,
-              type: 'npc',
-              npcId: npc.id,
-              label: `Speak with ${npc.name}`,
-              detail: npc.role,
-            };
-            break;
+        const clueProp = this.activeInterior.layout.props.find((prop) =>
+          Boolean(prop.investigationClueId) &&
+          Math.hypot(this.player.x - prop.x, this.player.z - prop.z) < 2.8
+        );
+        if (clueProp?.investigationClueId) {
+          found = {
+            id: clueProp.id,
+            type: 'prop',
+            clueId: clueProp.investigationClueId,
+            label: clueProp.investigationClueLabel ?? 'Inspect evidence',
+            detail: 'Examine the object and record its clue',
+          };
+        } else {
+          for (const npc of this.interiorNpcs) {
+            if (Math.hypot(this.player.x - npc.x, this.player.z - npc.z) < 3.2) {
+              found = {
+                id: npc.id,
+                type: 'npc',
+                npcId: npc.id,
+                label: `Speak with ${npc.name}`,
+                detail: npc.role,
+              };
+              break;
+            }
           }
         }
       }
