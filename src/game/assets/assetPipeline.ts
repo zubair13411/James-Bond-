@@ -169,7 +169,7 @@ export const DEFAULT_ASSET_MANIFEST: readonly AssetManifestEntry[] = [
     provenance: {
       source: 'Project Atlas original procedural London Mayfair Grand Hotel GLB',
       author: 'Project Atlas Asset Generator',
-      license: 'PROJECT-ORIGINAL',
+      license: 'PROPRIETARY-ORIGINAL',
       verifiedOriginal: true,
     },
   },
