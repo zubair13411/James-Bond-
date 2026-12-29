@@ -229,6 +229,7 @@ export class AtlasEngine {
   private highDetailRestaurantDiningTemplate: THREE.Object3D | null = null;
   private highDetailUndergroundStationTemplate: THREE.Object3D | null = null;
   private highDetailSafehouseControlWallTemplate: THREE.Object3D | null = null;
+  private highDetailOfficeInteriorTemplate: THREE.Object3D | null = null;
   private highDetailStreetLampTemplate: THREE.Object3D | null = null;
   private highDetailParkBenchTemplate: THREE.Object3D | null = null;
   private activeInteriorHotelVisual: THREE.Group | null = null;
@@ -236,6 +237,7 @@ export class AtlasEngine {
   private activeInteriorRestaurantVisual: THREE.Group | null = null;
   private activeInteriorUndergroundVisual: THREE.Group | null = null;
   private activeInteriorSafehouseVisual: THREE.Group | null = null;
+  private activeInteriorOfficeVisual: THREE.Group | null = null;
   private streetVisualBatches: Array<{
     chunkGroup: THREE.Group;
     streetGroup: THREE.Group;
@@ -2066,6 +2068,11 @@ export class AtlasEngine {
     this.disposeGroupChildren(this.interiorGroup);
     this.interiorNpcs = [];
     this.activeInteriorHotelVisual = null;
+    this.activeInteriorHotelLobbyVisual = null;
+    this.activeInteriorRestaurantVisual = null;
+    this.activeInteriorUndergroundVisual = null;
+    this.activeInteriorSafehouseVisual = null;
+    this.activeInteriorOfficeVisual = null;
 
     const hw = layout.width * 0.5;
     const hd = layout.depth * 0.5;
@@ -2396,6 +2403,9 @@ export class AtlasEngine {
       if (layout.templateId === 'restaurant' && prop.kind === 'table') {
         visual.name = `procedural-restaurant-dining-placeholder-${prop.id}`;
       }
+      if (layout.templateId === 'office' && ['o-rec', 'o-d1', 'o-d2', 'o-d3'].includes(prop.id)) {
+        visual.name = `procedural-office-furniture-placeholder-${prop.id}`;
+      }
       this.interiorGroup.add(visual);
     }
 
@@ -2507,6 +2517,7 @@ export class AtlasEngine {
     this.attachPhotorealisticRestaurantDining();
     this.attachPhotorealisticUndergroundStation();
     this.attachPhotorealisticSafehouseControlWall();
+    this.attachPhotorealisticOfficeInterior();
     this.exteriorGroup.visible = false;
     this.vehicleLayerGroup.visible = false;
     if (this.irradianceVolume) this.irradianceVolume.grid.visible = false;
@@ -2541,6 +2552,11 @@ export class AtlasEngine {
     const safe = resolveBuildingExitPoint(building, returnX, returnZ, this.allStreamedBuildings);
     this.activeInterior = null;
     this.activeInteriorHotelVisual = null;
+    this.activeInteriorHotelLobbyVisual = null;
+    this.activeInteriorRestaurantVisual = null;
+    this.activeInteriorUndergroundVisual = null;
+    this.activeInteriorSafehouseVisual = null;
+    this.activeInteriorOfficeVisual = null;
     this.interiorGroup.visible = false;
     this.exteriorGroup.visible = true;
     this.vehicleLayerGroup.visible = true;
@@ -2856,6 +2872,7 @@ export class AtlasEngine {
       'interior-restaurant-dining',
       'interior-underground-station',
       'interior-safehouse-control-wall',
+      'interior-modern-office',
       'street-victorian-lamp',
       'street-park-bench',
     ] as const;
@@ -2941,6 +2958,8 @@ export class AtlasEngine {
         this.highDetailUndergroundStationTemplate = result.object;
       } else if (result.id === 'interior-safehouse-control-wall' && result.source === 'gltf') {
         this.highDetailSafehouseControlWallTemplate = result.object;
+      } else if (result.id === 'interior-modern-office' && result.source === 'gltf') {
+        this.highDetailOfficeInteriorTemplate = result.object;
       } else if (result.id === 'street-victorian-lamp') {
         this.highDetailStreetLampTemplate = result.object;
       } else if (result.id === 'street-park-bench') {
@@ -2965,6 +2984,7 @@ export class AtlasEngine {
     this.attachPhotorealisticRestaurantDining();
     this.attachPhotorealisticUndergroundStation();
     this.attachPhotorealisticSafehouseControlWall();
+    this.attachPhotorealisticOfficeInterior();
     for (const vehicle of this.vehicleRegistry.getAllVehicles()) {
       this.ensureFarVehicleVisual(vehicle);
     }
@@ -3498,6 +3518,32 @@ export class AtlasEngine {
     const placeholder = this.interiorGroup.getObjectByName('interior-prop-safe-storage-wall');
     if (placeholder) placeholder.visible = false;
     this.activeInteriorSafehouseVisual = visual;
+    this.interiorGroup.add(visual);
+  }
+
+  private attachPhotorealisticOfficeInterior(): void {
+    if (!this.activeInterior || this.activeInterior.layout.templateId !== 'office') return;
+    if (!this.highDetailOfficeInteriorTemplate || this.activeInteriorOfficeVisual) return;
+
+    const visual = this.createNormalizedAssetVisual(this.highDetailOfficeInteriorTemplate, 7.85, true);
+    if (visual.children.length === 0) return;
+    visual.name = 'high-detail-london-executive-office-interior';
+    visual.position.set(0, 0, -0.4);
+    visual.traverse((node) => {
+      const mesh = node as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      mesh.castShadow = !this.isSoftwareGl && this.settings.shadowQuality !== 'off';
+      mesh.receiveShadow = true;
+    });
+
+    // Keep the room shell, NPCs and clue-bearing campaign desks intact if
+    // the asset cannot load. Hide only their generic furniture duplicates.
+    for (const child of this.interiorGroup.children) {
+      if (child.name.startsWith('procedural-office-furniture-placeholder-')) {
+        child.visible = false;
+      }
+    }
+    this.activeInteriorOfficeVisual = visual;
     this.interiorGroup.add(visual);
   }
 
