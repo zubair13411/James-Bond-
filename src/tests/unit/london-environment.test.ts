@@ -48,6 +48,7 @@ describe('London showcase environment', () => {
     assert.ok(environment.group.getObjectByName('london-eye'));
     assert.ok(environment.group.getObjectByName('nelsons-column'));
     assert.ok(environment.group.getObjectByName('national-gallery'));
+    assert.ok(environment.group.getObjectByName('westminster-bridge'));
     assert.ok(environment.group.getObjectByName('thames-river'));
     assert.ok(environment.group.getObjectByName('thames-river-bus-west'));
     assert.ok(environment.group.getObjectByName('london-double-decker-bus'));
