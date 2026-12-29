@@ -26,7 +26,10 @@ test('document sequence puzzle only records the correct deduction', () => {
   const wrong = solveInvestigationPuzzle(state, 'puzzle-document-order', 'receipt-dispatch-transfer');
   assert.equal(wrong.correct, false);
   assert.equal(wrong.state.solvedPuzzleIds.length, 0);
-  const right = solveInvestigationPuzzle(state, 'puzzle-document-order', 'dispatch-transfer-receipt');
+  const blocked = solveInvestigationPuzzle(state, 'puzzle-document-order', 'dispatch-transfer-receipt');
+  assert.equal(blocked.correct, false);
+  const prepared = ['clue-courier-slip','clue-glass-catalogue','clue-double-seal'].reduce((current,id)=>collectEvidence(current,id),state);
+  const right = solveInvestigationPuzzle(prepared, 'puzzle-document-order', 'dispatch-transfer-receipt');
   assert.equal(right.correct, true);
   assert.deepEqual(right.state.solvedPuzzleIds, ['puzzle-document-order']);
 });
@@ -34,7 +37,8 @@ test('contradiction puzzle records the contradiction only for the supported answ
   const state = createInitialInvestigationState();
   const wrong = solveInvestigationPuzzle(state, 'puzzle-contradiction', 'one-guest');
   assert.equal(wrong.correct, false);
-  const right = solveInvestigationPuzzle(state, 'puzzle-contradiction', 'both-arrived');
+  const prepared = ['clue-witness-note','clue-guest-ledger'].reduce((current,id)=>collectEvidence(current,id),state);
+  const right = solveInvestigationPuzzle(prepared, 'puzzle-contradiction', 'both-arrived');
   assert.equal(right.correct, true);
   assert.ok(right.explanation.includes('no arrival record'));
 });
