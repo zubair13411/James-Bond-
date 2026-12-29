@@ -96,6 +96,33 @@ describe('procedural asset fallbacks', () => {
     assert.equal(result.source, 'procedural-fallback');
     assert.match(result.error ?? '', /simulated CORS\/network failure/);
     assert.ok(meshCount >= 14);
+
+    let geometryDisposed = false;
+    result.object.traverse((node) => {
+      const mesh = node as THREE.Mesh;
+      if (mesh.isMesh && !geometryDisposed) {
+        mesh.geometry.addEventListener('dispose', () => {
+          geometryDisposed = true;
+        });
+      }
+    });
     pipeline.dispose();
+    assert.equal(geometryDisposed, true, 'pipeline disposal should release tracked fallback geometry');
+  });
+
+  it('tracks and disposes manifest-native procedural models too', async () => {
+    const pipeline = new AssetPipeline([makeEntry('native-bench', 'bench')]);
+    const result = await pipeline.load('native-bench');
+    let geometryDisposed = false;
+    result.object.traverse((node) => {
+      const mesh = node as THREE.Mesh;
+      if (mesh.isMesh && !geometryDisposed) {
+        mesh.geometry.addEventListener('dispose', () => {
+          geometryDisposed = true;
+        });
+      }
+    });
+    pipeline.dispose();
+    assert.equal(geometryDisposed, true);
   });
 });
