@@ -3443,8 +3443,11 @@ export class AtlasEngine {
       mesh.receiveShadow = true;
     });
 
+    const receptionProp = layout.props.find((prop) => prop.kind === 'reception');
     const placeholder = this.interiorGroup.getObjectByName('procedural-hotel-reception-placeholder');
-    if (placeholder) placeholder.visible = false;
+    // Keep the authored prop and its physical evidence visible when a mission
+    // clue is attached to the hotel ledger/reception surface.
+    if (placeholder && !receptionProp?.investigationClueId) placeholder.visible = false;
     this.activeInteriorHotelLobbyVisual = visual;
     this.interiorGroup.add(visual);
   }
@@ -3553,10 +3556,17 @@ export class AtlasEngine {
 
     // Keep the room shell, NPCs and clue-bearing campaign desks intact if
     // the asset cannot load. Hide only their generic furniture duplicates.
+    const cluePropIds = new Set(
+      this.activeInterior.layout.props
+        .filter((prop) => Boolean(prop.investigationClueId))
+        .map((prop) => prop.id)
+    );
     for (const child of this.interiorGroup.children) {
-      if (child.name.startsWith('procedural-office-furniture-placeholder-')) {
-        child.visible = false;
-      }
+      if (!child.name.startsWith('procedural-office-furniture-placeholder-')) continue;
+      const propId = child.name.replace('procedural-office-furniture-placeholder-', '');
+      // Campaign evidence props keep their physical clue dressing; ordinary
+      // duplicate furniture is replaced by the authored office GLB.
+      if (!cluePropIds.has(propId)) child.visible = false;
     }
     this.activeInteriorOfficeVisual = visual;
     this.interiorGroup.add(visual);
