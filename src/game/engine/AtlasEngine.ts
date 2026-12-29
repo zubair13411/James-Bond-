@@ -1640,17 +1640,20 @@ export class AtlasEngine {
 
     const isUpholstered = prop.kind === 'sofa' || prop.kind === 'chair' || prop.kind === 'bed';
     const isTimber = ['table', 'desk', 'counter', 'reception', 'shelf'].includes(prop.kind);
+    const isMetalwork = prop.kind === 'elevator';
     const mainSource = isUpholstered
       ? this.materials.fabric
       : isTimber
         ? this.materials.wood
-        : prop.kind === 'pillar'
-          ? this.materials.portlandStone
-          : this.materials.bathStone;
+        : isMetalwork
+          ? this.materials.ironMetal
+          : prop.kind === 'pillar'
+            ? this.materials.portlandStone
+            : this.materials.bathStone;
     const mainMat = mainSource.clone();
     mainMat.color.setHex(prop.color);
-    mainMat.roughness = isUpholstered ? 0.92 : isTimber ? 0.72 : 0.86;
-    mainMat.metalness = prop.kind === 'pillar' ? 0.035 : 0.025;
+    mainMat.roughness = isUpholstered ? 0.92 : isTimber ? 0.72 : isMetalwork ? 0.3 : 0.86;
+    mainMat.metalness = prop.kind === 'pillar' ? 0.035 : isMetalwork ? 0.68 : 0.025;
     if (mainMat instanceof THREE.MeshPhysicalMaterial) {
       mainMat.sheen = isUpholstered ? 0.26 : 0.035;
       mainMat.sheenRoughness = 0.96;
@@ -1696,6 +1699,51 @@ export class AtlasEngine {
     };
 
     switch (prop.kind) {
+      case 'elevator': {
+        // Double sliding lift doors inside a framed metal portal, with a
+        // call-button panel and a small floor indicator above the header.
+        const w = Math.max(1.35, prop.w);
+        const h = Math.max(2.4, prop.h);
+        const d = Math.max(0.34, prop.d);
+        const frameWidth = 0.11;
+        const doorWidth = (w - frameWidth * 2.7) * 0.5;
+        const darkDoor = new THREE.MeshPhysicalMaterial({
+          color: 0x252a2e,
+          metalness: 0.72,
+          roughness: 0.26,
+          clearcoat: 0.7,
+          clearcoatRoughness: 0.18,
+        });
+        const satinDoor = new THREE.MeshPhysicalMaterial({
+          color: prop.color,
+          metalness: 0.78,
+          roughness: 0.24,
+          clearcoat: 0.8,
+          clearcoatRoughness: 0.14,
+        });
+        const indicatorMat = new THREE.MeshStandardMaterial({
+          color: 0x18374c,
+          emissive: 0x2b91be,
+          emissiveIntensity: 0.8,
+          roughness: 0.22,
+          metalness: 0.24,
+        });
+        addBox('elevator-portal-left', frameWidth, h, d, -w * 0.5 + frameWidth * 0.5, h * 0.5, 0, trimMat);
+        addBox('elevator-portal-right', frameWidth, h, d, w * 0.5 - frameWidth * 0.5, h * 0.5, 0, trimMat);
+        addBox('elevator-portal-header', w, 0.16, d, 0, h - 0.08, 0, trimMat);
+        addBox('elevator-door-left', doorWidth, h * 0.87, 0.075, -doorWidth * 0.5 - 0.025, h * 0.46, 0.045, satinDoor);
+        addBox('elevator-door-right', doorWidth, h * 0.87, 0.075, doorWidth * 0.5 + 0.025, h * 0.46, 0.045, darkDoor);
+        addBox('elevator-door-seam', 0.018, h * 0.82, 0.02, 0, h * 0.46, 0.09, trimMat);
+        addBox('elevator-floor-indicator', 0.34, 0.23, 0.045, 0, h + 0.22, 0.055, darkMat);
+        addBox('elevator-indicator-screen', 0.25, 0.13, 0.016, 0, h + 0.22, 0.083, indicatorMat);
+        addBox('elevator-call-panel', 0.19, 0.55, 0.075, w * 0.5 + 0.16, 1.22, 0.03, darkMat);
+        const callButton = new THREE.Mesh(new THREE.CylinderGeometry(0.046, 0.046, 0.035, 12), trimMat);
+        callButton.rotation.x = Math.PI / 2;
+        callButton.position.set(w * 0.5 + 0.16, 1.32, 0.09);
+        root.add(callButton);
+        addBox('elevator-threshold', w * 0.94, 0.055, d + 0.18, 0, 0.035, 0, trimMat);
+        break;
+      }
       case 'chair': {
         const seatY = Math.min(0.52, prop.h);
         addLegs(prop.w, prop.d, Math.max(0.34, seatY - 0.07), 0.065, darkMat);
