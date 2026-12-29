@@ -288,6 +288,19 @@ export const DEFAULT_ASSET_MANIFEST: readonly AssetManifestEntry[] = [
     },
   },
   {
+    id: 'building-modern-office',
+    category: 'building',
+    url: '/models/london-modern-office.glb',
+    fallbackKind: 'building',
+    lodDistances: [65, 135, 270],
+    provenance: {
+      source: 'Project Atlas original modern London office PBR GLB',
+      author: 'Project Atlas Architecture Asset Generator',
+      license: 'PROPRIETARY-ORIGINAL',
+      verifiedOriginal: true,
+    },
+  },
+  {
     id: 'building-realistic-city',
     category: 'building',
     url: '/models/london-luxury-hotel.glb',
