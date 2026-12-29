@@ -275,6 +275,19 @@ export const DEFAULT_ASSET_MANIFEST: readonly AssetManifestEntry[] = [
     },
   },
   {
+    id: 'building-retail-storefront',
+    category: 'building',
+    url: '/models/london-retail-storefront.glb',
+    fallbackKind: 'building',
+    lodDistances: [24, 65, 145],
+    provenance: {
+      source: 'Project Atlas original London retail storefront PBR GLB',
+      author: 'Project Atlas Architecture Asset Generator',
+      license: 'PROPRIETARY-ORIGINAL',
+      verifiedOriginal: true,
+    },
+  },
+  {
     id: 'building-victorian-townhouse',
     category: 'building',
     url: '/models/london-victorian-townhouse.glb',
