@@ -235,6 +235,9 @@ function createProceduralMasonryTextures(
     const texture = new THREE.DataTexture(pixels, size, size, THREE.RGBAFormat, THREE.UnsignedByteType);
     texture.wrapS = THREE.RepeatWrapping;
     texture.wrapT = THREE.RepeatWrapping;
+    // Match approximate real-world masonry dimensions: limestone courses are
+    // larger ashlar blocks, while the brick map uses tighter running-bond units.
+    texture.repeat.set(kind === 'brick' ? 12 : 24, kind === 'brick' ? 3 : 8);
     texture.magFilter = THREE.LinearFilter;
     texture.minFilter = THREE.LinearMipmapLinearFilter;
     texture.generateMipmaps = true;
