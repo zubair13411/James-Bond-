@@ -45,7 +45,7 @@ import { createWorldMaterialLibrary, type WorldMaterialLibrary } from '../world/
 import { createSkyDome, type SkyDomeController } from '../world/skyAtmosphere';
 import { buildBuildingsForChunk, type BuildingVisualRecord } from '../world/buildingGenerator';
 import { buildStreetEnvironmentForChunk } from '../world/streetEnvironment';
-import { computeAtmosphereState, resolveEffectiveGraphics } from '../world/graphicsConfig';
+import { advanceGameTimeMinutes, computeAtmosphereState, resolveEffectiveGraphics } from '../world/graphicsConfig';
 import { AssetPipeline } from '../assets/assetPipeline';
 import {
   type ArticulatedHuman,
@@ -67,7 +67,7 @@ import {
   disposeVehicleRig,
   syncVehicleRigVisuals,
 } from '../vehicle/vehicleModels';
-import { VehicleTrafficController } from '../vehicle/vehicleNavigation';
+import { createParkedVehiclesForChunk, VehicleTrafficController } from '../vehicle/vehicleNavigation';
 import {
   checkVehicleBuildingCollision,
   stepVehiclePhysics,
@@ -255,7 +255,7 @@ export class AtlasEngine {
   private playerRig: ArticulatedHuman;
   private vehicleLayerGroup = new THREE.Group();
   private vehicleRegistry = new VehicleRegistryManager();
-  private trafficController = new VehicleTrafficController(8);
+  private trafficController = new VehicleTrafficController(32);
   private vehicleRigs = new Map<string, ArticulatedVehicleRig>();
   private indicatorBlinkAccum = 0;
   private dialogueCameraElapsed = 0;
@@ -1232,7 +1232,25 @@ export class AtlasEngine {
     );
     this.ensureVehicleRig(playerSedan);
 
-    // Spawn bounded NPC vehicle traffic following real connected road edges
+    // Fill each eligible nearby OSM street with two or three stationary kerbside cars.
+    // These are real articulated vehicle rigs but have no driver and never enter the AI traffic loop.
+    const parkedCars = createParkedVehiclesForChunk(
+      chunk,
+      this.roadGraph,
+      this.buildingGrid,
+      spawn.x,
+      spawn.z,
+      this.settings.gameTimeMinutes,
+      this.settings.weather,
+      this.vehicleRegistry.getAllVehicles(),
+      { maxVehicles: 84, radiusMeters: 220, playerClearanceMeters: 10 }
+    );
+    for (const parkedCar of parkedCars) {
+      this.vehicleRegistry.registerVehicle(parkedCar);
+      this.ensureVehicleRig(parkedCar);
+    }
+
+    // Denser AI traffic follows connected OSM drivable roads; avoid exact overlaps with parked vehicles.
     const trafficCars = this.trafficController.createTrafficVehiclesForChunk(
       chunk,
       this.roadGraph,
@@ -1240,7 +1258,8 @@ export class AtlasEngine {
       spawn.x,
       spawn.z,
       this.settings.gameTimeMinutes,
-      this.settings.weather
+      this.settings.weather,
+      this.vehicleRegistry.getAllVehicles()
     );
     for (const tv of trafficCars) {
       this.vehicleRegistry.registerVehicle(tv);
@@ -2443,9 +2462,10 @@ export class AtlasEngine {
   }
 
   private async preloadPhotorealisticAssets(): Promise<void> {
+    // Character GLBs are intentionally excluded: the third-party source files have not
+    // passed a full-body mesh/rig audit and previously replaced complete NPC rigs at FAR LOD.
+    // Keep the same complete, tested procedural humanoid rig visible at every distance.
     const assetIds = [
-      'character-realistic-man',
-      'character-realistic-woman',
       'vehicle-realistic-modern-sedan',
       'building-realistic-city',
       'interior-hotel-room',
@@ -2536,39 +2556,8 @@ export class AtlasEngine {
   }
 
   private attachPhotorealisticNpcVisuals(): void {
-    if (this.highDetailCharacterTemplates.length === 0) return;
-
-    this.exteriorNpcs.forEach((npc, index) => {
-      if (npc.visualRoot) return;
-      const templateIndex = index % this.highDetailCharacterTemplates.length;
-      const template = this.highDetailCharacterTemplates[templateIndex];
-      const visual = this.createNormalizedAssetVisual(template, 1.74);
-      if (visual.children.length === 0) return;
-      visual.name = `npc-high-detail-lod-${npc.id}`;
-      visual.visible = false;
-      npc.visualRoot = visual;
-      const importedClips = this.highDetailCharacterAnimationClips[templateIndex] ?? [];
-      if (importedClips.length > 0) {
-        const animatedModel = visual.children[0];
-        const mixer = new THREE.AnimationMixer(animatedModel);
-        const actions = new Map<string, THREE.AnimationAction>();
-        for (const clip of importedClips) {
-          actions.set(clip.name.toLowerCase(), mixer.clipAction(clip));
-        }
-        const idleAction =
-          actions.get('idle') ??
-          Array.from(actions.entries()).find(([name]) => name.includes('idle'))?.[1] ??
-          actions.values().next().value as THREE.AnimationAction | undefined;
-        if (idleAction) idleAction.reset().fadeIn(0.2).play();
-        this.farCharacterAnimationMixers.set(npc.id, {
-          root: animatedModel,
-          mixer,
-          actions,
-          activeAction: idleAction ?? null,
-        });
-      }
-      this.exteriorGroup.add(visual);
-    });
+    // Deliberately disabled. The production procedural humanoid is complete and
+    // remains the canonical model at every LOD until imported GLBs pass a body audit.
   }
 
   private clearCharacterAnimationRuntimes(): void {
@@ -3271,7 +3260,7 @@ export class AtlasEngine {
 
     // Advance in-game clock gently when playing
     if (this.mode === 'playing' && !this.settings.timePaused) {
-      const nextTime = (this.settings.gameTimeMinutes + dt * 0.6) % 1440;
+      const nextTime = advanceGameTimeMinutes(this.settings.gameTimeMinutes, dt);
       if (Math.floor(nextTime) !== Math.floor(this.settings.gameTimeMinutes)) {
         this.callbacks.onTimeSync(nextTime);
       }
@@ -3374,8 +3363,6 @@ export class AtlasEngine {
           );
           npc.rig.root.rotation.y = npc.yaw;
 
-          if (entity.lod === 'FAR') continue;
-
           const animationState: HumanAnimationState =
             entity.animation === 'run' ? 'run' :
             entity.animation === 'walk' || entity.animation === 'turn' ? 'walk' :
@@ -3393,7 +3380,7 @@ export class AtlasEngine {
             (this.dialogueSpeechNpcId === npc.id && (this.dialogueSpeechAudioActive || this.elapsedSec < this.dialogueSpeechUntilSec)) ||
             (entity.animation === 'converse' && Math.sin(this.elapsedSec * 4 + npc.walkPhase) > 0.15);
           updateHumanRigAnimation(npc.rig, {
-            state: animationState,
+            state: entity.lod === 'FAR' ? 'idle' : animationState,
             time: this.elapsedSec + npc.rig.blinkOffset,
             deltaSeconds: dt,
             talkIntensity: isSpeaking ? 0.55 : 0,

@@ -140,11 +140,187 @@ const TRAFFIC_MODELS: Array<{
   { modelId: 'london-taxi', category: 'taxi', name: 'Metropolitan Cab', paintIds: ['graphite'] },
 ];
 
+interface RoadPolylineSample {
+  x: number;
+  z: number;
+  tangentX: number;
+  tangentZ: number;
+}
+
+export interface ParkedTrafficOptions {
+  /** Maximum parked vehicles in the active streamed gameplay bubble. */
+  maxVehicles?: number;
+  /** Only streets within this radius of the player receive visible parked cars. */
+  radiusMeters?: number;
+  /** Keep the player's immediate spawn/interaction space clear. */
+  playerClearanceMeters?: number;
+}
+
+function sampleRoadPolyline(points: Array<[number, number]>, progress: number): RoadPolylineSample | null {
+  if (points.length < 2) return null;
+  const lengths: number[] = [];
+  let totalLength = 0;
+  for (let index = 0; index < points.length - 1; index++) {
+    const [ax, az] = points[index];
+    const [bx, bz] = points[index + 1];
+    const length = Math.hypot(bx - ax, bz - az);
+    lengths.push(length);
+    totalLength += length;
+  }
+  if (!Number.isFinite(totalLength) || totalLength < 18) return null;
+
+  let remaining = clampRoadProgress(progress) * totalLength;
+  for (let index = 0; index < lengths.length; index++) {
+    const segmentLength = lengths[index];
+    if (segmentLength < 0.001) continue;
+    if (remaining <= segmentLength || index === lengths.length - 1) {
+      const [ax, az] = points[index];
+      const [bx, bz] = points[index + 1];
+      const t = Math.max(0, Math.min(1, remaining / segmentLength));
+      return {
+        x: ax + (bx - ax) * t,
+        z: az + (bz - az) * t,
+        tangentX: (bx - ax) / segmentLength,
+        tangentZ: (bz - az) / segmentLength,
+      };
+    }
+    remaining -= segmentLength;
+  }
+  return null;
+}
+
+function clampRoadProgress(progress: number): number {
+  return Math.max(0, Math.min(1, Number.isFinite(progress) ? progress : 0.5));
+}
+
+/**
+ * Adds two or three stationary, fully modelled vehicles to every eligible OSM
+ * street in the active local gameplay bubble. The map's real road graph is the
+ * authority: pedestrian-only paths and cycleways never receive car parking.
+ *
+ * This is deliberately streamed around the player, rather than constructing
+ * hundreds of distant meshes for streets that are not currently being played.
+ */
+export function createParkedVehiclesForChunk(
+  chunk: WorldChunkData,
+  roadGraph: RoadNavigationGraph,
+  buildingGrid: SpatialHashGrid<OsmBuilding>,
+  playerX: number,
+  playerZ: number,
+  gameTimeMinutes: number,
+  weather: string,
+  existingVehicles: ReadonlyArray<VehicleEntityState> = [],
+  options: ParkedTrafficOptions = {}
+): VehicleEntityState[] {
+  const maxVehicles = Math.max(0, Math.min(160, Math.floor(options.maxVehicles ?? 84)));
+  const radiusMeters = Math.max(40, Math.min(500, options.radiusMeters ?? 220));
+  const playerClearance = Math.max(4, options.playerClearanceMeters ?? 10);
+  if (maxVehicles === 0) return [];
+
+  const drivableRoadIds = new Set(getDrivableRoadEdges(roadGraph).map((edge) => edge.roadId));
+  const seenRoadIds = new Set<string>();
+  const eligibleRoads = chunk.roads.filter((road) => {
+    const roadId = road.sourceRoadId ?? road.id;
+    if (seenRoadIds.has(roadId)) return false;
+    const eligible = drivableRoadIds.has(roadId) && !road.isPedestrian && !road.isCycleway && road.points.length >= 2;
+    if (eligible) seenRoadIds.add(roadId);
+    return eligible;
+  });
+  const spawned: VehicleEntityState[] = [];
+  const occupied = existingVehicles.filter((vehicle) => vehicle.lifecycle === 'ACTIVE');
+  const lightsOn =
+    gameTimeMinutes >= 1020 ||
+    gameTimeMinutes < 390 ||
+    weather === 'rain' ||
+    weather === 'fog' ||
+    weather === 'mist';
+
+  for (const road of eligibleRoads) {
+    if (spawned.length >= maxVehicles) break;
+    const lineLength = road.points.slice(1).reduce((sum, point, index) =>
+      sum + Math.hypot(point[0] - road.points[index][0], point[1] - road.points[index][1]), 0);
+    if (!Number.isFinite(lineLength) || lineLength < 24) continue;
+
+    const centre = road.points.reduce(
+      (sum, point) => ({ x: sum.x + point[0] / road.points.length, z: sum.z + point[1] / road.points.length }),
+      { x: 0, z: 0 }
+    );
+    if (Math.hypot(centre.x - playerX, centre.z - playerZ) > radiusMeters) continue;
+
+    const slotProgress = lineLength >= 48 ? [0.2, 0.5, 0.8] : [0.34, 0.68];
+    const roadSeed = hashStr(`${chunk.chunkId}:${road.osmId}`);
+    const curbSide = roadSeed % 2 === 0 ? 1 : -1;
+    const curbOffset = Math.max(1.75, Math.min(2.45, (Number.isFinite(road.width) ? road.width : 5) * 0.5 - 0.25));
+
+    for (let slot = 0; slot < slotProgress.length && spawned.length < maxVehicles; slot++) {
+      const sample = sampleRoadPolyline(road.points, slotProgress[slot]);
+      if (!sample) continue;
+      const x = sample.x + -sample.tangentZ * curbOffset * curbSide;
+      const z = sample.z + sample.tangentX * curbOffset * curbSide;
+
+      if (Math.hypot(x - playerX, z - playerZ) < playerClearance) continue;
+      if (findCollidingBuildingIndexed(x, z, 2.45, buildingGrid)) continue;
+      if (occupied.some((vehicle) => Math.hypot(vehicle.x - x, vehicle.z - z) < (vehicle.parked ? 7.0 : 4.8))) continue;
+      if (spawned.some((vehicle) => Math.hypot(vehicle.x - x, vehicle.z - z) < 7.2)) continue;
+
+      const seed = hashStr(`${road.osmId}:parked:${slot}`);
+      const spec = TRAFFIC_MODELS[seed % TRAFFIC_MODELS.length];
+      const paintId = spec.paintIds[(seed >>> 3) % spec.paintIds.length];
+      const yaw = Math.atan2(-sample.tangentX, -sample.tangentZ);
+      const physics = createDefaultPhysicsConfig(spec.category);
+      spawned.push({
+        id: `parked_${chunk.chunkId}_${road.osmId}_${slot}`,
+        modelId: spec.modelId,
+        displayName: spec.name,
+        category: spec.category,
+        chunkId: chunk.chunkId,
+        persistent: false,
+        lifecycle: 'ACTIVE',
+        lod: 'MID',
+        x,
+        y: 0,
+        z,
+        yaw,
+        speedMps: 0,
+        steerAngleRad: 0,
+        wheelSpinRad: 0,
+        throttleInput: 0,
+        brakeInput: 0,
+        handbrakeEngaged: true,
+        gear: 'P',
+        engineRunning: false,
+        parked: true,
+        condition: 100,
+        occupancy: 'none',
+        driverId: null,
+        lighting: {
+          headlights: lightsOn,
+          tailLights: lightsOn,
+          brakeLights: false,
+          reverseLights: false,
+          leftIndicator: false,
+          rightIndicator: false,
+          interiorLight: false,
+        },
+        suspension: { pitchRad: 0, rollRad: 0, verticalBounceM: 0 },
+        customization: createDefaultCustomization(paintId),
+        physics,
+        routeNodeIds: [],
+        routeIndex: 0,
+        targetSpeedMps: 0,
+        trafficWaitTimer: 0,
+        roadSurface: road.surface || 'asphalt',
+      });
+    }
+  }
+  return spawned;
+}
+
 export class VehicleTrafficController {
   private readonly maxTrafficVehicles: number;
 
-  constructor(maxTrafficVehicles = 8) {
-    this.maxTrafficVehicles = Math.max(1, Math.min(16, maxTrafficVehicles));
+  constructor(maxTrafficVehicles = 32) {
+    this.maxTrafficVehicles = Math.max(1, Math.min(64, maxTrafficVehicles));
   }
 
   public computeDesiredTrafficCount(gameTimeMinutes: number, weather: string): number {
@@ -163,7 +339,8 @@ export class VehicleTrafficController {
     playerX: number,
     playerZ: number,
     gameTimeMinutes: number,
-    weather: string
+    weather: string,
+    existingVehicles: ReadonlyArray<VehicleEntityState> = []
   ): VehicleEntityState[] {
     const drivableEdges = getDrivableRoadEdges(roadGraph);
     if (drivableEdges.length === 0) return [];
@@ -195,6 +372,7 @@ export class VehicleTrafficController {
 
       // Ensure minimum spacing from previously spawned traffic cars
       if (spawned.some((v) => Math.hypot(v.x - node.x, v.z - node.z) < 14)) continue;
+      if (existingVehicles.some((v) => v.lifecycle === 'ACTIVE' && Math.hypot(v.x - node.x, v.z - node.z) < 3.4)) continue;
 
       const spec = TRAFFIC_MODELS[seed % TRAFFIC_MODELS.length];
       const paintId = spec.paintIds[seed % spec.paintIds.length];

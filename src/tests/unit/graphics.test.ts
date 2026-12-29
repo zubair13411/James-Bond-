@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import * as THREE from 'three';
 
 import {
+  advanceGameTimeMinutes,
   computeAtmosphereState,
   computeWetnessMaterialParams,
   isValidWeatherMode,
@@ -128,6 +129,14 @@ test('resolveEffectiveGraphics enforces Software GL shadow safety and clamps ran
   assert.equal(res.pixelRatioCap, 1.0);
   assert.equal(res.renderScale, 1.5);
   assert.equal(res.viewDistance, 850);
+});
+
+test('game clock advances continuously through the full 24-hour cycle and wraps at midnight', () => {
+  assert.ok(Math.abs(advanceGameTimeMinutes(359.8, 1) - 360.4) < 1e-9);
+  assert.ok(Math.abs(advanceGameTimeMinutes(1439.8, 1) - 0.4) < 1e-9);
+  assert.equal(advanceGameTimeMinutes(420, 0), 420);
+  assert.equal(advanceGameTimeMinutes(420, -5), 420);
+  assert.equal(advanceGameTimeMinutes(Number.NaN, 10), 6);
 });
 
 test('computeAtmosphereState handles all 6 weather modes and time-of-day lighting curves', () => {
@@ -409,6 +418,43 @@ test('speech boundary offsets sample mouth shapes within each spoken word', () =
   assert.equal(sampleSpeechBoundaryViseme('hello there', 6, 0), 'rest');
   assert.equal(sampleSpeechBoundaryViseme('hello there', 6, 0.16), 'open');
   assert.equal(sampleSpeechBoundaryViseme('hello there', 99, 0.2), 'rest');
+});
+
+test('every production humanoid rig contains a complete head-to-feet body on both NPC and protagonist variants', () => {
+  const requiredSegments = [
+    'spine', 'head',
+    'leftLeg', 'rightLeg', 'leftCalf', 'rightCalf', 'leftFoot', 'rightFoot',
+    'leftArm', 'rightArm', 'leftForearm', 'rightForearm',
+  ];
+  for (const isProtagonist of [false, true]) {
+    const rig = createHumanRig({
+      coatColor: 0x26313a,
+      trouserColor: 0x17191e,
+      isProtagonist,
+    });
+    try {
+      const boneNames = new Set(rig.skeleton.bones.map((bone) => bone.name));
+      for (const segment of requiredSegments) {
+        assert.ok(boneNames.has(segment), `missing ${segment} bone`);
+        assert.ok(
+          rig.skinnedMeshes.some((mesh) => mesh.userData.primaryBoneName === segment),
+          `missing visible geometry bound to ${segment}`
+        );
+      }
+      assert.ok(rig.skinnedMeshes.length >= 20, 'complete body should contain torso, head, face, arm and leg meshes');
+      for (const mesh of rig.skinnedMeshes) {
+        const positions = mesh.geometry.getAttribute('position');
+        const indices = mesh.geometry.getAttribute('skinIndex');
+        const weights = mesh.geometry.getAttribute('skinWeight');
+        assert.ok(positions && positions.count > 0, 'every body part must contain vertices');
+        assert.ok(indices && weights, 'every body part must be attached to the full humanoid skeleton');
+        assert.equal(indices.count, positions.count);
+        assert.equal(weights.count, positions.count);
+      }
+    } finally {
+      disposeHumanRig(rig);
+    }
+  }
 });
 
 test('humanoid bone rig blends locomotion, conversational gestures, gaze and facial speech', () => {

@@ -11,6 +11,7 @@ import {
 } from '../../game/vehicle/vehicleManager';
 import {
   buildConnectedTrafficRoute,
+  createParkedVehiclesForChunk,
   getDrivableRoadEdges,
   getHighwaySpeedLimitMps,
   planVehicleRoadRoute,
@@ -213,6 +214,72 @@ test('road-aware traffic controller plans connected drivable routes on LONDON_CH
   assert.equal(vehicles[0].lod, 'NEAR');
   assert.equal(vehicles[0].lighting.headlights, true);
   assert.ok(stepStats.nearCount >= 1);
+});
+
+test('parked traffic places two or three complete cars on each eligible nearby real road and stays stationary', () => {
+  const roadGraph = new RoadNavigationGraph();
+  roadGraph.addRoads(LONDON_CHUNK.roads, LONDON_CHUNK.chunkId);
+  const drivableRoadIds = new Set(getDrivableRoadEdges(roadGraph).map((edge) => edge.roadId));
+  const road = LONDON_CHUNK.roads.find((candidate) => {
+    if (
+      candidate.points.length < 2 ||
+      candidate.isPedestrian ||
+      candidate.isCycleway ||
+      !drivableRoadIds.has(candidate.sourceRoadId ?? candidate.id)
+    ) return false;
+    const length = candidate.points.slice(1).reduce(
+      (sum, point, index) => sum + Math.hypot(
+        point[0] - candidate.points[index][0],
+        point[1] - candidate.points[index][1]
+      ),
+      0
+    );
+    return length >= 28;
+  });
+  assert.ok(road, 'test fixture must contain a real drivable OSM street');
+  const midpoint = road.points[Math.floor(road.points.length / 2)];
+  const emptyGrid = buildGrid([]);
+  const parked = createParkedVehiclesForChunk(
+    { ...LONDON_CHUNK, roads: [road] },
+    roadGraph,
+    emptyGrid,
+    midpoint[0] + 45,
+    midpoint[1] + 45,
+    12 * 60,
+    'clear',
+    [],
+    { radiusMeters: 180, maxVehicles: 8, playerClearanceMeters: 8 }
+  );
+
+  assert.ok(parked.length >= 2, 'one eligible road should receive at least two parked vehicles');
+  assert.ok(parked.length <= 3, 'one eligible road should receive no more than three parked vehicles');
+  assert.ok(parked.every((vehicle) =>
+    vehicle.parked &&
+    vehicle.occupancy === 'none' &&
+    vehicle.driverId === null &&
+    vehicle.gear === 'P' &&
+    vehicle.engineRunning === false &&
+    vehicle.routeNodeIds.length === 0
+  ));
+
+  const initial = parked.map((vehicle) => ({ x: vehicle.x, z: vehicle.z }));
+  const traffic = new VehicleTrafficController(32);
+  traffic.stepTraffic({
+    dt: 1 / 30,
+    gameTimeMinutes: 12 * 60,
+    weather: 'clear',
+    playerX: midpoint[0] + 45,
+    playerZ: midpoint[1] + 45,
+    playerVehicleId: null,
+    allVehicles: parked,
+    roadGraph,
+    buildingGrid: emptyGrid,
+  });
+  parked.forEach((vehicle, index) => {
+    assert.equal(vehicle.x, initial[index].x);
+    assert.equal(vehicle.z, initial[index].z);
+  });
+  assert.ok(traffic.computeDesiredTrafficCount(12 * 60, 'clear') >= 24);
 });
 
 test('vehicle customization and save/load persistence roundtrip preserves paint, wheels, and safe position', () => {
