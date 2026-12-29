@@ -265,9 +265,51 @@ function createProceduralMasonryTextures(
   };
 }
 
+function createLondonWaterNormalTexture(size = 128): THREE.DataTexture {
+  const pixels = new Uint8Array(size * size * 4);
+  const heights = new Float32Array(size * size);
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const u = (x / size) * Math.PI * 2;
+      const v = (y / size) * Math.PI * 2;
+      const broad = Math.sin(u * 2.1 + v * 1.2) * 0.12 + Math.cos(u * 1.4 - v * 2.2) * 0.1;
+      const ripples = Math.sin(u * 7.0 + v * 3.0) * 0.045 + Math.cos(u * 5.0 - v * 8.0) * 0.035;
+      const cross = Math.sin(u * 13.0 + Math.cos(v * 6.0)) * 0.014;
+      heights[y * size + x] = 0.5 + broad + ripples + cross;
+    }
+  }
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const left = heights[y * size + ((x + size - 1) % size)];
+      const right = heights[y * size + ((x + 1) % size)];
+      const up = heights[((y + size - 1) % size) * size + x];
+      const down = heights[((y + 1) % size) * size + x];
+      const nx = -(right - left) * 4.2;
+      const ny = -(down - up) * 4.2;
+      const inverse = 1 / Math.max(0.0001, Math.hypot(nx, ny, 1));
+      const p = (y * size + x) * 4;
+      pixels[p] = Math.round((nx * inverse * 0.5 + 0.5) * 255);
+      pixels[p + 1] = Math.round((ny * inverse * 0.5 + 0.5) * 255);
+      pixels[p + 2] = Math.round((inverse * 0.5 + 0.5) * 255);
+      pixels[p + 3] = 255;
+    }
+  }
+  const texture = new THREE.DataTexture(pixels, size, size, THREE.RGBAFormat, THREE.UnsignedByteType);
+  texture.wrapS = THREE.RepeatWrapping;
+  texture.wrapT = THREE.RepeatWrapping;
+  texture.repeat.set(7, 7);
+  texture.magFilter = THREE.LinearFilter;
+  texture.minFilter = THREE.LinearMipmapLinearFilter;
+  texture.generateMipmaps = true;
+  texture.colorSpace = THREE.NoColorSpace;
+  texture.needsUpdate = true;
+  return texture;
+}
+
 function makeMaterials() {
   const limestone = createProceduralMasonryTextures('limestone', 37);
   const brick = createProceduralMasonryTextures('brick', 71);
+  const waterNormal = createLondonWaterNormalTexture();
   const stone = new THREE.MeshPhysicalMaterial({
     color: 0xffffff,
     map: limestone.albedo,
@@ -326,11 +368,21 @@ function makeMaterials() {
     cream: new THREE.MeshStandardMaterial({ color: 0xe7e1d2, roughness: 0.66 }),
     cafeGreen: new THREE.MeshStandardMaterial({ color: 0x253e38, roughness: 0.72 }),
     table: new THREE.MeshStandardMaterial({ color: 0x24272a, metalness: 0.5, roughness: 0.42 }),
-    water: new THREE.MeshPhysicalMaterial({ color: 0x385568, roughness: 0.2, metalness: 0.28, clearcoat: 0.8, clearcoatRoughness: 0.14, envMapIntensity: 0.9 }),
+    water: new THREE.MeshPhysicalMaterial({
+      color: 0x385568,
+      normalMap: waterNormal,
+      normalScale: new THREE.Vector2(0.38, 0.38),
+      roughness: 0.2,
+      metalness: 0.28,
+      clearcoat: 0.9,
+      clearcoatRoughness: 0.1,
+      envMapIntensity: 0.9,
+    }),
     road: new THREE.MeshPhysicalMaterial({ color: 0x292d31, roughness: 0.72, metalness: 0.08, clearcoat: 0.18, clearcoatRoughness: 0.28 }),
     disposeTextures() {
       limestone.dispose();
       brick.dispose();
+      waterNormal.dispose();
     },
   };
 }
