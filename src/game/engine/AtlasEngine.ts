@@ -40,7 +40,7 @@ import {
   ChunkStreamManager,
   getPlatformStreamingBudget,
 } from '../../geospatial/chunkStreamManager';
-import { generateInteriorLayout, type InteriorLayout, type InteriorProp } from '../interiors/templates';
+import { findNearbyInvestigationClue, generateInteriorLayout, type InteriorLayout, type InteriorProp } from '../interiors/templates';
 import { createWorldMaterialLibrary, type WorldMaterialLibrary } from '../world/materials';
 import { createSkyDome, type SkyDomeController } from '../world/skyAtmosphere';
 import { buildBuildingsForChunk, type BuildingVisualRecord } from '../world/buildingGenerator';
@@ -3797,9 +3797,10 @@ export class AtlasEngine {
           detail: 'Return to street',
         };
       } else {
-        const clueProp = this.activeInterior.layout.props.find((prop) =>
-          Boolean(prop.investigationClueId) &&
-          Math.hypot(this.player.x - prop.x, this.player.z - prop.z) < 2.8
+        const clueProp = findNearbyInvestigationClue(
+          this.activeInterior.layout,
+          this.player.x,
+          this.player.z
         );
         if (clueProp?.investigationClueId) {
           found = {
