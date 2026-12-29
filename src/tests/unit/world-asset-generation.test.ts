@@ -16,7 +16,17 @@ test('original London hotel asset is a valid self-contained GLB 2.0 with PBR mat
   const jsonLength = bytes.readUInt32LE(offset);
   assert.equal(bytes.readUInt32LE(offset + 4), 0x4e4f534a, 'JSON chunk type');
   offset += 8;
-  const gltf = JSON.parse(bytes.subarray(offset, offset + jsonLength).toString('utf8').trim());
+  const gltf = JSON.parse(bytes.subarray(offset, offset + jsonLength).toString('utf8').trim()) as {
+    asset: { version: string };
+    meshes: Array<{ primitives: Array<{ attributes: Record<string, unknown> }> }>;
+    materials: Array<{
+      pbrMetallicRoughness?: { baseColorTexture?: unknown; metallicRoughnessTexture?: unknown };
+      normalTexture?: unknown;
+    }>;
+    images: Array<{ bufferView: number; mimeType: string }>;
+    nodes: Array<{ children: number[] }>;
+    buffers: Array<{ byteLength: number }>;
+  };
   offset += jsonLength;
   const binaryLength = bytes.readUInt32LE(offset);
   assert.equal(bytes.readUInt32LE(offset + 4), 0x004e4942, 'BIN chunk type');
@@ -28,12 +38,12 @@ test('original London hotel asset is a valid self-contained GLB 2.0 with PBR mat
   assert.ok(gltf.materials.length >= 4);
   assert.ok(gltf.nodes[0].children.length === gltf.meshes.length);
   assert.ok(gltf.images.length >= gltf.materials.length * 3);
-  assert.ok(gltf.images.every((image) => Number.isInteger(image.bufferView) && image.mimeType === 'image/png'));
-  assert.ok(gltf.materials.every((material) =>
+  assert.ok(gltf.images.every((image: { bufferView: number; mimeType: string }) => Number.isInteger(image.bufferView) && image.mimeType === 'image/png'));
+  assert.ok(gltf.materials.every((material: { pbrMetallicRoughness?: { baseColorTexture?: unknown; metallicRoughnessTexture?: unknown }; normalTexture?: unknown }) =>
     material.pbrMetallicRoughness?.baseColorTexture &&
     material.pbrMetallicRoughness?.metallicRoughnessTexture &&
     material.normalTexture
   ));
-  assert.ok(gltf.meshes.every((mesh) => mesh.primitives.length > 0 && mesh.primitives[0].attributes.POSITION !== undefined));
+  assert.ok(gltf.meshes.every((mesh: { primitives: Array<{ attributes: Record<string, unknown> }> }) => mesh.primitives.length > 0 && mesh.primitives[0].attributes.POSITION !== undefined));
   assert.ok(gltf.buffers[0].byteLength <= binaryLength);
 });
