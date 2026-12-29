@@ -1,36 +1,12 @@
 /**
- * Live smoke test for the real public Overpass API and the production OSM
- * conversion/validation path. This deliberately makes one small request.
+ * Live smoke test for the public Overpass provider chain and the production OSM
+ * conversion/validation path. It makes one bounded request per provider, only
+ * failing over on transient errors; HTTP 429 is never retried or bypassed.
  *
  * Run with: npm run world:probe-overpass
  */
 import { fetchNearbyOsmChunk } from '../../workers/api/worldOnDemand';
 import { validateWorldChunkData } from '../../src/geospatial/ingestion';
-
-const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-
-async function fetchWithRetry(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
-  let lastError = 'Unknown upstream error';
-  for (let attempt = 0; attempt < 3; attempt++) {
-    try {
-      const response = await fetch(input, {
-        ...init,
-        signal: AbortSignal.timeout(25_000),
-      });
-      if (response.ok) return response;
-      lastError = `HTTP ${response.status}`;
-      if (response.status !== 429 && response.status < 500) return response;
-      if (attempt < 2) {
-        const retryAfter = Number(response.headers.get('Retry-After'));
-        await wait(Number.isFinite(retryAfter) && retryAfter >= 1 && retryAfter <= 10 ? retryAfter * 1000 : (attempt + 1) * 2_000);
-      }
-    } catch (error) {
-      lastError = error instanceof Error ? error.message : String(error);
-      if (attempt < 2) await wait((attempt + 1) * 2_000);
-    }
-  }
-  throw new Error(`Live Overpass endpoint remained unavailable after three attempts: ${lastError}`);
-}
 
 async function main(): Promise<void> {
   const input = {
@@ -41,7 +17,7 @@ async function main(): Promise<void> {
     radiusMeters: 220,
   };
   const startedAt = Date.now();
-  const chunk = await fetchNearbyOsmChunk(input, fetchWithRetry);
+  const chunk = await fetchNearbyOsmChunk(input);
   const validation = validateWorldChunkData(chunk);
   if (!validation.valid) {
     throw new Error(`Live Overpass conversion failed schema validation: ${validation.errors.slice(0, 5).join('; ')}`);
