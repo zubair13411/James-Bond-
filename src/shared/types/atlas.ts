@@ -90,6 +90,7 @@ export type AppScreen =
   | 'world-map'
   | 'missions'
   | 'journal'
+  | 'investigation'
   | 'player'
   | 'settings'
   | 'accessibility'
@@ -238,10 +239,26 @@ export type MissionStatus =
   | 'completed'
   | 'expired';
 
+export type MissionTrigger =
+  | 'arrive-chunk'
+  | 'enter-building'
+  | 'talk-npc'
+  | 'collect-evidence'
+  | 'solve-puzzle';
+
 export interface MissionObjective {
   id: string;
   label: string;
   completed: boolean;
+  trigger?: MissionTrigger;
+  targetId?: string;
+}
+
+export interface MissionChoice {
+  id: string;
+  label: string;
+  description: string;
+  outcome: string;
 }
 
 export interface MissionRecord {
@@ -254,6 +271,12 @@ export interface MissionRecord {
   priority: 'standard' | 'high' | 'urgent';
   briefing: string;
   context: string;
+  chapter: number;
+  cinematicIntro: string;
+  debrief: string;
+  prerequisiteMissionId?: string;
+  choices?: MissionChoice[];
+  selectedChoiceId?: string;
   status: MissionStatus;
   objectives: MissionObjective[];
   updatedAt: string;
@@ -348,7 +371,8 @@ export interface SaveSlotPayload {
   gameTimeMinutes: number;
   weather: WeatherMode;
   discoveredBuildingIds: string[];
-  missions: Array<{ id: string; status: MissionStatus; objectives: MissionObjective[] }>;
+  missions: Array<{ id: string; status: MissionStatus; objectives: MissionObjective[]; selectedChoiceId?: string }>;
+  investigation?: import('../../game/investigation').InvestigationState;
   journal: JournalEntry[];
   bookmarks: MapBookmark[];
   npcMemory: Record<string, { encounters: number; trustScore: number; notes: string[] }>;
@@ -364,6 +388,7 @@ export interface InteractionPrompt {
   buildingId?: string;
   npcId?: string;
   templateId?: InteriorTemplateId;
+  clueId?: string;
 }
 
 export interface HudSnapshot {

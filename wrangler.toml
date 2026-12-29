@@ -27,3 +27,16 @@ WORLD_MANIFEST_VERSION = "2026-12-26"
 OSM_ATTRIBUTION = "© OpenStreetMap contributors"
 # Optional comma-separated allowlist for cross-origin authenticated requests:
 # ALLOWED_ORIGINS = "https://your-production-domain.example"
+
+
+# Isolated D1 and non-production variables for Cloudflare PR previews.
+[previews.vars]
+ENVIRONMENT = "preview"
+WORLD_MANIFEST_VERSION = "2026-12-29-preview"
+OSM_ATTRIBUTION = "© OpenStreetMap contributors"
+
+[[previews.d1_databases]]
+binding = "ATLAS_DB"
+database_name = "james-bond-preview-db"
+database_id = "7239a1a0-d203-46c1-9226-b1976bdad617"
+migrations_dir = "migrations"

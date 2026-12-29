@@ -39,6 +39,9 @@ import {
 } from './backend/api/cloudSaveClient';
 import {
   completeMissionObjective,
+  completeMissionTrigger,
+  isMissionUnlocked,
+  selectMissionChoice,
   formatKeyCode,
   loadLocalSaves,
   loadLocalSettings,
@@ -52,6 +55,7 @@ import {
   type LocalStorageBackend,
 } from './game/persistence/saveStore';
 import type { AtlasEngine } from './game/engine/AtlasEngine';
+import { createInitialInvestigationState, inspectEvidence, collectEvidence, connectEvidence, solveInvestigationPuzzle, isEvidenceAvailable, EVIDENCE_CATALOGUE, INVESTIGATION_PUZZLES, type InvestigationState } from './game/investigation';
 import type { DialogueChoiceExecutionResult } from './game/npc/npcDialogue';
 import type { NpcDialogueSessionView } from './game/npc/npcTypes';
 import type { InteriorLayout } from './game/interiors/templates';
@@ -65,6 +69,9 @@ const MissionPanel = lazy(() =>
 );
 const JournalPanel = lazy(() =>
   import('./ui/panels/JournalPanel').then((module) => ({ default: module.JournalPanel }))
+);
+const InvestigationPanel = lazy(() =>
+  import('./ui/panels/InvestigationPanel').then((module) => ({ default: module.InvestigationPanel }))
 );
 const PlayerPanel = lazy(() =>
   import('./ui/panels/PlayerPanel').then((module) => ({ default: module.PlayerPanel }))
@@ -135,11 +142,17 @@ export default function App() {
   const [inputDevice, setInputDevice] = useState<InputDeviceStatus>({ gamepadConnected: false, gamepadName: null });
   const [rendererError, setRendererError] = useState<string | null>(null);
   const [missions, setMissions] = useState<MissionRecord[]>(INITIAL_MISSIONS);
+  const missionsRef = useRef(missions);
+  missionsRef.current = missions;
   const [npcs, setNpcs] = useState<NpcProfile[]>(INITIAL_NPC_PROFILES);
   const [journal, setJournal] = useState<JournalEntry[]>(INITIAL_JOURNAL);
+  const [investigation, setInvestigation] = useState<InvestigationState>(createInitialInvestigationState);
+  const [activeClueId, setActiveClueId] = useState<string | undefined>(undefined);
   const [bookmarks, setBookmarks] = useState<MapBookmark[]>(INITIAL_BOOKMARKS);
   const [discoveredBuildingIds, setDiscoveredBuildingIds] = useState<string[]>([]);
   const [hud, setHud] = useState<HudSnapshot>(INITIAL_HUD);
+  const hudRef = useRef(hud);
+  hudRef.current = hud;
   const [telemetry, setTelemetry] = useState<EngineTelemetry>({
     fps: 0,
     frameTimeMs: 0,
@@ -250,12 +263,7 @@ export default function App() {
       setInteriorDisclaimer(layout.disclaimer);
       setActiveDialogue(null);
       setDiscoveredBuildingIds((prev) => (prev.includes(building.id) ? prev : [...prev, building.id]));
-      setMissions((prev) =>
-        completeMissionObjective(
-          completeMissionObjective(prev, 'obj-enter-building'),
-          'obj-enter-edi'
-        )
-      );
+      setMissions((prev) => completeMissionTrigger(prev, 'enter-building'));
       setJournal((prev) => {
         if (prev.some((j) => j.id === `loc-${building.id}`)) return prev;
         return [
@@ -276,9 +284,29 @@ export default function App() {
       setActiveDialogue(null);
       setDialogueSession(null);
     },
+    onInspectClue: (clueId: string) => {
+      const clue = EVIDENCE_CATALOGUE.find((item) => item.id === clueId);
+      if (!clue || !isEvidenceAvailable(clue, missionsRef.current)) {
+        showToast('This evidence has not been released in the active case file yet');
+        return;
+      }
+      const requiredChunk = clue.location.includes('Edinburgh')
+        ? 'scotland-edinburgh-oldtown'
+        : 'england-london-whitehall';
+      if (hudRef.current.chunkId !== requiredChunk) {
+        showToast('This record belongs to another investigation district');
+        return;
+      }
+      setInvestigation((prev) => inspectEvidence(prev, clueId));
+      setActiveClueId(clueId);
+      returnScreenRef.current = 'playing';
+      setScreen('investigation');
+    },
     onTalkNpc: (payload: { npcId: string; name: string; role: string; greeting: string; profileId?: string }) => {
       setActiveDialogue({ name: payload.name, role: payload.role, text: payload.greeting });
-      setMissions((prev) => completeMissionObjective(prev, 'obj-speak-npc'));
+      setMissions((prev) =>
+        completeMissionTrigger(prev, 'talk-npc', payload.profileId ?? payload.npcId)
+      );
       if (payload.profileId) {
         setNpcs((prev) =>
           prev.map((n) =>
@@ -337,12 +365,7 @@ export default function App() {
       }
     },
     onChunkChanged: (chunk: WorldChunkData) => {
-      if (chunk.chunkId === 'scotland-edinburgh-oldtown') {
-        setMissions((prev) => completeMissionObjective(prev, 'obj-arrive-edi'));
-      }
-      if (chunk.chunkId === 'england-london-whitehall') {
-        setMissions((prev) => completeMissionObjective(prev, 'obj-explore-whitehall'));
-      }
+      setMissions((prev) => completeMissionTrigger(prev, 'arrive-chunk', chunk.chunkId));
     },
     onPauseToggle: () => {
       setScreen((curr) => (curr === 'playing' ? 'paused' : 'playing'));
@@ -381,6 +404,7 @@ export default function App() {
               onEnterBuilding: (b, l) => callbacksRef.current.onEnterBuilding(b, l),
               onExitBuilding: () => callbacksRef.current.onExitBuilding(),
               onTalkNpc: (p) => callbacksRef.current.onTalkNpc(p),
+              onInspectClue: (id) => callbacksRef.current.onInspectClue(id),
               onDialogueUpdate: (v) => callbacksRef.current.onDialogueUpdate(v),
               onDialogueOutcome: (res, id, pid) => callbacksRef.current.onDialogueOutcome(res, id, pid),
               onChunkChanged: (c) => callbacksRef.current.onChunkChanged(c),
@@ -450,7 +474,7 @@ export default function App() {
     engineRef.current?.loadChunk(LONDON_CHUNK);
     setInGameSession(true);
     setScreen('playing');
-    setMissions((prev) => completeMissionObjective(prev, 'obj-explore-whitehall'));
+    setMissions((prev) => completeMissionTrigger(prev, 'arrive-chunk', LONDON_CHUNK.chunkId));
     showToast('Deployed to Whitehall, London');
   }, [showToast]);
 
@@ -481,8 +505,9 @@ export default function App() {
         gameTimeMinutes: snap.gameTimeMinutes,
         weather: snap.weather,
         discoveredBuildingIds,
-        missions: missions.map((m) => ({ id: m.id, status: m.status, objectives: m.objectives })),
+        missions: missions.map((m) => ({ id: m.id, status: m.status, objectives: m.objectives, selectedChoiceId: m.selectedChoiceId })),
         journal,
+        investigation,
         bookmarks,
         npcMemory,
         npcSimulation: engineRef.current?.exportNpcSimulationRecords(),
@@ -499,7 +524,7 @@ export default function App() {
         showToast(`Local save failed: ${res.error ?? 'unknown error'}`);
       }
     },
-    [bookmarks, discoveredBuildingIds, hud.insideBuildingName, journal, missions, npcs, showToast]
+    [bookmarks, discoveredBuildingIds, hud.insideBuildingName, investigation, journal, missions, npcs, showToast]
   );
 
   const handleDeleteLocalSlot = useCallback(
@@ -535,12 +560,24 @@ export default function App() {
       });
       if (slot.discoveredBuildingIds) setDiscoveredBuildingIds(slot.discoveredBuildingIds);
       if (slot.journal) setJournal(slot.journal);
+      if (slot.investigation) setInvestigation(slot.investigation);
+      else setInvestigation(createInitialInvestigationState());
       if (slot.bookmarks) setBookmarks(slot.bookmarks);
       if (slot.missions) {
         setMissions((prev) =>
           prev.map((m) => {
             const saved = slot.missions.find((sm) => sm.id === m.id);
-            return saved ? { ...m, status: saved.status, objectives: saved.objectives } : m;
+            if (!saved) return m;
+            const savedObjectives = Array.isArray(saved.objectives) ? saved.objectives : [];
+            return {
+              ...m,
+              status: saved.status,
+              selectedChoiceId: saved.selectedChoiceId,
+              objectives: m.objectives.map((objective) => ({
+                ...objective,
+                completed: savedObjectives.find((item) => item.id === objective.id)?.completed ?? objective.completed,
+              })),
+            };
           })
         );
       }
@@ -622,11 +659,56 @@ export default function App() {
 
   const handleUpdateMissionStatus = useCallback(
     (missionId: string, status: MissionStatus) => {
-      setMissions((prev) => transitionMissionStatus(prev, missionId, status));
-      showToast(`Mission marked as ${status}`);
+      setMissions((prev) => {
+        const next = transitionMissionStatus(prev, missionId, status);
+        return status === 'active'
+          ? completeMissionTrigger(next, 'arrive-chunk', hud.chunkId)
+          : next;
+      });
+      showToast(status === 'active' ? 'Chapter accepted — briefing added to active file' : `Mission marked as ${status}`);
     },
-    [showToast]
+    [hud.chunkId, showToast]
   );
+
+  const handleSelectMissionChoice = useCallback((missionId: string, choiceId: string) => {
+    setMissions((prev) => selectMissionChoice(prev, missionId, choiceId));
+    showToast('Final decision recorded in the campaign file');
+  }, [showToast]);
+
+  const handleInspectEvidence = useCallback((id: string) => {
+    setInvestigation((prev) => inspectEvidence(prev, id));
+  }, []);
+
+  const handleCollectEvidence = useCallback((id: string) => {
+    const clue = EVIDENCE_CATALOGUE.find((item) => item.id === id);
+    if (!clue) return;
+    setInvestigation((prev) => collectEvidence(prev, id));
+    setMissions((prev) => completeMissionTrigger(prev, 'collect-evidence', id));
+    setJournal((prev) => prev.some((entry) => entry.id === `evidence-${id}`) ? prev : [{
+      id: `evidence-${id}`, kind: 'discovery', title: `Evidence secured: ${clue.title}`,
+      subtitle: clue.location, body: clue.summary, timestamp: new Date().toISOString(),
+    }, ...prev]);
+    showToast(`Evidence secured: ${clue.title}`);
+  }, [showToast]);
+
+  const handleConnectEvidence = useCallback((from: string, to: string, note: string) => {
+    setInvestigation((prev) => connectEvidence(prev, from, to, note));
+    showToast('Evidence relationship recorded');
+  }, [showToast]);
+
+  const handleSolvePuzzle = useCallback((puzzleId: string, answerId: string) => {
+    const puzzle = INVESTIGATION_PUZZLES.find((item) => item.id === puzzleId);
+    if (!puzzle) return;
+    const result = solveInvestigationPuzzle(investigation, puzzleId, answerId);
+    if (!result.correct) { showToast('Deduction not supported by the records'); return; }
+    setInvestigation(result.state);
+    setMissions((prev) => completeMissionTrigger(prev, 'solve-puzzle', puzzleId));
+    setJournal((prev) => prev.some((entry) => entry.id === `puzzle-${puzzleId}`) ? prev : [{
+      id: `puzzle-${puzzleId}`, kind: 'event', title: `Analysis solved: ${puzzle.title}`,
+      subtitle: 'Investigation deduction', body: result.explanation, timestamp: new Date().toISOString(),
+    }, ...prev]);
+    showToast('Analysis verified — mission progress updated');
+  }, [investigation, showToast]);
 
   const handleAddNote = useCallback((title: string, body: string) => {
     setJournal((prev) => [
@@ -646,7 +728,9 @@ export default function App() {
 
   const latestSave = saves.length > 0 ? [...saves].sort((a, b) => b.savedAt.localeCompare(a.savedAt))[0] : null;
   const activeMission = missions.find((m) => m.status === 'active') ?? null;
-  const incomingCount = missions.filter((m) => m.status === 'incoming').length;
+  const incomingCount = missions.filter((mission) =>
+    mission.status === 'incoming' && isMissionUnlocked(mission, missions)
+  ).length;
 
   return (
     <div className="relative w-full h-full overflow-hidden bg-[#08090B]">
@@ -766,9 +850,26 @@ export default function App() {
         <MissionPanel
           missions={missions}
           onUpdateStatus={handleUpdateMissionStatus}
+          onSelectChoice={handleSelectMissionChoice}
           onDeployToMission={handleDeployChunk}
           onClose={closeOverlay}
         />
+        </Suspense>
+      )}
+
+      {screen === 'investigation' && (
+        <Suspense fallback={null}>
+          <InvestigationPanel
+            missions={missions}
+            journal={journal}
+            investigation={investigation}
+            selectedClueId={activeClueId}
+            onInspect={handleInspectEvidence}
+            onCollect={handleCollectEvidence}
+            onConnect={handleConnectEvidence}
+            onSolve={handleSolvePuzzle}
+            onClose={closeOverlay}
+          />
         </Suspense>
       )}
 
