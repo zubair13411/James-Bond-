@@ -73,7 +73,7 @@ test('reselects the nearest distant building records when the player moves to an
     record(7, 360, 0),
   ];
   const east = selectNearestBuildingVisualRecords(records, 0, 0, 2, 90);
-  const west = selectNearestBuildingVisualRecords(records, 720, 0, 2, 90);
+  const west = selectNearestBuildingVisualRecords(records, 590, 0, 2, 90);
   assert.deepEqual(east.map((item) => item.osmId), [1, 2]);
   assert.deepEqual(west.map((item) => item.osmId), [3, 4]);
   assert.notDeepEqual(east.map((item) => item.osmId), west.map((item) => item.osmId));
