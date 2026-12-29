@@ -116,6 +116,8 @@ export function InGameHud({
       <MessageSquare className="w-4 h-4 text-[#C6A667]" />
     ) : hud.interaction?.type === 'vehicle' ? (
       <Car className="w-4 h-4 text-[#C6A667]" />
+    ) : hud.interaction?.type === 'prop' ? (
+      <Search className="w-4 h-4 text-[#C6A667]" />
     ) : (
       <DoorOpen className="w-4 h-4 text-[#C6A667]" />
     );
