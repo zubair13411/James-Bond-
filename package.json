@@ -11,7 +11,8 @@
     "lint": "tsc --noEmit",
     "test": "tsx --test src/tests/unit/*.test.ts",
     "world:bake-dem": "tsx scripts/geography/bake-bundled-dem.ts",
-    "world:probe-overpass": "tsx scripts/geography/probe-live-overpass.ts"
+    "world:probe-overpass": "tsx scripts/geography/probe-live-overpass.ts",
+    "world:probe-production-worker": "tsx scripts/geography/probe-production-world-worker.ts"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",
