@@ -33,7 +33,7 @@ import {
   validateSavePayload,
   verifyCookieMutationCsrf,
 } from './lib/rangeAndAuth';
-import { fetchNearbyOsmChunk, NearbyOsmChunkError } from './worldOnDemand';
+import { fetchNearbyOsmChunk, LIVE_WORLD_SECTOR_PROVIDER_VERSION, NearbyOsmChunkError } from './worldOnDemand';
 import { buildSectorCacheKey, readWorldSectorCache, writeWorldSectorCache, type SectorKVNamespace } from './sectorCache';
 import {
   isValidRegionId,
@@ -289,6 +289,7 @@ export async function handleWorkerRequest(request: Request, env: Env): Promise<R
           r2Bound: Boolean(env.ATLAS_WORLD_BUCKET),
           kvBound: Boolean(env.ATLAS_WORLD_SECTORS),
           persistentSectorStorage: env.ATLAS_WORLD_SECTORS ? 'workers-kv' : 'memory-only',
+          worldSectorProvider: LIVE_WORLD_SECTOR_PROVIDER_VERSION,
           manifestVersion: env.WORLD_MANIFEST_VERSION ?? 'unconfigured',
           attribution: env.OSM_ATTRIBUTION ?? '© OpenStreetMap contributors',
         },
