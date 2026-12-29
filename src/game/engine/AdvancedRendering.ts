@@ -419,42 +419,6 @@ export class VelocityBufferPass extends Pass {
       side: THREE.DoubleSide,
     });
 
-    this.material.onBeforeRender = (_renderer, _scene, _camera, _geometry, object) => {
-      const mesh = object as THREE.Mesh;
-      const uniforms = this.material.uniforms;
-      const previous = this.previousWorld.get(mesh);
-      uniforms.uCurrentModel.value.copy(mesh.matrixWorld);
-      uniforms.uPreviousModel.value.copy(previous ?? mesh.matrixWorld);
-      uniforms.uValid.value = mesh.isMesh ? 1 : 0;
-      uniforms.uInstanced.value = (mesh as THREE.InstancedMesh).isInstancedMesh ? 1 : 0;
-      uniforms.uSkinned.value = (mesh as THREE.SkinnedMesh).isSkinnedMesh ? 1 : 0;
-
-      const skinned = mesh as THREE.SkinnedMesh;
-      if (skinned.isSkinnedMesh && skinned.skeleton) {
-        skinned.skeleton.update();
-        uniforms.uBindMatrix.value.copy(skinned.bindMatrix);
-        uniforms.uBindMatrixInverse.value.copy(skinned.bindMatrixInverse);
-        const current = skinned.skeleton.boneMatrices;
-        const previousBoneData = this.previousBones.get(skinned.skeleton);
-        const boneCount = Math.min(32, skinned.skeleton.bones.length);
-        uniforms.uBoneCount.value = boneCount;
-        const currentUniforms = uniforms.uCurrentBones.value as THREE.Matrix4[];
-        const previousUniforms = uniforms.uPreviousBones.value as THREE.Matrix4[];
-        for (let i = 0; i < 32; i++) {
-          if (i < boneCount) {
-            currentUniforms[i].fromArray(current, i * 16);
-            previousUniforms[i].fromArray(previousBoneData ?? current, i * 16);
-          } else {
-            currentUniforms[i].identity();
-            previousUniforms[i].identity();
-          }
-        }
-        this.previousBones.set(skinned.skeleton, current.slice());
-      } else {
-        uniforms.uBoneCount.value = 0;
-      }
-      this.previousWorld.set(mesh, mesh.matrixWorld.clone());
-    };
   }
 
   render(renderer: THREE.WebGLRenderer): void {
@@ -469,6 +433,54 @@ export class VelocityBufferPass extends Pass {
     const oldTarget = renderer.getRenderTarget();
     const oldClearColor = renderer.getClearColor(new THREE.Color());
     const oldClearAlpha = renderer.getClearAlpha();
+    const stagedWorld = new Map<THREE.Object3D, THREE.Matrix4>();
+    const stagedBones = new Map<THREE.Skeleton, Float32Array>();
+    const originalCallbacks = new Map<THREE.Object3D, THREE.Object3D['onBeforeRender']>();
+
+    this.scene.traverse((object) => {
+      const mesh = object as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      const original = object.onBeforeRender;
+      originalCallbacks.set(object, original);
+      object.onBeforeRender = (activeRenderer, activeScene, activeCamera, geometry, material, group) => {
+        original.call(object, activeRenderer, activeScene, activeCamera, geometry, material, group);
+        const uniforms = this.material.uniforms;
+        const previous = this.previousWorld.get(mesh);
+        uniforms.uCurrentModel.value.copy(mesh.matrixWorld);
+        uniforms.uPreviousModel.value.copy(previous ?? mesh.matrixWorld);
+        uniforms.uValid.value = 1;
+        uniforms.uInstanced.value = (mesh as THREE.InstancedMesh).isInstancedMesh ? 1 : 0;
+        uniforms.uSkinned.value = (mesh as THREE.SkinnedMesh).isSkinnedMesh ? 1 : 0;
+        stagedWorld.set(mesh, mesh.matrixWorld.clone());
+
+        const skinned = mesh as THREE.SkinnedMesh;
+        if (skinned.isSkinnedMesh && skinned.skeleton) {
+          const skeleton = skinned.skeleton;
+          skeleton.update();
+          uniforms.uBindMatrix.value.copy(skinned.bindMatrix);
+          uniforms.uBindMatrixInverse.value.copy(skinned.bindMatrixInverse);
+          const current = skeleton.boneMatrices;
+          const previousBoneData = this.previousBones.get(skeleton) ?? current;
+          const boneCount = Math.min(32, skeleton.bones.length);
+          uniforms.uBoneCount.value = boneCount;
+          const currentUniforms = uniforms.uCurrentBones.value as THREE.Matrix4[];
+          const previousUniforms = uniforms.uPreviousBones.value as THREE.Matrix4[];
+          for (let i = 0; i < 32; i++) {
+            if (i < boneCount) {
+              currentUniforms[i].fromArray(current, i * 16);
+              previousUniforms[i].fromArray(previousBoneData, i * 16);
+            } else {
+              currentUniforms[i].identity();
+              previousUniforms[i].identity();
+            }
+          }
+          if (!stagedBones.has(skeleton)) stagedBones.set(skeleton, current.slice());
+        } else {
+          uniforms.uBoneCount.value = 0;
+        }
+      };
+    });
+
     try {
       this.scene.overrideMaterial = this.material;
       renderer.setRenderTarget(this.velocityTarget);
@@ -476,10 +488,13 @@ export class VelocityBufferPass extends Pass {
       renderer.clear(true, true, true);
       renderer.render(this.scene, this.camera);
     } finally {
+      for (const [object, callback] of originalCallbacks) object.onBeforeRender = callback;
       this.scene.overrideMaterial = oldOverride;
       renderer.setClearColor(oldClearColor, oldClearAlpha);
       renderer.setRenderTarget(oldTarget);
     }
+    for (const [object, matrix] of stagedWorld) this.previousWorld.set(object, matrix);
+    for (const [skeleton, matrices] of stagedBones) this.previousBones.set(skeleton, matrices);
     this.previousViewProjection.copy(this.currentViewProjection);
     this.hasPreviousCamera = true;
   }
