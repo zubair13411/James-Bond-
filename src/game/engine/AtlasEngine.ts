@@ -46,7 +46,7 @@ import { createWorldMaterialLibrary, type WorldMaterialLibrary } from '../world/
 import { createSkyDome, type SkyDomeController } from '../world/skyAtmosphere';
 import { buildLondonEnvironment, type LondonEnvironmentController } from '../world/londonEnvironment';
 import { createCityIrradianceVolume, type CityIrradianceVolume } from './ProbeIrradianceVolume';
-import { buildBuildingsForChunk, type BuildingVisualRecord } from '../world/buildingGenerator';
+import { buildBuildingsForChunk, selectNearestBuildingVisualRecords, type BuildingVisualRecord } from '../world/buildingGenerator';
 import { buildStreetEnvironmentForChunk, updateStreetSteam, updateStreetPuddles, updateStreetTrafficSignals, type StreetSteamSystem } from '../world/streetEnvironment';
 import { buildTerrainForChunk } from '../world/terrainGenerator';
 import { advanceGameTimeMinutes, computeAtmosphereState, resolveEffectiveGraphics } from '../world/graphicsConfig';
@@ -1143,7 +1143,7 @@ export class AtlasEngine {
     if (built.visualRecords.length > 0) {
       this.buildingVisualBatches.push({
         chunkGroup: targetGroup,
-        entries: built.visualRecords.slice(0, 6).map((record) => ({ record, visual: null })),
+        entries: selectNearestBuildingVisualRecords(built.visualRecords, this.player.x, this.player.z).map((record) => ({ record, visual: null })),
       });
       this.attachPhotorealisticBuildingAssets();
     }
