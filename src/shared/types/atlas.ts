@@ -90,6 +90,7 @@ export type AppScreen =
   | 'world-map'
   | 'missions'
   | 'journal'
+  | 'investigation'
   | 'player'
   | 'settings'
   | 'accessibility'
@@ -369,6 +370,7 @@ export interface SaveSlotPayload {
   weather: WeatherMode;
   discoveredBuildingIds: string[];
   missions: Array<{ id: string; status: MissionStatus; objectives: MissionObjective[]; selectedChoiceId?: string }>;
+  investigation?: import('../../game/investigation').InvestigationState;
   journal: JournalEntry[];
   bookmarks: MapBookmark[];
   npcMemory: Record<string, { encounters: number; trustScore: number; notes: string[] }>;
