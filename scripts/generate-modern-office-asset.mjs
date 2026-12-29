@@ -26,7 +26,6 @@ function rod(m,a,b,r,segments=8){const start=new THREE.Vector3(...a),end=new THR
 const STONE=0,STEEL=1,GLASS=2,ROAD=3,BRONZE=4;
 // Modern London office tower with curtain-wall glazing, steel mullions,
 // deep service cores, recessed lobby, roof crown and plant-screen parapet.
-const STONE=0,STEEL=1,GLASS=2,ROAD=3,BRONZE=4;
 box(STONE,0,1.0,0,19.2,2.0,16.8);
 box(STEEL,0,2.2,0,18.8,.45,16.3);
 box(STONE,0,17.0,0,18.1,29.4,15.8);

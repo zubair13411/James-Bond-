@@ -26,7 +26,6 @@ function rod(m,a,b,r,segments=8){const start=new THREE.Vector3(...a),end=new THR
 const STONE=0,STEEL=1,GLASS=2,ROAD=3,BRONZE=4;
 // London retail frontage with stone pilasters, three glazed display bays,
 // a recessed door, projecting awning, sign fascia and illuminated display plinths.
-const STONE=0,STEEL=1,GLASS=2,ROAD=3,BRONZE=4;
 box(STONE,0,3.6,0,12.4,7.2,8.5);
 box(STONE,0,.4,0,12.8,.8,8.9);
 box(STONE,0,7.3,0,12.9,.55,9.0);
