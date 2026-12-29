@@ -3590,7 +3590,8 @@ export class AtlasEngine {
     // Decorative architectural salon furniture only; no wagering or betting
     // equipment is created. NPCs and the room's interactive exit remain intact.
     for (const child of this.interiorGroup.children) {
-      if (child.name.startsWith('procedural-private-lounge-placeholder-')) {
+      if (child.name.startsWith('procedural-private-lounge-placeholder-') ||
+          child.name.startsWith('casino-lounge-chandelier-')) {
         child.visible = false;
       }
     }
