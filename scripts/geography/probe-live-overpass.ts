@@ -51,7 +51,7 @@ async function main(): Promise<void> {
   }
   console.log(JSON.stringify({
     status: 'LIVE_OVERPASS_OK',
-    service: 'overpass-api.de',
+    service: 'VK Maps / Private.coffee public Overpass provider chain',
     requestCenter: { lat: input.lat, lon: input.lon },
     radiusMeters: input.radiusMeters,
     chunkId: chunk.chunkId,
