@@ -141,9 +141,16 @@ describe('London showcase environment', () => {
     const wheelBefore = wheel.rotation.z;
     const boatBefore = boat.position.clone();
     const busBefore = bus.position.clone();
+    const river = environment.group.getObjectByName('thames-river') as THREE.Mesh;
+    const riverNormal = (river.material as THREE.MeshPhysicalMaterial).normalMap!;
+    const riverNormalOffsetBefore = riverNormal.offset.clone();
     environment.update(1);
 
     assert.notEqual(wheel.rotation.z, wheelBefore);
+    assert.ok(
+      riverNormal.offset.distanceTo(riverNormalOffsetBefore) > 0,
+      'Thames normal-map flow should animate with the London scene'
+    );
     assert.ok(boat.position.distanceTo(boatBefore) > 0.1);
     assert.ok(bus.position.distanceTo(busBefore) > 0.1);
     environment.dispose();
