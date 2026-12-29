@@ -78,3 +78,22 @@ test('reselects the nearest distant building records when the player moves to an
   assert.deepEqual(west.map((item) => item.osmId), [3, 4]);
   assert.notDeepEqual(east.map((item) => item.osmId), west.map((item) => item.osmId));
 });
+
+test('enforces one global six-building LOD budget across independently streamed chunks', () => {
+  const chunkNear = [
+    record(101, 110, 0), record(102, 120, 0), record(103, 130, 0),
+    record(104, 140, 0), record(105, 150, 0), record(106, 160, 0),
+  ];
+  const chunkFar = [
+    record(201, 95, 0), record(202, 100, 0), record(203, 600, 0),
+  ];
+  const selected = selectNearestBuildingVisualRecords(
+    [...chunkNear, ...chunkFar],
+    0,
+    0,
+    6,
+    90
+  );
+  assert.equal(selected.length, 6);
+  assert.deepEqual(selected.map((item) => item.osmId), [201, 202, 101, 102, 103, 104]);
+});
