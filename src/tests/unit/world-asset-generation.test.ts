@@ -109,6 +109,22 @@ test('Elizabeth Tower landmark GLB is generated locally with detailed PBR materi
   assert.ok(maxHeight > 98, 'Elizabeth Tower GLB should retain its roughly 99m architectural height');
 });
 
+test('Thames passenger boat GLB is generated locally with a complete PBR cabin and hull', () => {
+  const file = path.resolve(process.cwd(), 'public/models/london-thames-passenger-boat.glb');
+  assert.equal(existsSync(file), true, 'pretest should generate the Thames passenger boat GLB');
+  const bytes = readFileSync(file);
+  assert.ok(bytes.length > 50_000);
+  const gltf = readGeneratedGlbJson(file);
+  assert.equal(gltf.asset.version, '2.0');
+  assert.ok(gltf.meshes.length >= 4);
+  assert.ok(gltf.materials.length >= 5);
+  assert.ok(gltf.images.length >= gltf.materials.length * 3);
+  const positions = gltf.accessors.filter((accessor) => accessor.type === 'VEC3');
+  const maxZ = Math.max(...positions.map((accessor) => accessor.max?.[2] ?? 0));
+  const minZ = Math.min(...positions.map((accessor) => accessor.min?.[2] ?? 0));
+  assert.ok(maxZ - minZ > 12.5, 'passenger boat should retain its 13m hull length');
+});
+
 test('Westminster Abbey GLB is generated locally with twin towers and a long Gothic nave', () => {
   const file = path.resolve(process.cwd(), 'public/models/london-westminster-abbey.glb');
   assert.equal(existsSync(file), true, 'pretest should generate the Westminster Abbey GLB');
@@ -240,6 +256,7 @@ test('London architectural, bedroom and street-furniture manifest entries are sa
   const expected = new Map([
     ['building-realistic-city', '/models/london-luxury-hotel.glb'],
     ['landmark-elizabeth-tower', '/models/london-elizabeth-tower.glb'],
+    ['transport-thames-passenger-boat', '/models/london-thames-passenger-boat.glb'],
     ['landmark-buckingham-palace', '/models/london-buckingham-palace.glb'],
     ['landmark-palace-of-westminster', '/models/london-palace-of-westminster.glb'],
     ['landmark-westminster-abbey', '/models/london-westminster-abbey.glb'],
