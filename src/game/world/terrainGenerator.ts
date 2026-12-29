@@ -64,17 +64,18 @@ function isDevelopedSurface(
   return false;
 }
 
-function sampleElevation(grid: WorldTerrainGrid, x: number, z: number): number {
+function sampleElevation(
+  grid: WorldTerrainGrid,
+  x: number,
+  z: number,
+  minX: number,
+  maxX: number,
+  minZ: number,
+  maxZ: number
+): number {
   const pointIndex = (row: number, column: number) => row * grid.columns + column;
-  const xs = Array.from({ length: grid.columns }, (_, column) => grid.points[column].x);
-  const southRow = grid.points.slice(0, grid.columns);
-  const northRow = grid.points.slice((grid.rows - 1) * grid.columns, grid.rows * grid.columns);
-  const minX = Math.min(...xs);
-  const maxX = Math.max(...xs);
-  const minZ = Math.min(...grid.points.map((point) => point.z));
-  const maxZ = Math.max(...grid.points.map((point) => point.z));
   const columnPosition = Math.max(0, Math.min(grid.columns - 1, ((x - minX) / Math.max(1e-6, maxX - minX)) * (grid.columns - 1)));
-  // The OSM/DEM query rows are ordered south-to-north; Three.js Z decreases northward.
+  // OSM/DEM query rows run south-to-north; Three.js Z decreases northward.
   const rowPosition = Math.max(0, Math.min(grid.rows - 1, ((maxZ - z) / Math.max(1e-6, maxZ - minZ)) * (grid.rows - 1)));
   const c0 = Math.floor(columnPosition);
   const c1 = Math.min(grid.columns - 1, c0 + 1);
@@ -134,7 +135,7 @@ export function buildTerrainForChunk(
     for (let column = 0; column <= segments; column++) {
       const x = minX + ((maxX - minX) * column) / segments;
       const developed = isDevelopedSurface(x, z, roads, buildings);
-      const rawHeight = sampleElevation(terrain, x, z) - reference;
+      const rawHeight = sampleElevation(terrain, x, z, minX, maxX, minZ, maxZ) - reference;
       const height = developed ? 0 : Math.max(0, Math.min(1800, rawHeight));
       if (developed) flatVertexCount++;
       minHeightM = Math.min(minHeightM, height);
