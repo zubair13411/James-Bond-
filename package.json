@@ -10,7 +10,8 @@
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
     "test": "tsx --test src/tests/unit/*.test.ts",
-    "world:bake-dem": "tsx scripts/geography/bake-bundled-dem.ts"
+    "world:bake-dem": "tsx scripts/geography/bake-bundled-dem.ts",
+    "world:probe-overpass": "tsx scripts/geography/probe-live-overpass.ts"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",

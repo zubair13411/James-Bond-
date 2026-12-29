@@ -1,0 +1,44 @@
+name: Live Overpass upstream verification
+
+on:
+  pull_request:
+    branches:
+      - main
+    paths:
+      - 'scripts/geography/probe-live-overpass.ts'
+      - 'workers/api/worldOnDemand.ts'
+      - 'src/geospatial/ingestion.ts'
+      - 'src/shared/types/atlas.ts'
+      - 'package.json'
+      - '.github/workflows/live-world-upstream-smoke.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  live-upstream:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - name: Check out the pull request
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install project dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: TypeScript validation
+        run: npm run lint
+
+      - name: Full unit test suite
+        run: npm test
+
+      - name: Call the real public Overpass API and validate its converted OSM sector
+        run: npm run world:probe-overpass
+
+      - name: Production build
+        run: npm run build
