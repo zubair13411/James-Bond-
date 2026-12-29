@@ -4,7 +4,7 @@ import { footprintDimensions } from '../../geospatial/transforms';
 
 export interface InteriorProp {
   id: string;
-  kind: 'counter' | 'table' | 'chair' | 'desk' | 'shelf' | 'sofa' | 'plinth' | 'lamp' | 'bed' | 'pillar' | 'reception' | 'plant';
+  kind: 'counter' | 'table' | 'chair' | 'desk' | 'shelf' | 'sofa' | 'plinth' | 'lamp' | 'bed' | 'pillar' | 'reception' | 'plant' | 'elevator';
   x: number;
   z: number;
   w: number;
@@ -137,7 +137,8 @@ export function generateInteriorLayout(
       { id: 'h-sofa1', kind: 'sofa', x: -hw + 2.8, z: 0.5, w: 1.2, d: 3.4, h: 0.85, color: 0x4b3f35, collidable: true },
       { id: 'h-sofa2', kind: 'sofa', x: hw - 2.8, z: 0.5, w: 1.2, d: 3.4, h: 0.85, color: 0x4b3f35, collidable: true },
       { id: 'h-p1', kind: 'pillar', x: -hw + 3.2, z: -hd + 5.8, w: 0.7, d: 0.7, h: ceilingHeight, color: 0x5c574e, collidable: true },
-      { id: 'h-p2', kind: 'pillar', x: hw - 3.2, z: -hd + 5.8, w: 0.7, d: 0.7, h: ceilingHeight, color: 0x5c574e, collidable: true }
+      { id: 'h-p2', kind: 'pillar', x: hw - 3.2, z: -hd + 5.8, w: 0.7, d: 0.7, h: ceilingHeight, color: 0x5c574e, collidable: true },
+      { id: 'h-elevator', kind: 'elevator', x: hw - 2.0, z: -hd + 5.1, w: 1.75, d: 0.48, h: 2.85, color: 0x34363a, collidable: true }
     );
     npcs.push({ id: `${building.id}-conc`, name: getCityNpcName(cityName, regionId, building.osmId + 3), role: 'Concierge', x: 0, z: -hd + 1.9, yaw: 0, pose: 'stand', greeting: 'Good evening. Messages for guests are held at the desk.' });
   } else if (templateId === 'underground') {
@@ -151,7 +152,8 @@ export function generateInteriorLayout(
       { id: 'u-platform-bench-left', kind: 'chair', x: -hw + 2.2, z: 1.6, w: 2.8, d: 0.72, h: 0.52, color: 0x53636a, collidable: false },
       { id: 'u-platform-bench-right', kind: 'chair', x: hw - 2.2, z: 1.6, w: 2.8, d: 0.72, h: 0.52, color: 0x53636a, collidable: false },
       { id: 'u-route-map', kind: 'shelf', x: 0, z: -hd + 0.9, w: Math.min(5.2, width * 0.46), d: 0.22, h: 2.4, color: 0x25323a, collidable: true },
-      { id: 'u-help-point', kind: 'desk', x: 0, z: hd - 3.6, w: 2.3, d: 0.92, h: 0.82, color: 0x343b40, collidable: true }
+      { id: 'u-help-point', kind: 'desk', x: 0, z: hd - 3.6, w: 2.3, d: 0.92, h: 0.82, color: 0x343b40, collidable: true },
+      { id: 'u-lift', kind: 'elevator', x: hw - 2.1, z: hd - 3.1, w: 1.75, d: 0.48, h: 2.9, color: 0x384047, collidable: true }
     );
     for (let side = -1; side <= 1; side += 2) {
       for (const z of [-hd + 2.0, 0, hd - 2.0]) {
