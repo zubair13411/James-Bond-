@@ -219,6 +219,8 @@ export function buildStreetEnvironmentForChunk(
   const benchPlacements: Array<{ x: number; z: number; yaw: number }> = [];
   const treePlacements: Array<{ x: number; z: number; scale: number; tint: number; species: CityTreeSpecies }> = [];
   const busStopPlacements: Array<{ x: number; z: number; yaw: number }> = [];
+  const trafficLightPlacements: Array<{ x: number; z: number; yaw: number }> = [];
+  const streetSignPlacements: Array<{ x: number; z: number; yaw: number; name: string }> = [];
   const steamEmitterPositions: THREE.Vector3[] = [];
   const steamVentMatrices: THREE.Matrix4[] = [];
   const dashMatrices: THREE.Matrix4[] = [];
@@ -317,6 +319,19 @@ export function buildStreetEnvironmentForChunk(
             _m.compose(_p, _q, _s);
             dashMatrices.push(_m.clone());
           }
+
+          // A signal pair belongs to the actual marked crossing, not every
+          // arbitrary road vertex. Cap density to keep city chunks GPU-safe.
+          if (trafficLightPlacements.length < 16) {
+            const signalOffset = road.width * 0.5 + 1.0;
+            for (const side of [-1, 1]) {
+              const tx = cx + nx * signalOffset * side;
+              const tz = cz + nz * signalOffset * side;
+              if (!findCollidingBuilding(tx, tz, 0.55, buildings)) {
+                trafficLightPlacements.push({ x: tx, z: tz, yaw: yaw + (side > 0 ? Math.PI : 0) });
+              }
+            }
+          }
         }
 
         // Streetlamps, bollards, benches & bus stops deterministically along road edges
@@ -358,6 +373,15 @@ export function buildStreetEnvironmentForChunk(
             const sz = az + dz * 0.38 + nz * side;
             if (!findCollidingBuilding(sx, sz, 1.8, buildings)) {
               busStopPlacements.push({ x: sx, z: sz, yaw });
+            }
+          }
+
+          if (isMajor && road.name && streetSignPlacements.length < 24 && len > 24 && i === 0) {
+            const side = -1 * (road.width * 0.5 + 1.25);
+            const sx = ax + dx * 0.24 + nx * side;
+            const sz = az + dz * 0.24 + nz * side;
+            if (!findCollidingBuilding(sx, sz, 0.55, buildings)) {
+              streetSignPlacements.push({ x: sx, z: sz, yaw, name: road.name });
             }
           }
 
@@ -495,6 +519,86 @@ export function buildStreetEnvironmentForChunk(
         detailObjects.push(inst);
       }
     }
+  }
+
+  // UK-style traffic signals: dark cast-iron mast, signal head and three
+  // emissive lenses. These are placed only at generated zebra crossings.
+  if (trafficLightPlacements.length > 0) {
+    const poleGeometry = new THREE.CylinderGeometry(0.075, 0.105, 4.0, 10);
+    const armGeometry = new THREE.CylinderGeometry(0.045, 0.045, 1.05, 8);
+    const housingGeometry = new THREE.BoxGeometry(0.34, 1.06, 0.3);
+    const poleMaterial = materials.ironMetal;
+    const redLens = new THREE.MeshStandardMaterial({
+      color: 0x641b1c, emissive: 0xff2424, emissiveIntensity: 0.72, roughness: 0.24,
+    });
+    const amberLens = new THREE.MeshStandardMaterial({
+      color: 0x6e4b13, emissive: 0xffb52a, emissiveIntensity: 0.42, roughness: 0.24,
+    });
+    const greenLens = new THREE.MeshStandardMaterial({
+      color: 0x16472a, emissive: 0x22cf68, emissiveIntensity: 0.12, roughness: 0.24,
+    });
+    for (let index = 0; index < trafficLightPlacements.length; index++) {
+      const placement = trafficLightPlacements[index];
+      const signal = new THREE.Group();
+      signal.name = `traffic-signal-${index + 1}`;
+      signal.position.set(placement.x, 0, placement.z);
+      signal.rotation.y = placement.yaw;
+      const base = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.28, 0.14, 12), poleMaterial);
+      base.position.y = 0.07;
+      const pole = new THREE.Mesh(poleGeometry, poleMaterial);
+      pole.position.y = 2.0;
+      const arm = new THREE.Mesh(armGeometry, poleMaterial);
+      arm.rotation.z = Math.PI * 0.5;
+      arm.position.set(-0.37, 3.72, 0);
+      const housing = new THREE.Mesh(housingGeometry, poleMaterial);
+      housing.position.set(-0.85, 3.48, 0);
+      signal.add(base, pole, arm, housing);
+
+      for (const [lensIndex, lensMaterial] of [[0, redLens], [1, amberLens], [2, greenLens]] as Array<[number, THREE.Material]>) {
+        const lens = new THREE.Mesh(new THREE.SphereGeometry(0.105, 12, 10), lensMaterial);
+        lens.position.set(-0.85, 3.84 - lensIndex * 0.34, 0.164);
+        signal.add(lens);
+      }
+      signal.traverse((object) => {
+        const mesh = object as THREE.Mesh;
+        if (mesh.isMesh) {
+          mesh.castShadow = options.castShadows;
+          mesh.receiveShadow = true;
+        }
+      });
+      group.add(signal);
+      detailObjects.push(signal);
+      signal.userData.crossingSignal = true;
+    }
+    // Lens geometries and local materials are unique to this chunk's signals;
+    // chunk disposal owns them through the group traversal.
+  }
+
+  // Blue-and-white London street-name plates attached to compact iron posts.
+  for (const [index, sign] of streetSignPlacements.entries()) {
+    const post = new THREE.Group();
+    post.name = `street-name-sign-${index + 1}`;
+    post.position.set(sign.x, 0, sign.z);
+    post.rotation.y = sign.yaw;
+    const plate = new THREE.Mesh(new THREE.BoxGeometry(1.65, 0.46, 0.09), materials.ironMetal);
+    plate.position.set(0, 3.12, 0);
+    const face = new THREE.Mesh(new THREE.BoxGeometry(1.53, 0.34, 0.025), materials.modernGlass);
+    face.position.set(0, 3.12, 0.058);
+    const topRule = new THREE.Mesh(new THREE.BoxGeometry(1.38, 0.025, 0.012), materials.brassAccent);
+    topRule.position.set(0, 3.27, 0.08);
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.075, 3.0, 8), materials.ironMetal);
+    pole.position.y = 1.48;
+    post.add(plate, face, topRule, pole);
+    post.userData.streetName = sign.name;
+    post.traverse((object) => {
+      const mesh = object as THREE.Mesh;
+      if (mesh.isMesh) {
+        mesh.castShadow = options.castShadows;
+        mesh.receiveShadow = true;
+      }
+    });
+    group.add(post);
+    detailObjects.push(post);
   }
 
   // Instanced cast-iron bollards
