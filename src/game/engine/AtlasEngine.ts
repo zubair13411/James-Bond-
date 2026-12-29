@@ -2803,7 +2803,7 @@ export class AtlasEngine {
 
     for (const batch of this.buildingVisualBatches) {
       for (const entry of batch.entries) {
-        if (entry.visual) continue;
+        if (entry.visual || entry.record.category !== 'hotel') continue;
 
         const visual = this.createNormalizedAssetVisual(this.highDetailBuildingTemplate, entry.record.height);
         if (visual.children.length === 0) continue;
