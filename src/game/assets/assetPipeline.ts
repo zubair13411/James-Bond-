@@ -170,6 +170,19 @@ export const DEFAULT_ASSET_MANIFEST: readonly AssetManifestEntry[] = [
     },
   },
   {
+    id: 'interior-safehouse-control-wall',
+    category: 'prop',
+    url: '/models/london-safehouse-control-wall.glb',
+    fallbackKind: 'generic',
+    lodDistances: [8, 24, 60],
+    provenance: {
+      source: 'Project Atlas original fictional safehouse control-wall PBR GLB',
+      author: 'Project Atlas Interior Asset Generator',
+      license: 'PROPRIETARY-ORIGINAL',
+      verifiedOriginal: true,
+    },
+  },
+  {
     id: 'street-victorian-lamp',
     category: 'street-furniture',
     url: '/models/london-victorian-street-lamp.glb',
