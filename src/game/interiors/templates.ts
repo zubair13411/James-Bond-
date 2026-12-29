@@ -201,8 +201,10 @@ export function generateInteriorLayout(building: OsmBuilding, chunkId?: string):
       const desk = props.find((prop) => prop.id === 'o-d1');
       if (desk) { desk.investigationClueId = 'clue-double-seal'; desk.investigationClueLabel = 'Inspect the duplicate seal'; }
     } else if (building.id === 'osm-way-256497249' && templateId === 'office') {
-      const desk = props.find((prop) => prop.id === 'o-d1');
-      if (desk) { desk.investigationClueId = 'clue-glass-catalogue'; desk.investigationClueLabel = 'Inspect the catalogue entry'; }
+      const catalogueDesk = props.find((prop) => prop.id === 'o-d1');
+      if (catalogueDesk) { catalogueDesk.investigationClueId = 'clue-glass-catalogue'; catalogueDesk.investigationClueLabel = 'Inspect the catalogue entry'; }
+      const cabinetDesk = props.find((prop) => prop.id === 'o-d2');
+      if (cabinetDesk) { cabinetDesk.investigationClueId = 'clue-cabinet-dust-line'; cabinetDesk.investigationClueLabel = 'Inspect the cabinet dust trace'; }
     } else if (building.id === 'osm-way-1457455332' && templateId === 'cafe') {
       const tables = props.filter((prop) => prop.kind === 'table');
       if (tables[0]) { tables[0].investigationClueId = 'clue-witness-note'; tables[0].investigationClueLabel = 'Inspect the witness notebook'; }
