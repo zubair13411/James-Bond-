@@ -22,6 +22,8 @@ export interface ArticulatedVehicleRig {
   spoilerMesh: THREE.Mesh | null;
   headlightBeamGroup: THREE.Group;
   interiorDomeLight: THREE.Mesh | null;
+  driverDoorPivot: THREE.Group;
+  driverDoorHandle: THREE.Mesh;
   materials: {
     body: THREE.MeshPhysicalMaterial;
     rim: THREE.MeshStandardMaterial;
@@ -305,6 +307,33 @@ export function createArticulatedVehicleRig(
     interiorDomeLight
   );
 
+  // Right-hand-drive driver door: the hinge and handle are separate transforms,
+  // allowing the entry animation to open the door while the character hand solves IK.
+  const driverDoorPivot = new THREE.Group();
+  driverDoorPivot.name = 'driver-door-hinge';
+  driverDoorPivot.position.set(bodyWidth * 0.49, 0.67, -0.66);
+  const driverDoorPanel = new THREE.Mesh(
+    trackGeo(new THREE.BoxGeometry(0.055, 0.42, 1.02)),
+    bodyMat
+  );
+  driverDoorPanel.position.set(0, -0.02, 0.48);
+  driverDoorPanel.castShadow = true;
+  driverDoorPanel.receiveShadow = true;
+  const driverDoorGlass = new THREE.Mesh(
+    trackGeo(new THREE.BoxGeometry(0.045, 0.25, 0.76)),
+    glassMat
+  );
+  driverDoorGlass.position.set(0.012, 0.255, 0.47);
+  const driverDoorHandle = new THREE.Mesh(
+    trackGeo(new THREE.BoxGeometry(0.035, 0.045, 0.15)),
+    trimMat
+  );
+  driverDoorHandle.name = 'driver-door-handle';
+  driverDoorHandle.position.set(0.052, 0.055, 0.70);
+  driverDoorHandle.userData.isDriverDoorHandle = true;
+  driverDoorPivot.add(driverDoorPanel, driverDoorGlass, driverDoorHandle);
+  chassisTiltGroup.add(driverDoorPivot);
+
   // Optional rear lip spoiler (toggleable via customization)
   const spoilerMesh = new THREE.Mesh(
     trackGeo(new THREE.BoxGeometry(bodyWidth * 0.82, 0.07, 0.24)),
@@ -401,6 +430,8 @@ export function createArticulatedVehicleRig(
     spoilerMesh,
     headlightBeamGroup,
     interiorDomeLight,
+    driverDoorPivot,
+    driverDoorHandle,
     materials: {
       body: bodyMat,
       rim: rimMat,
@@ -491,6 +522,11 @@ export function syncVehicleRigVisuals(
   rig.materials.rightIndicator.emissiveIntensity =
     vehicle.lighting.rightIndicator && blinkPhaseOn ? 2.8 : 0.08;
   rig.materials.domeMat.emissiveIntensity = vehicle.lighting.interiorLight ? 1.4 : 0.05;
+}
+
+export function setDriverDoorOpen(rig: ArticulatedVehicleRig, openAmount: number): void {
+  const amount = THREE.MathUtils.clamp(openAmount, 0, 1);
+  rig.driverDoorPivot.rotation.y = amount * 0.64;
 }
 
 export function disposeVehicleRig(rig: ArticulatedVehicleRig): void {
