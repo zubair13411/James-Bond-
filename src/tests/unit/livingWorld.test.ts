@@ -178,8 +178,12 @@ test('live OSM sector loader rejects out-of-area coordinates before making a net
   assert.equal(called, false);
 });
 
-test('live OSM sector loader returns a retryable error when public Overpass is rate limited', async () => {
-  const mockFetch: typeof fetch = async () => new Response('rate limited', { status: 429 });
+test('live OSM sector loader respects HTTP 429 without switching endpoints', async () => {
+  let requestCount = 0;
+  const mockFetch: typeof fetch = async () => {
+    requestCount += 1;
+    return new Response('rate limited', { status: 429 });
+  };
   await assert.rejects(
     () => fetchNearbyOsmChunk({
       lat: 55.9502,
@@ -189,6 +193,7 @@ test('live OSM sector loader returns a retryable error when public Overpass is r
     }, mockFetch),
     (error: unknown) => error instanceof NearbyOsmChunkError && error.status === 503
   );
+  assert.equal(requestCount, 1, 'A 429 must not be bypassed by querying the fallback endpoint.');
 });
 
 test('live OSM sector loader refuses oversized upstream responses', async () => {
