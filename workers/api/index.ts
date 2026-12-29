@@ -33,6 +33,7 @@ import {
   validateSavePayload,
   verifyCookieMutationCsrf,
 } from './lib/rangeAndAuth';
+import { fetchNearbyOsmChunk, NearbyOsmChunkError } from './worldOnDemand';
 import {
   isValidRegionId,
   isValidWorldReleaseManifest,
@@ -79,6 +80,9 @@ export interface Env {
   OSM_ATTRIBUTION?: string;
   ALLOWED_ORIGINS?: string;
 }
+
+const nearbySectorCache = new Map<string, { expiresAt: number; chunk: unknown }>();
+const nearbySectorHits = new Map<string, number[]>();
 
 const DEFAULT_HEADERS = {
   'Content-Type': 'application/json; charset=utf-8',
@@ -388,6 +392,62 @@ export async function handleWorkerRequest(request: Request, env: Env): Promise<R
         200,
         corsHeaders
       );
+    }
+
+    // 2d. Live local OSM sector ingestion around an indexed settlement.
+    // This is a bounded gameplay bubble, not a full-city or country download.
+    if (pathname === '/api/world/nearby') {
+      if (request.method !== 'GET') {
+        return json({ error: 'METHOD_NOT_ALLOWED', allowed: ['GET', 'OPTIONS'] }, 405, corsHeaders);
+      }
+      const lat = Number(url.searchParams.get('lat'));
+      const lon = Number(url.searchParams.get('lon'));
+      const regionId = url.searchParams.get('region');
+      const city = url.searchParams.get('city') ?? 'Local district';
+      const radiusMeters = Number(url.searchParams.get('radius') ?? 320);
+      if (!Number.isFinite(lat) || !Number.isFinite(lon) ||
+          (regionId !== 'england' && regionId !== 'scotland') ||
+          !Number.isFinite(radiusMeters)) {
+        return json({ error: 'INVALID_SECTOR_REQUEST', message: 'Valid lat, lon, region and radius parameters are required.' }, 400, corsHeaders);
+      }
+
+      const cacheKey = `${regionId}:${lat.toFixed(3)}:${lon.toFixed(3)}:${Math.round(radiusMeters)}`;
+      const cached = nearbySectorCache.get(cacheKey);
+      if (cached && cached.expiresAt > Date.now()) {
+        return json(
+          { chunk: cached.chunk, sourceMode: 'ON_DEMAND_OSM', attribution: '© OpenStreetMap contributors', licence: 'ODbL 1.0', cached: true },
+          200,
+          { ...corsHeaders, 'Cache-Control': 'public, max-age=3600' }
+        );
+      }
+
+      const clientKey = request.headers.get('CF-Connecting-IP') ?? 'unknown-client';
+      const now = Date.now();
+      const recentHits = (nearbySectorHits.get(clientKey) ?? []).filter((time) => now - time < 60_000);
+      if (recentHits.length >= 6) {
+        return json({ error: 'SECTOR_RATE_LIMIT', message: 'Too many new map sectors requested. Try again in about a minute.' }, 429, { ...corsHeaders, 'Retry-After': '60' });
+      }
+      recentHits.push(now);
+      nearbySectorHits.set(clientKey, recentHits);
+
+      try {
+        const chunk = await fetchNearbyOsmChunk({ lat, lon, regionId, city, radiusMeters });
+        nearbySectorCache.set(cacheKey, { expiresAt: now + 60 * 60 * 1000, chunk });
+        while (nearbySectorCache.size > 48) {
+          const oldest = nearbySectorCache.keys().next().value;
+          if (oldest === undefined) break;
+          nearbySectorCache.delete(oldest);
+        }
+        return json(
+          { chunk, sourceMode: 'ON_DEMAND_OSM', attribution: '© OpenStreetMap contributors', licence: 'ODbL 1.0', cached: false },
+          200,
+          { ...corsHeaders, 'Cache-Control': 'public, max-age=3600' }
+        );
+      } catch (error) {
+        const status = error instanceof NearbyOsmChunkError ? error.status : 502;
+        const message = error instanceof Error ? error.message : 'Live OpenStreetMap sector request failed.';
+        return json({ error: 'LIVE_OSM_UNAVAILABLE', message }, status, corsHeaders);
+      }
     }
 
     // 2c. Region-specific manifest
