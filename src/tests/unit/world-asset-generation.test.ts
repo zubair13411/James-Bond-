@@ -109,6 +109,24 @@ test('Elizabeth Tower landmark GLB is generated locally with detailed PBR materi
   assert.ok(maxHeight > 98, 'Elizabeth Tower GLB should retain its roughly 99m architectural height');
 });
 
+test('Westminster Abbey GLB is generated locally with twin towers and a long Gothic nave', () => {
+  const file = path.resolve(process.cwd(), 'public/models/london-westminster-abbey.glb');
+  assert.equal(existsSync(file), true, 'pretest should generate the Westminster Abbey GLB');
+  const bytes = readFileSync(file);
+  assert.ok(bytes.length > 100_000);
+  const gltf = readGeneratedGlbJson(file);
+  assert.equal(gltf.asset.version, '2.0');
+  assert.ok(gltf.meshes.length >= 4);
+  assert.ok(gltf.materials.length >= 5);
+  assert.ok(gltf.images.length >= gltf.materials.length * 3);
+  const positions = gltf.accessors.filter((accessor) => accessor.type === 'VEC3');
+  const maxX = Math.max(...positions.map((accessor) => accessor.max?.[0] ?? 0));
+  const minX = Math.min(...positions.map((accessor) => accessor.min?.[0] ?? 0));
+  const maxY = Math.max(...positions.map((accessor) => accessor.max?.[1] ?? 0));
+  assert.ok(maxX - minX > 100, 'Abbey nave should retain its full longitudinal length');
+  assert.ok(maxY > 59, 'Abbey twin towers should retain their spire height');
+});
+
 test('Palace of Westminster GLB is generated locally with a long PBR Gothic Revival facade', () => {
   const file = path.resolve(process.cwd(), 'public/models/london-palace-of-westminster.glb');
   assert.equal(existsSync(file), true, 'pretest should generate the Palace of Westminster GLB');
@@ -224,6 +242,7 @@ test('London architectural, bedroom and street-furniture manifest entries are sa
     ['landmark-elizabeth-tower', '/models/london-elizabeth-tower.glb'],
     ['landmark-buckingham-palace', '/models/london-buckingham-palace.glb'],
     ['landmark-palace-of-westminster', '/models/london-palace-of-westminster.glb'],
+    ['landmark-westminster-abbey', '/models/london-westminster-abbey.glb'],
     ['landmark-vauxhall-headquarters', '/models/london-vauxhall-sis-headquarters.glb'],
     ['landmark-london-eye', '/models/london-eye-wheel.glb'],
     ['landmark-tower-bridge', '/models/london-tower-bridge.glb'],
