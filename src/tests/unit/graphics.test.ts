@@ -580,6 +580,29 @@ test('humanoid bone rig blends locomotion, conversational gestures, gaze and fac
   }
   assert.ok(blendedVertexCount > 0, 'joint regions must contain vertices weighted to multiple bones');
   assert.ok(jointWeightedSegmentCount >= 2, 'multiple articulated segments must receive joint blends');
+
+  // Regression: skinned meshes must share the skeleton's rig-root bind space.
+  // A per-segment center translation here is applied twice by Three.js skinning
+  // and can make heads or lower limbs jump away from their joints.
+  const primaryBones = new Set(rig.skinnedMeshes.map((mesh) => String(mesh.userData.primaryBoneName)));
+  for (const requiredBone of ['head', 'leftLeg', 'rightLeg', 'leftCalf', 'rightCalf', 'leftFoot', 'rightFoot']) {
+    assert.ok(primaryBones.has(requiredBone), `missing skinned body segment for ${requiredBone}`);
+  }
+  for (const mesh of rig.skinnedMeshes) {
+    assert.ok(mesh.position.length() < 1e-8, 'skinned segment must remain at the rig-root origin');
+    assert.ok(mesh.bindMatrix.elements.every(Number.isFinite), 'bind matrix must be finite');
+    const positions = mesh.geometry.getAttribute('position');
+    const sampleIndices = [0, Math.floor(positions.count / 2), positions.count - 1];
+    for (const vertexIndex of sampleIndices) {
+      const original = new THREE.Vector3().fromBufferAttribute(positions, vertexIndex);
+      const deformed = mesh.applyBoneTransform(vertexIndex, original.clone());
+      assert.ok(
+        deformed.distanceTo(original) < 1e-4,
+        `bind-pose skinning must preserve vertex position for ${mesh.userData.primaryBoneName}`
+      );
+    }
+  }
+
   assert.ok(rig.leftCalf.isBone);
   assert.ok(rig.rightCalf.isBone);
   assert.ok(rig.leftForearm.isBone);
