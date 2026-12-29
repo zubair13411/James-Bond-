@@ -228,7 +228,7 @@ export function MissionPanel({ missions, onUpdateStatus, onSelectChoice, onDeplo
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/95 px-6 py-10">
           <div className="w-full max-w-3xl text-center text-[#F1ECE2]">
             <div className="h-1 w-full bg-[#C6A667]/70 mb-10" />
-            <div className="text-[10px] tracking-[0.35em] uppercase text-[#C6A667]">A Project Atlas Original · Chapter {String(active.chapter).padStart(2, '0')}</div>
+            <div className="text-[10px] tracking-[0.35em] uppercase text-[#C6A667]">{GAME_BRAND.displayName} · Original Story · Chapter {String(active.chapter).padStart(2, '0')}</div>
             <h3 className="mt-5 text-4xl sm:text-6xl font-semibold" style={{ fontFamily: 'var(--font-display)' }}>{active.title}</h3>
             <p className="mt-8 text-base sm:text-xl leading-relaxed text-[#D8D1C5]" style={{ fontFamily: 'var(--font-display)' }}>{active.cinematicIntro}</p>
             <div className="mx-auto mt-8 max-w-2xl border-t border-b border-[#F1ECE2]/15 py-6 text-sm leading-7 text-[#AFA99E]">{active.briefing}</div>
