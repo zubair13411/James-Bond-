@@ -2142,7 +2142,8 @@ export class AtlasEngine {
       layout.templateId === 'cafe' ||
       layout.templateId === 'restaurant' ||
       layout.templateId === 'hotel' ||
-      layout.templateId === 'residential'
+      layout.templateId === 'residential' ||
+      layout.templateId === 'casino-lounge'
     ) {
       const curtainWidth = Math.min(0.82, featureWindowWidth * 0.22);
       const curtainHeight = featureWindowHeight + 0.16;
@@ -2323,6 +2324,53 @@ export class AtlasEngine {
       suiteCoveLight.position.set(0, h - 0.35, 0.25);
       suiteCoveLight.castShadow = false;
       this.interiorGroup.add(suiteCoveLight);
+    }
+    if (layout.templateId === 'casino-lounge') {
+      const chandelierRing = new THREE.Mesh(
+        new THREE.TorusGeometry(1.08, 0.055, 8, 40),
+        this.materials.brassAccent
+      );
+      chandelierRing.name = 'casino-lounge-chandelier-ring';
+      chandelierRing.rotation.x = Math.PI / 2;
+      chandelierRing.position.set(0, h - 0.72, 0);
+      this.interiorGroup.add(chandelierRing);
+
+      const chandelierInnerRing = new THREE.Mesh(
+        new THREE.TorusGeometry(0.55, 0.035, 8, 32),
+        this.materials.brassAccent
+      );
+      chandelierInnerRing.name = 'casino-lounge-chandelier-inner-ring';
+      chandelierInnerRing.rotation.x = Math.PI / 2;
+      chandelierInnerRing.position.set(0, h - 0.91, 0);
+      this.interiorGroup.add(chandelierInnerRing);
+
+      const bulbMaterial = new THREE.MeshStandardMaterial({
+        color: 0xffe6c2,
+        emissive: 0xffb15c,
+        emissiveIntensity: 2.2,
+        roughness: 0.22,
+      });
+      for (let index = 0; index < 8; index++) {
+        const angle = (index / 8) * Math.PI * 2;
+        const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.115, 12, 10), bulbMaterial);
+        bulb.name = `casino-lounge-chandelier-bulb-${index + 1}`;
+        bulb.position.set(Math.cos(angle) * 1.08, h - 0.83, Math.sin(angle) * 1.08);
+        this.interiorGroup.add(bulb);
+      }
+
+      const chandelierLight = new THREE.PointLight(0xffd7a4, 8.5, 15, 1.65);
+      chandelierLight.name = 'casino-lounge-chandelier-light';
+      chandelierLight.position.set(0, h - 1.05, 0);
+      chandelierLight.castShadow = false;
+      this.interiorGroup.add(chandelierLight);
+
+      for (const side of [-1, 1]) {
+        const wallLight = new THREE.PointLight(0xffc98e, 2.2, 7.5, 1.8);
+        wallLight.name = `casino-lounge-wall-light-${side}`;
+        wallLight.position.set(side * (hw - 1.05), 2.45, 0);
+        wallLight.castShadow = false;
+        this.interiorGroup.add(wallLight);
+      }
     }
 
     // Interior NPCs
