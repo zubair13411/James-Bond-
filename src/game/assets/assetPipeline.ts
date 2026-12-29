@@ -199,6 +199,8 @@ export function validateAssetManifestEntry(entry: unknown): entry is AssetManife
   if (typeof e.provenance.source !== 'string' || typeof e.provenance.author !== 'string') return false;
   if (typeof e.provenance.license !== 'string') return false;
   if (typeof e.provenance.verifiedOriginal !== 'boolean') return false;
+  const fallbackKinds = ['lamp', 'tree', 'bench', 'bollard', 'sedan', 'building', 'hotel-room', 'generic'];
+  if (typeof e.fallbackKind !== 'string' || !fallbackKinds.includes(e.fallbackKind)) return false;
   return true;
 }
 
@@ -277,7 +279,7 @@ export function createProceduralFallbackObject(entry: AssetManifestEntry): THREE
     }
     case 'tree': {
       add(new THREE.CylinderGeometry(0.18, 0.32, 4.2, 10), makeMaterial(0x49372b, 0.96), new THREE.Vector3(0, 2.1, 0));
-      const foliage = makeMaterial(0x314b35, 0.92, 0, { vertexColors: true });
+      const foliage = makeMaterial(0x314b35, 0.92, 0);
       const crowns = [
         { x: 0, y: 4.6, z: 0, r: 1.65 },
         { x: -0.92, y: 4.0, z: 0.18, r: 1.22 },
