@@ -212,6 +212,7 @@ export class AtlasEngine {
   private highDetailVehicleTemplate: THREE.Object3D | null = null;
   private highDetailBuildingTemplate: THREE.Object3D | null = null;
   private highDetailLondonLandmarkTemplate: THREE.Object3D | null = null;
+  private highDetailLondonEyeTemplate: THREE.Object3D | null = null;
   private highDetailTowerBridgeTemplate: THREE.Object3D | null = null;
   private highDetailHotelRoomTemplate: THREE.Object3D | null = null;
   private highDetailStreetLampTemplate: THREE.Object3D | null = null;
@@ -1215,6 +1216,7 @@ export class AtlasEngine {
     if (this.londonEnvironment) {
       this.exteriorGroup.add(this.londonEnvironment.group);
       this.attachPhotorealisticLondonLandmark();
+      this.attachPhotorealisticLondonEye();
       this.attachPhotorealisticTowerBridge();
     }
 
@@ -2675,6 +2677,7 @@ export class AtlasEngine {
       'vehicle-realistic-modern-sedan',
       'building-realistic-city',
       'landmark-elizabeth-tower',
+      'landmark-london-eye',
       'landmark-tower-bridge',
       'interior-hotel-room',
       'street-victorian-lamp',
@@ -2730,6 +2733,8 @@ export class AtlasEngine {
         this.highDetailBuildingTemplate = result.object;
       } else if (result.id === 'landmark-elizabeth-tower' && result.source === 'gltf') {
         this.highDetailLondonLandmarkTemplate = result.object;
+      } else if (result.id === 'landmark-london-eye' && result.source === 'gltf') {
+        this.highDetailLondonEyeTemplate = result.object;
       } else if (result.id === 'landmark-tower-bridge' && result.source === 'gltf') {
         this.highDetailTowerBridgeTemplate = result.object;
       } else if (result.id === 'interior-hotel-room') {
@@ -2744,6 +2749,7 @@ export class AtlasEngine {
     this.attachPhotorealisticNpcVisuals();
     this.attachPhotorealisticBuildingAssets();
     this.attachPhotorealisticLondonLandmark();
+    this.attachPhotorealisticLondonEye();
     this.attachPhotorealisticTowerBridge();
     this.attachPhotorealisticStreetAssets();
     this.attachPhotorealisticHotelRoom();
@@ -2847,6 +2853,29 @@ export class AtlasEngine {
     placeholder.userData.highDetailAssetMounted = true;
     placeholder.visible = false;
     this.londonEnvironment.group.add(visual);
+  }
+
+  private attachPhotorealisticLondonEye(): void {
+    if (!this.londonEnvironment || !this.highDetailLondonEyeTemplate) return;
+    const rotor = this.londonEnvironment.group.getObjectByName('london-eye-rotor') as THREE.Group | undefined;
+    if (!rotor || rotor.userData.highDetailAssetMounted) return;
+
+    // Keep the original rotor pivot and update loop. The imported GLB contains
+    // only the wheel/spokes/capsules, so it rotates with the existing motor
+    // while the procedural support legs and boarding platform remain static.
+    const visual = cloneSkinnedScene(this.highDetailLondonEyeTemplate) as THREE.Group;
+    visual.name = 'high-detail-london-eye-wheel';
+    visual.position.set(0, 0, 0);
+    visual.rotation.set(0, 0, 0);
+    visual.scale.set(1, 1, 1);
+    visual.userData.assetId = 'landmark-london-eye';
+    visual.userData.assetSource = 'generated-original-glb';
+    visual.userData.visualFidelity = 'imported-pbr-glb';
+    rotor.children.slice().forEach((child) => {
+      child.visible = false;
+    });
+    rotor.add(visual);
+    rotor.userData.highDetailAssetMounted = true;
   }
 
   private attachPhotorealisticTowerBridge(): void {
