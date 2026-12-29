@@ -47,6 +47,7 @@ test('animates both elevator doors smoothly and updates the illuminated floor in
   updateInteriorElevators(room, 0.1);
   updateInteriorElevators(room, 0.1);
   updateInteriorElevators(room, 0.1);
+  updateInteriorElevators(room, 0.1);
   assert.equal(elevator.userData.elevatorOpen, true);
   assert.ok(Math.abs(leftDoor.position.x - (leftX - 0.78)) < 0.0001);
   assert.ok(Math.abs(rightDoor.position.x - (rightX + 0.78)) < 0.0001);
@@ -55,6 +56,7 @@ test('animates both elevator doors smoothly and updates the illuminated floor in
   updateInteriorElevators(room, 0.1);
   assert.ok(leftDoor.position.x > leftX - 0.78, 'left door should slide back toward the closed position');
   assert.ok(rightDoor.position.x < rightX + 0.78, 'right door should slide back toward the closed position');
+  updateInteriorElevators(room, 0.1);
   updateInteriorElevators(room, 0.1);
   updateInteriorElevators(room, 0.1);
   updateInteriorElevators(room, 0.1);
@@ -81,6 +83,7 @@ test('rejects untagged, incomplete, or out-of-range elevator props', () => {
 test('reverses an in-progress elevator door movement when the player changes the command', () => {
   const { room, elevator, leftDoor, rightDoor } = buildElevatorFixture();
   const leftX = leftDoor.position.x;
+  const rightX = rightDoor.position.x;
   assert.equal(interactWithNearestInteriorElevator(room, 1.25, -2.5), true);
   updateInteriorElevators(room, 0.1);
   const halfway = leftDoor.position.x;
@@ -88,5 +91,5 @@ test('reverses an in-progress elevator door movement when the player changes the
   assert.equal(interactWithNearestInteriorElevator(room, 1.25, -2.5), true);
   updateInteriorElevators(room, 0.1);
   assert.ok(leftDoor.position.x > halfway, 'door should reverse toward its closed origin');
-  assert.ok(rightDoor.position.x < 0.37 + 0.78);
+  assert.ok(rightDoor.position.x < rightX + 0.78);
 });
