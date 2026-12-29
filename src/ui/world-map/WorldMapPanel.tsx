@@ -2,7 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import * as maplibregl from 'maplibre-gl';
 import { Protocol } from 'pmtiles';
 import { X, Search, Bookmark, Navigation, Layers } from 'lucide-react';
-import type { MapBookmark, RegionId, StreamChunkState, UkSettlement } from '../../shared/types/atlas';
+import type { MapBookmark, RegionId, StreamChunkState } from '../../shared/types/atlas';
+import type { WorldSectorLocation } from '../../geospatial/worldDataProvider';
 import { ALL_CHUNKS_LIST, UK_SETTLEMENTS, WORLD_MANIFEST } from '../../geospatial/worldRegistry';
 import { buildRegionAvailabilityTree } from '../../geospatial/regionAvailability';
 import { fetchPublishedWorldManifest } from '../../backend/api/cloudSaveClient';
@@ -39,7 +40,7 @@ interface WorldMapPanelProps {
   bookmarks: MapBookmark[];
   onAddBookmark: (b: MapBookmark) => void;
   onDeployChunk: (chunkId: string) => void;
-  onDeploySettlement: (settlement: UkSettlement) => void;
+  onDeploySettlement: (settlement: WorldSectorLocation) => void;
   onClose: () => void;
 }
 
@@ -64,6 +65,24 @@ interface SimpleFeature {
     | { type: 'Point'; coordinates: [number, number] }
     | { type: 'LineString'; coordinates: Array<[number, number]> }
     | { type: 'Polygon'; coordinates: Array<Array<[number, number]>> };
+}
+
+function pointInsideOutline(lon: number, lat: number, outline: Array<[number, number]>): boolean {
+  let inside = false;
+  for (let i = 0, j = outline.length - 1; i < outline.length; j = i++) {
+    const [xi, yi] = outline[i];
+    const [xj, yj] = outline[j];
+    const crosses = (yi > lat) !== (yj > lat) &&
+      lon < ((xj - xi) * (lat - yi)) / ((yj - yi) || 1e-9) + xi;
+    if (crosses) inside = !inside;
+  }
+  return inside;
+}
+
+function resolveMapRegion(lon: number, lat: number): RegionId | null {
+  if (pointInsideOutline(lon, lat, SCOTLAND_OUTLINE)) return 'scotland';
+  if (pointInsideOutline(lon, lat, ENGLAND_OUTLINE)) return 'england';
+  return null;
 }
 
 function buildChunkGeoJson() {
@@ -199,6 +218,7 @@ export function WorldMapPanel({
     lat: playerLat,
     lon: playerLon,
   });
+  const [selectedMapArea, setSelectedMapArea] = useState<WorldSectorLocation | null>(null);
   const [zoomLevel, setZoomLevel] = useState(5.6);
   const [layers, setLayers] = useState({
     settlements: true,
@@ -453,6 +473,22 @@ export function WorldMapPanel({
 
       map.on('mousemove', (e: maplibregl.MapMouseEvent) => {
         setCursorCoords({ lat: e.lngLat.lat, lon: e.lngLat.lng });
+      });
+      map.on('click', (e: maplibregl.MapMouseEvent) => {
+        const lat = Number(e.lngLat.lat.toFixed(5));
+        const lon = Number(e.lngLat.lng.toFixed(5));
+        const region = resolveMapRegion(lon, lat);
+        if (!region) {
+          setSelectedMapArea(null);
+          return;
+        }
+        setSelectedMapArea({
+          id: `map-${Math.round(lat * 1000)}-${Math.round(lon * 1000)}`,
+          name: 'Selected map location',
+          region,
+          lat,
+          lon,
+        });
       });
 
       map.on('zoom', () => {
@@ -742,6 +778,25 @@ export function WorldMapPanel({
             </div>
             <div className="mt-2 max-h-40 overflow-y-auto atlas-scroll divide-y divide-[#F1ECE2]/8 border border-[#F1ECE2]/10 bg-[#0B0D11]">
               <div className="px-3 py-2 text-[10px] text-[#8F8A7F]">{UK_SETTLEMENTS.settlements.length} indexed markers · LOAD AREA fetches a live local OSM sector, not a full city download.</div>
+              <div className="px-3 py-2 border-t border-[#F1ECE2]/8">
+                <div className="text-[10px] text-[#8F8A7F] mb-1">You can also click anywhere inside the England or Scotland outline to choose an unindexed location.</div>
+                {selectedMapArea ? (
+                  <div className="flex items-center gap-2">
+                    <div className="flex-1 min-w-0 text-[10px] text-[#DFC389] truncate">
+                      {selectedMapArea.region.toUpperCase()} · {selectedMapArea.lat.toFixed(4)}, {selectedMapArea.lon.toFixed(4)}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => onDeploySettlement(selectedMapArea)}
+                      className="shrink-0 border border-[#C6A667]/55 bg-[#C6A667]/15 px-2 py-1.5 text-[9px] text-[#DFC389] hover:bg-[#C6A667]/25 cursor-pointer"
+                    >
+                      LOAD SELECTED AREA
+                    </button>
+                  </div>
+                ) : (
+                  <div className="text-[10px] text-[#8F8A7F]">No custom location selected.</div>
+                )}
+              </div>
               {searchResults.map((s) => (
                 <div key={s.id} className="flex items-center gap-2 px-2 py-2 hover:bg-[#181B21]">
                   <button
