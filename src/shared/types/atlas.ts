@@ -238,10 +238,17 @@ export type MissionStatus =
   | 'completed'
   | 'expired';
 
+export type MissionTrigger =
+  | 'arrive-chunk'
+  | 'enter-building'
+  | 'talk-npc';
+
 export interface MissionObjective {
   id: string;
   label: string;
   completed: boolean;
+  trigger?: MissionTrigger;
+  targetId?: string;
 }
 
 export interface MissionRecord {
@@ -254,6 +261,10 @@ export interface MissionRecord {
   priority: 'standard' | 'high' | 'urgent';
   briefing: string;
   context: string;
+  chapter: number;
+  cinematicIntro: string;
+  debrief: string;
+  prerequisiteMissionId?: string;
   status: MissionStatus;
   objectives: MissionObjective[];
   updatedAt: string;
