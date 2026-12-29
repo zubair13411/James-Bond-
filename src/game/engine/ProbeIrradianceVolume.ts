@@ -113,8 +113,6 @@ function packProbeSHAtlas(
   const scotland = chunk.regionId === 'scotland';
   const groundTint = scotland ? new THREE.Color(0.22, 0.27, 0.24) : new THREE.Color(0.28, 0.23, 0.18);
   const skyTint = scotland ? new THREE.Color(0.42, 0.49, 0.58) : new THREE.Color(0.52, 0.57, 0.63);
-  const halfSize = new THREE.Vector3(width, CITY_IRRADIANCE_PROBE_LAYOUT.height, depth).multiplyScalar(0.5);
-  const centerY = CITY_IRRADIANCE_PROBE_LAYOUT.height * 0.5;
 
   const writeTexel = (slot: number, x: number, y: number, z: number, rgba: readonly [number, number, number, number]) => {
     const atlasZ = slot * (resolutionZ + 2) + z + 1;
@@ -182,8 +180,6 @@ function packProbeSHAtlas(
           writeTexel(slot, ix, iy, iz, rgba);
         }
       }
-      const first = values[iy * resolutionZ * resolutionX];
-      const last = values[(iy * resolutionZ + resolutionZ - 1) * resolutionX + (resolutionX - 1)];
       const firstOffset = ((slot * (resolutionZ + 2) * resolutionY + iy) * resolutionX) * 4;
       const lastOffset = (((slot * (resolutionZ + 2) + resolutionZ + 1) * resolutionY + iy) * resolutionX) * 4;
       for (let ix = 0; ix < resolutionX; ix++) {
@@ -194,13 +190,14 @@ function packProbeSHAtlas(
         data[fi] = f[0]; data[fi + 1] = f[1]; data[fi + 2] = f[2]; data[fi + 3] = f[3];
         data[li] = l[0]; data[li + 1] = l[1]; data[li + 2] = l[2]; data[li + 3] = l[3];
       }
-      void first; void last;
     }
   }
 
-  const texture = new THREE.Data3DTexture(data, resolutionX, resolutionY, atlasDepth);
+  const halfData = new Uint16Array(data.length);
+  for (let i = 0; i < data.length; i++) halfData[i] = THREE.DataUtils.toHalfFloat(data[i]);
+  const texture = new THREE.Data3DTexture(halfData, resolutionX, resolutionY, atlasDepth);
   texture.format = THREE.RGBAFormat;
-  texture.type = THREE.FloatType;
+  texture.type = THREE.HalfFloatType;
   texture.colorSpace = THREE.NoColorSpace;
   texture.minFilter = THREE.LinearFilter;
   texture.magFilter = THREE.LinearFilter;
@@ -210,7 +207,6 @@ function packProbeSHAtlas(
   texture.unpackAlignment = 1;
   texture.generateMipmaps = false;
   texture.needsUpdate = true;
-  void halfSize; void centerY;
   return texture;
 }
 
