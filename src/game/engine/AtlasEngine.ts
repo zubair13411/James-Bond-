@@ -3326,7 +3326,7 @@ export class AtlasEngine {
           visual = null;
         }
 
-        const useHighDetailVisual = selected && Boolean(visual) && distance > 90;
+        const useHighDetailVisual = selected && Boolean(visual) && distance >= 90;
         if (visual) visual.visible = useHighDetailVisual;
 
         for (const source of entry.record.sourceObjects) {
