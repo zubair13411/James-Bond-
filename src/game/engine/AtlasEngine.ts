@@ -2918,7 +2918,7 @@ export class AtlasEngine {
   }
 
   private attachPhotorealisticHotelRoom(): void {
-    if (!this.activeInterior || this.activeInterior.layout.templateId !== 'residential') return;
+    if (!this.activeInterior || !['hotel', 'residential'].includes(this.activeInterior.layout.templateId)) return;
     if (!this.highDetailHotelRoomTemplate || this.activeInteriorHotelVisual) return;
 
     const bed = this.activeInterior.layout.props.find((prop) => prop.kind === 'bed');
