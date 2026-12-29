@@ -225,9 +225,11 @@ export class AtlasEngine {
   private highDetailNationalGalleryTemplate: THREE.Object3D | null = null;
   private highDetailTowerBridgeTemplate: THREE.Object3D | null = null;
   private highDetailHotelRoomTemplate: THREE.Object3D | null = null;
+  private highDetailHotelLobbyTemplate: THREE.Object3D | null = null;
   private highDetailStreetLampTemplate: THREE.Object3D | null = null;
   private highDetailParkBenchTemplate: THREE.Object3D | null = null;
   private activeInteriorHotelVisual: THREE.Group | null = null;
+  private activeInteriorHotelLobbyVisual: THREE.Group | null = null;
   private streetVisualBatches: Array<{
     chunkGroup: THREE.Group;
     streetGroup: THREE.Group;
@@ -1159,6 +1161,7 @@ export class AtlasEngine {
     this.clearCharacterAnimationRuntimes();
     this.disposeGroupChildren(this.interiorGroup);
     this.activeInteriorHotelVisual = null;
+    this.activeInteriorHotelLobbyVisual = null;
     this.activeChunk = chunk;
     this.worldOrigin = { lat: chunk.origin.lat, lon: chunk.origin.lon };
     this.londonEnvironment?.dispose();
@@ -2378,6 +2381,9 @@ export class AtlasEngine {
       if ((layout.templateId === 'residential' || layout.templateId === 'hotel') && prop.kind === 'bed') {
         visual.name = 'procedural-hotel-bed-placeholder';
       }
+      if (layout.templateId === 'hotel' && prop.kind === 'reception') {
+        visual.name = 'procedural-hotel-reception-placeholder';
+      }
       this.interiorGroup.add(visual);
     }
 
@@ -2485,6 +2491,7 @@ export class AtlasEngine {
 
     this.activeInterior = { building, layout, returnX, returnZ };
     this.attachPhotorealisticHotelRoom();
+    this.attachPhotorealisticHotelLobby();
     this.exteriorGroup.visible = false;
     this.vehicleLayerGroup.visible = false;
     if (this.irradianceVolume) this.irradianceVolume.grid.visible = false;
@@ -2830,6 +2837,7 @@ export class AtlasEngine {
       'landmark-london-eye',
       'landmark-tower-bridge',
       'interior-hotel-room',
+      'interior-hotel-lobby',
       'street-victorian-lamp',
       'street-park-bench',
     ] as const;
@@ -2907,6 +2915,8 @@ export class AtlasEngine {
         this.highDetailTowerBridgeTemplate = result.object;
       } else if (result.id === 'interior-hotel-room') {
         this.highDetailHotelRoomTemplate = result.object;
+      } else if (result.id === 'interior-hotel-lobby' && result.source === 'gltf') {
+        this.highDetailHotelLobbyTemplate = result.object;
       } else if (result.id === 'street-victorian-lamp') {
         this.highDetailStreetLampTemplate = result.object;
       } else if (result.id === 'street-park-bench') {
@@ -2927,6 +2937,7 @@ export class AtlasEngine {
     this.attachPhotorealisticTowerBridge();
     this.attachPhotorealisticStreetAssets();
     this.attachPhotorealisticHotelRoom();
+    this.attachPhotorealisticHotelLobby();
     for (const vehicle of this.vehicleRegistry.getAllVehicles()) {
       this.ensureFarVehicleVisual(vehicle);
     }
@@ -3331,6 +3342,32 @@ export class AtlasEngine {
     const placeholder = this.interiorGroup.getObjectByName('procedural-hotel-bed-placeholder');
     if (placeholder) placeholder.visible = false;
     this.activeInteriorHotelVisual = visual;
+    this.interiorGroup.add(visual);
+  }
+
+  private attachPhotorealisticHotelLobby(): void {
+    if (!this.activeInterior || this.activeInterior.layout.templateId !== 'hotel') return;
+    if (!this.highDetailHotelLobbyTemplate || this.activeInteriorHotelLobbyVisual) return;
+
+    const layout = this.activeInterior.layout;
+    if (!layout.props.some((prop) => prop.kind === 'reception')) return;
+
+    // The authored lobby set occupies the front public zone. The existing
+    // procedural guest bedroom remains separate at the rear of this room.
+    const visual = this.createNormalizedAssetVisual(this.highDetailHotelLobbyTemplate, 3.45);
+    if (visual.children.length === 0) return;
+    visual.name = 'high-detail-london-hotel-lobby-set';
+    visual.position.set(-0.45, 0, -layout.depth * 0.5 + 3.2);
+    visual.traverse((node) => {
+      const mesh = node as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      mesh.castShadow = !this.isSoftwareGl && this.settings.shadowQuality !== 'off';
+      mesh.receiveShadow = true;
+    });
+
+    const placeholder = this.interiorGroup.getObjectByName('procedural-hotel-reception-placeholder');
+    if (placeholder) placeholder.visible = false;
+    this.activeInteriorHotelLobbyVisual = visual;
     this.interiorGroup.add(visual);
   }
 
