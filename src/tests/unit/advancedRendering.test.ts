@@ -13,6 +13,11 @@ import {
   disposeHumanRig,
   solveTwoBoneArmIK,
 } from '../../game/world/models';
+import { VehicleRegistryManager } from '../../game/vehicle/vehicleManager';
+import {
+  createArticulatedVehicleRig,
+  disposeVehicleRig,
+} from '../../game/vehicle/vehicleModels';
 
 test('city irradiance volume is configured for exactly 45,000 spatial probes', () => {
   const layout = CITY_IRRADIANCE_PROBE_LAYOUT;
@@ -56,22 +61,33 @@ test('screen velocity converts current/previous NDC positions into half-range mo
   assert.deepEqual(computeScreenVelocity([0.1, 0.2], [0.1, 0.2]), [0, 0]);
 });
 
-test('two-bone hand IK reaches a nearby vehicle handle target using the animated wrist anchor', () => {
-  const rig = createHumanRig({
+test('left-hand two-bone IK reaches the actual right-hand-drive door handle', () => {
+  const registry = new VehicleRegistryManager();
+  const vehicle = registry.ensurePlayerSedan('ik-test', 0, 0, 0, false);
+  const vehicleRig = createArticulatedVehicleRig(vehicle);
+  const characterRig = createHumanRig({
     coatColor: 0x27313d,
     trouserColor: 0x17191d,
     skinColor: 0xc79f83,
     hairColor: 0x29221d,
   });
+
   try {
-    rig.root.updateMatrixWorld(true);
-    const wrist = new THREE.Vector3(0, -0.29, 0).applyMatrix4(rig.rightForearm.matrixWorld);
-    // Move the handle a little upward and forward from the relaxed wrist position.
-    const target = wrist.clone().add(new THREE.Vector3(0.018, 0.025, -0.012));
-    const result = solveTwoBoneArmIK(rig, target, 'right', 1);
+    vehicleRig.root.position.set(vehicle.x, vehicle.y, vehicle.z);
+    vehicleRig.root.rotation.y = vehicle.yaw;
+    // Stand outside the vehicle's right-hand-drive door. The left shoulder is
+    // the near-side shoulder from this approach and can naturally reach inward.
+    characterRig.root.position.set(1.22, 0, 0.06);
+    characterRig.root.rotation.y = 0;
+    vehicleRig.root.updateMatrixWorld(true);
+    characterRig.root.updateMatrixWorld(true);
+
+    const handleWorld = vehicleRig.driverDoorHandle.getWorldPosition(new THREE.Vector3());
+    const result = solveTwoBoneArmIK(characterRig, handleWorld, 'left', 1);
     assert.equal(result.reachable, true);
-    assert.ok(result.handErrorMeters < 0.035, `wrist error was ${result.handErrorMeters.toFixed(4)}m`);
+    assert.ok(result.handErrorMeters < 0.035, `wrist-to-handle error was ${result.handErrorMeters.toFixed(4)}m`);
   } finally {
-    disposeHumanRig(rig);
+    disposeVehicleRig(vehicleRig);
+    disposeHumanRig(characterRig);
   }
 });
