@@ -1,6 +1,6 @@
 # JAMES BOND — World Coverage Report (Phase 02.3)
 
-Updated: 2026-12-27
+Updated: 2026-12-29 (Living World Phase F)
 
 ## 1. Honest Coverage Summary
 
@@ -9,10 +9,10 @@ Updated: 2026-12-27
 | Full Geofabrik PBF Source | England (`47` county extracts discovered) | `PROCESSING ENVIRONMENT REQUIRED` | `0 / 47` processed. Full extract metadata verified remotely (`1,731,006,955` bytes, MD5 `23f49c16a60ddfec8998d6ee92886cf9`). Not downloaded or tiled in this container (`osmium`/`tippecanoe`/`docker` unavailable, 4 GB RAM). Windows scripts ready under `scripts/windows/`. |
 | Full Geofabrik PBF Source | Scotland (`5` bbox bands defined) | `PROCESSING ENVIRONMENT REQUIRED` | `0 / 5` processed. Full extract metadata verified remotely (`332,343,833` bytes, MD5 `6ce0d35b80c0340680238f5d9739cb69`). Not downloaded or tiled in this container. |
 | Full-Country PMTiles v3 Archives | England & Scotland | `DATA IMPORT REQUIRED` | Dynamic MapLibre inspector (`src/geospatial/pmtilesMetadata.ts`) wired to read real `vector_layers`; falls back honestly to `SAMPLE OSM MODE` until archives are produced and registered. |
-| UK Settlements Directory | England & Scotland | `IMPLEMENTED AND VERIFIED` | 745 fetched records (519 England, 226 Scotland); top 260 bundled in `src/geospatial/data/uk_settlements.json` and searchable in World Map. |
+| UK Settlements Directory | England & Scotland | `INDEXED + ON-DEMAND SECTORS` | Source directory contains 745 settlement records (519 England, 226 Scotland); 260 markers are bundled and searchable. A new map-click action can request a live local OSM sector at any point inside the current England/Scotland outlines. |
 | Multi-District Real OSM Chunks | 8 districts (5 England, 3 Scotland) | `IMPLEMENTED AND VERIFIED` | Real Overpass OSM footprints, roads, railways, green areas, water features, and POIs bundled for testing, streaming, and regression. |
-| Procedural Building Interiors | 7 templates | `IMPLEMENTED AND VERIFIED` | Fictional procedural layouts generated from real OSM footprints. Clear in-game disclaimer shown upon entry. |
-| Real-World DEM Elevation | England & Scotland | `NOT IMPLEMENTED` | Honest contract defined in `src/geospatial/terrain/demInterface.ts` (`available: false`). World remains flat until real DEM tiles are imported to R2. |
+| Procedural Building Interiors | 7 templates | `IMPLEMENTED + CITY-AWARE` | Fictional procedural layouts generated from real OSM footprints. Phase F adds regional palettes and deterministic décor. Clear in-game disclaimer remains shown upon entry; layouts are not surveyed floor plans. |
+| Real-World DEM Elevation | On-demand local sectors | `ON-DEMAND, OPTIONAL` | Live sectors request a 10×10 elevation sample grid from OpenTopoData (EU-DEM 25m, SRTM 30m fallback), then create a subdivided terrain mesh. Road/building plots are flattened to the existing gameplay plane. If the external DEM provider is unavailable, the sector still loads with flat ground. Bundled eight sample chunks still have no baked DEM, and no full-country terrain archive is published. |
 
 ## 2. Exact Verified District Counts
 
@@ -47,3 +47,41 @@ Real geographic overlap between `england-london-whitehall` and `england-london-t
 ## 4. Attribution & Licensing
 
 All geographic source data derives from © OpenStreetMap contributors, licensed under ODbL 1.0 (`https://www.openstreetmap.org/copyright`). Building heights without explicit OSM `height`/`building:levels` tags are flagged `heightEstimated: true`. All interiors are fictional procedural layouts generated from OSM footprints.
+
+## 5. Living World Phase F — Delivered System and Remaining Boundaries
+
+### On-demand playable geography
+- World Map search now offers **LOAD AREA** for any indexed settlement.
+- The map also supports clicking any point inside the England or Scotland outlines and loading a live local sector there; this is not limited to the 260 bundled settlement markers.
+- Worker route: `GET /api/world/nearby?lat=…&lon=…&region=…&city=…&radius=320`.
+- The sector query is bounded to a 220–420 m radius setting, caps the Overpass payload at 5.5 MB and 5,500 elements, validates Great Britain coordinates, and rate-limits uncached requests per client.
+- OSM buildings, roads, railways, green spaces and selected place nodes are converted into the canonical `WorldChunkData` schema and validated before loading.
+- Successful sectors are cached in Worker isolate memory for up to one hour (maximum 48 cached sectors per isolate). This is an opportunistic cache, not persistent national storage.
+
+### Terrain for live sectors
+- A 10×10 elevation grid (100 sample locations per sector) is requested from OpenTopoData using EU-DEM 25m with SRTM 30m fallback.
+- The grid is interpolated into a 37×37 vertex terrain mesh. Real OSM road and building plots are flattened to the existing gameplay plane so current navigation and collision systems remain aligned; undeveloped areas retain relief.
+- Actual dataset labels are recorded. The documented ±7 m vertical accuracy is attached only when all returned samples are EU-DEM; fallback SRTM samples do not inherit that figure.
+- DEM request failure is non-fatal: the OSM sector remains playable with the flat-ground fallback.
+- Public-service availability and quotas are external dependencies; this is not a baked or guaranteed national DEM archive.
+
+### Distinct city identities
+- City profiles now cover London, Edinburgh, Manchester, Glasgow, York, Bourton-on-the-Water/Cotswolds and Inverness, plus regional English/Scottish fallbacks.
+- The profiles affect facade and roof palettes, planting species, public-furniture budgets, pedestrian density, local names and occupations, greetings, and interior colour/décor.
+- Tree canopies use four instanced silhouettes: plane, conifer, birch and ornamental.
+- Traffic variety includes a distinct articulated service-van body in addition to sedans, hatchbacks and black cabs.
+
+### What is still not full-country or photogrammetric content
+- The original eight bundled OSM districts remain the only prepackaged 3D chunks. New areas are fetched on demand as bounded local sectors around a chosen coordinate.
+- The 47 England Geofabrik extracts and 5 Scotland bands are not yet processed into full-country PMTiles; R2 is not provisioned for publishing a national archive.
+- Live sector interiors are still fictional procedural layouts based on building footprints, not verified real-world floorplans.
+- Facades and props use procedural geometry and material palettes, not full photogrammetry or scanned asset libraries.
+- There is no persistent cache of all fetched local sectors and no guarantee that the public Overpass/DEM services will always respond.
+- Visual gameplay QA still requires a real WebGL-capable browser. CI verifies code, unit tests and production build, but does not prove GPU rendering on every device.
+
+## 6. Source and service notes
+
+- OpenStreetMap contributors: https://www.openstreetmap.org/copyright (ODbL 1.0).
+- OpenTopoData API docs: https://github.com/ajnisbet/opentopodata/blob/master/docs/api.md.
+- OpenTopoData EU-DEM dataset notes: https://github.com/ajnisbet/opentopodata/blob/master/docs/datasets/eudem.md.
+- Ordnance Survey OS Terrain 50 remains the authoritative open Great Britain DTM option for a future self-hosted national terrain package. It has full Great Britain coverage, 50 m grid spacing and Open Government Licence terms: https://osdatahub.os.uk/downloads/open/Terrain50.
