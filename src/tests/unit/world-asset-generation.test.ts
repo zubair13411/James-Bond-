@@ -311,6 +311,42 @@ test('original London street-lamp and park-bench GLBs are generated locally with
 });
 
 
+test('Project Atlas modern traffic sedan is a valid self-contained PBR GLB with a complete road-car silhouette', () => {
+  const file = path.resolve(process.cwd(), 'public/models/project-atlas-modern-sedan.glb');
+  assert.equal(existsSync(file), true, 'pretest should generate the original traffic sedan GLB');
+  const bytes = readFileSync(file);
+  assert.ok(bytes.length > 60_000, 'vehicle asset should contain geometry and embedded PBR maps');
+  const gltf = readGeneratedGlbJson(file);
+  assert.equal(gltf.asset.version, '2.0');
+  assert.ok(gltf.meshes.length >= 6);
+  assert.ok(gltf.materials.length >= 7);
+  assert.equal(gltf.nodes[0].children.length, gltf.meshes.length);
+  assert.ok(gltf.images.length >= gltf.materials.length * 3);
+  assert.ok(gltf.materials.every((material) =>
+    material.pbrMetallicRoughness?.baseColorTexture &&
+    material.pbrMetallicRoughness?.metallicRoughnessTexture &&
+    material.normalTexture
+  ));
+  const positionAccessors = gltf.accessors.filter((accessor) => accessor.type === 'VEC3');
+  const minX = Math.min(...positionAccessors.map((accessor) => accessor.min?.[0] ?? 0));
+  const maxX = Math.max(...positionAccessors.map((accessor) => accessor.max?.[0] ?? 0));
+  const minY = Math.min(...positionAccessors.map((accessor) => accessor.min?.[1] ?? 0));
+  const maxY = Math.max(...positionAccessors.map((accessor) => accessor.max?.[1] ?? 0));
+  const minZ = Math.min(...positionAccessors.map((accessor) => accessor.min?.[2] ?? 0));
+  const maxZ = Math.max(...positionAccessors.map((accessor) => accessor.max?.[2] ?? 0));
+  assert.ok(maxX - minX > 2.05 && maxX - minX < 2.4, 'vehicle should preserve a roughly 2.2m width');
+  assert.ok(maxY - minY > 1.45 && maxY - minY < 1.8, 'vehicle should preserve a low executive-car roofline');
+  assert.ok(maxZ - minZ > 4.4 && maxZ - minZ < 4.7, 'vehicle should preserve its 4.5m road-car length');
+});
+
+test('runtime GLB manifest URLs are same-origin or intentionally procedural', () => {
+  const external = DEFAULT_ASSET_MANIFEST.filter((asset) =>
+    typeof asset.url === 'string' && !asset.url.startsWith('/')
+  );
+  assert.deepEqual(external.map((asset) => asset.id), [],
+    'runtime GLB loads must not depend on third-party CDN CORS or availability');
+});
+
 test('London architectural, bedroom and street-furniture manifest entries are same-origin assets', () => {
   const expected = new Map([
     ['building-realistic-city', '/models/london-luxury-hotel.glb'],
@@ -319,6 +355,7 @@ test('London architectural, bedroom and street-furniture manifest entries are sa
     ['building-retail-storefront', '/models/london-retail-storefront.glb'],
     ['landmark-elizabeth-tower', '/models/london-elizabeth-tower.glb'],
     ['transport-thames-passenger-boat', '/models/london-thames-passenger-boat.glb'],
+    ['vehicle-realistic-modern-sedan', '/models/project-atlas-modern-sedan.glb'],
     ['landmark-buckingham-palace', '/models/london-buckingham-palace.glb'],
     ['landmark-palace-of-westminster', '/models/london-palace-of-westminster.glb'],
     ['landmark-national-gallery', '/models/london-national-gallery.glb'],
