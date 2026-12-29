@@ -1221,6 +1221,8 @@ export class AtlasEngine {
       this.exteriorGroup.add(this.londonEnvironment.group);
       this.attachPhotorealisticLondonLandmark();
       this.attachPhotorealisticBuckinghamPalace();
+      this.attachPhotorealisticWestminsterPalace();
+      this.attachPhotorealisticWestminsterAbbey();
       this.attachPhotorealisticVauxhallHeadquarters();
       this.attachPhotorealisticLondonEye();
       this.attachPhotorealisticTowerBridge();
