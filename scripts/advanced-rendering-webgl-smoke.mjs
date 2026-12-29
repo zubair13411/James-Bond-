@@ -99,9 +99,47 @@ try {
   }
 
   diagnostics.httpStatus = response?.status() ?? null;
+  diagnostics.titleScreen = snapshot;
+
+  // Enter the actual 3D world so the custom post-processing shaders execute
+  // against streamed buildings, street surfaces, the player and live vehicles.
+  const newGame = page.getByText('New Game', { exact: true }).first();
+  if (await newGame.count()) {
+    await newGame.click({ timeout: 12000 });
+    await page.waitForTimeout(18000);
+  }
+
+  snapshot = await page.evaluate(() => {
+    const canvas = document.querySelector('canvas');
+    let gl = null;
+    let webgl2 = false;
+    try {
+      if (canvas) {
+        gl = canvas.getContext('webgl2');
+        webgl2 = Boolean(gl && gl instanceof WebGL2RenderingContext);
+      }
+    } catch (error) {}
+    const debug = gl?.getExtension('WEBGL_debug_renderer_info');
+    return {
+      title: document.title,
+      bodyText: (document.body?.innerText || '').slice(0, 1600),
+      canvasCount: document.querySelectorAll('canvas').length,
+      canvasSize: canvas
+        ? { width: canvas.width, height: canvas.height, cssWidth: canvas.clientWidth, cssHeight: canvas.clientHeight }
+        : null,
+      webgl2,
+      glVersion: gl?.getParameter(gl.VERSION) || null,
+      glRenderer: gl && debug ? gl.getParameter(debug.UNMASKED_RENDERER_WEBGL) : null,
+      maxTextureSize: gl?.getParameter(gl.MAX_TEXTURE_SIZE) || null,
+      contextLost: gl ? gl.isContextLost() : null,
+      glErrors: gl
+        ? Array.from({ length: 8 }, () => gl.getError()).filter((code) => code !== gl.NO_ERROR)
+        : [],
+    };
+  });
+
   diagnostics.page = snapshot;
-  await page.waitForTimeout(8000);
-  diagnostics.consoleErrors = diagnostics.consoleErrors.slice(0, 40);
+  diagnostics.consoleErrors = diagnostics.consoleErrors.slice(0, 60);
   diagnostics.pageErrors = diagnostics.pageErrors.slice(0, 40);
   diagnostics.requestFailures = diagnostics.requestFailures.slice(0, 40);
 
