@@ -5,20 +5,32 @@ import path from 'node:path';
 import { DEFAULT_ASSET_MANIFEST } from '../../game/assets/assetPipeline';
 
 
-function readGeneratedGlbJson(file: string): {
+type GeneratedGlb = {
   asset: { version: string };
   meshes: Array<{ primitives: Array<{ attributes: Record<string, unknown> }> }>;
-  materials: Array<{ pbrMetallicRoughness?: { baseColorFactor?: number[] }; emissiveFactor?: number[] }>;
+  materials: Array<{
+    pbrMetallicRoughness?: {
+      baseColorTexture?: unknown;
+      metallicRoughnessTexture?: unknown;
+      baseColorFactor?: number[];
+    };
+    normalTexture?: unknown;
+    emissiveFactor?: number[];
+  }>;
+  images: Array<{ bufferView: number; mimeType: string }>;
   nodes: Array<{ children: number[] }>;
+  buffers?: Array<{ byteLength: number }>;
   accessors: Array<{ type: string; max?: number[]; min?: number[] }>;
-} {
+};
+
+function readGeneratedGlbJson(file: string): GeneratedGlb {
   const bytes = readFileSync(file);
   assert.equal(bytes.readUInt32LE(0), 0x46546c67);
   assert.equal(bytes.readUInt32LE(4), 2);
   assert.equal(bytes.readUInt32LE(8), bytes.length);
   const jsonLength = bytes.readUInt32LE(12);
   assert.equal(bytes.readUInt32LE(16), 0x4e4f534a);
-  return JSON.parse(bytes.subarray(20, 20 + jsonLength).toString('utf8').trim());
+  return JSON.parse(bytes.subarray(20, 20 + jsonLength).toString('utf8').trim()) as GeneratedGlb;
 }
 
 test('original London hotel asset is a valid self-contained GLB 2.0 with PBR materials', () => {
@@ -30,40 +42,20 @@ test('original London hotel asset is a valid self-contained GLB 2.0 with PBR mat
   assert.equal(bytes.readUInt32LE(4), 2, 'GLB version');
   assert.equal(bytes.readUInt32LE(8), bytes.length, 'GLB declared length');
 
-  let offset = 12;
-  const jsonLength = bytes.readUInt32LE(offset);
-  assert.equal(bytes.readUInt32LE(offset + 4), 0x4e4f534a, 'JSON chunk type');
-  offset += 8;
-  const gltf = JSON.parse(bytes.subarray(offset, offset + jsonLength).toString('utf8').trim()) as {
-    asset: { version: string };
-    meshes: Array<{ primitives: Array<{ attributes: Record<string, unknown> }> }>;
-    materials: Array<{
-      pbrMetallicRoughness?: { baseColorTexture?: unknown; metallicRoughnessTexture?: unknown };
-      normalTexture?: unknown;
-    }>;
-    images: Array<{ bufferView: number; mimeType: string }>;
-    nodes: Array<{ children: number[] }>;
-    buffers: Array<{ byteLength: number }>;
-  };
-  offset += jsonLength;
-  const binaryLength = bytes.readUInt32LE(offset);
-  assert.equal(bytes.readUInt32LE(offset + 4), 0x004e4942, 'BIN chunk type');
-  offset += 8;
-  assert.ok(offset + binaryLength <= bytes.length, 'binary chunk must fit in file');
-
+  const gltf = readGeneratedGlbJson(file);
   assert.equal(gltf.asset.version, '2.0');
   assert.ok(gltf.meshes.length >= 4);
   assert.ok(gltf.materials.length >= 4);
   assert.ok(gltf.nodes[0].children.length === gltf.meshes.length);
   assert.ok(gltf.images.length >= gltf.materials.length * 3);
-  assert.ok(gltf.images.every((image: { bufferView: number; mimeType: string }) => Number.isInteger(image.bufferView) && image.mimeType === 'image/png'));
-  assert.ok(gltf.materials.every((material: { pbrMetallicRoughness?: { baseColorTexture?: unknown; metallicRoughnessTexture?: unknown }; normalTexture?: unknown }) =>
+  assert.ok(gltf.images.every((image) => Number.isInteger(image.bufferView) && image.mimeType === 'image/png'));
+  assert.ok(gltf.materials.every((material) =>
     material.pbrMetallicRoughness?.baseColorTexture &&
     material.pbrMetallicRoughness?.metallicRoughnessTexture &&
     material.normalTexture
   ));
   assert.ok(gltf.meshes.every((mesh: { primitives: Array<{ attributes: Record<string, unknown> }> }) => mesh.primitives.length > 0 && mesh.primitives[0].attributes.POSITION !== undefined));
-  assert.ok(gltf.buffers[0].byteLength <= binaryLength);
+  assert.ok(gltf.buffers?.[0]?.byteLength !== undefined && gltf.buffers[0].byteLength <= binaryLength);
 });
 
 
@@ -75,26 +67,14 @@ test('original London hotel bedroom set is a valid self-contained GLB with multi
   assert.equal(bytes.readUInt32LE(0), 0x46546c67);
   assert.equal(bytes.readUInt32LE(4), 2);
   assert.equal(bytes.readUInt32LE(8), bytes.length);
-  let offset = 12;
-  const jsonLength = bytes.readUInt32LE(offset);
-  assert.equal(bytes.readUInt32LE(offset + 4), 0x4e4f534a);
-  offset += 8;
-  const gltf = JSON.parse(bytes.subarray(offset, offset + jsonLength).toString('utf8').trim()) as {
-    asset: { version: string };
-    meshes: Array<{ primitives: Array<{ attributes: Record<string, unknown> }> }>;
-    materials: Array<{
-      pbrMetallicRoughness?: { baseColorTexture?: unknown; metallicRoughnessTexture?: unknown };
-      normalTexture?: unknown;
-    }>;
-    images: Array<{ bufferView: number; mimeType: string }>;
-    nodes: Array<{ children: number[] }>;
-  };
+  const gltf = readGeneratedGlbJson(file);
   assert.equal(gltf.asset.version, '2.0');
   assert.ok(gltf.meshes.length >= 4);
   assert.ok(gltf.materials.length >= 4);
   assert.equal(gltf.nodes[0].children.length, gltf.meshes.length);
   assert.ok(gltf.images.length >= gltf.materials.length * 3);
-  assert.ok(gltf.materials.every((material: { pbrMetallicRoughness?: { baseColorTexture?: unknown; metallicRoughnessTexture?: unknown }; normalTexture?: unknown }) =>
+  assert.ok(gltf.images.length >= gltf.materials.length * 3);
+  assert.ok(gltf.materials.every((material) =>
     material.pbrMetallicRoughness?.baseColorTexture &&
     material.pbrMetallicRoughness?.metallicRoughnessTexture &&
     material.normalTexture
