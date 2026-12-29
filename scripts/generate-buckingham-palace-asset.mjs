@@ -26,7 +26,6 @@ function rod(m,a,b,r,segments=8){const start=new THREE.Vector3(...a),end=new THR
 const STONE=0,STEEL=1,GLASS=2,ROAD=3,BRONZE=4;
 // Buckingham Palace front elevation and wings: Portland stone massing,
 // repeated sash-window bays, pilasters, central balcony, cornice and roofline.
-const STONE=0,STEEL=1,GLASS=2,ROAD=3,BRONZE=4;
 box(STONE,0,16.5,0,132,33,46);
 box(STONE,0,2.1,0,136,1.8,49);
 box(STONE,0,17.4,0,135,1.2,49);
