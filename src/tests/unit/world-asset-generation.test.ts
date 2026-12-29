@@ -109,6 +109,20 @@ test('Elizabeth Tower landmark GLB is generated locally with detailed PBR materi
   assert.ok(maxHeight > 98, 'Elizabeth Tower GLB should retain its roughly 99m architectural height');
 });
 
+test('Victorian London townhouse GLB is generated locally with brick facade and mansard roof detail', () => {
+  const file = path.resolve(process.cwd(), 'public/models/london-victorian-townhouse.glb');
+  assert.equal(existsSync(file), true, 'pretest should generate the Victorian townhouse GLB');
+  const bytes = readFileSync(file);
+  assert.ok(bytes.length > 100_000);
+  const gltf = readGeneratedGlbJson(file);
+  assert.equal(gltf.asset.version, '2.0');
+  assert.ok(gltf.meshes.length >= 4);
+  assert.ok(gltf.materials.length >= 5);
+  assert.ok(gltf.images.length >= gltf.materials.length * 3);
+  const maxY = Math.max(...gltf.accessors.filter((accessor) => accessor.type === 'VEC3').map((accessor) => accessor.max?.[1] ?? 0));
+  assert.ok(maxY > 19.5, 'townhouse should retain its multi-storey height and roof detail');
+});
+
 test('Thames passenger boat GLB is generated locally with a complete PBR cabin and hull', () => {
   const file = path.resolve(process.cwd(), 'public/models/london-thames-passenger-boat.glb');
   assert.equal(existsSync(file), true, 'pretest should generate the Thames passenger boat GLB');
@@ -269,6 +283,7 @@ test('original London street-lamp and park-bench GLBs are generated locally with
 test('London architectural, bedroom and street-furniture manifest entries are same-origin assets', () => {
   const expected = new Map([
     ['building-realistic-city', '/models/london-luxury-hotel.glb'],
+    ['building-victorian-townhouse', '/models/london-victorian-townhouse.glb'],
     ['landmark-elizabeth-tower', '/models/london-elizabeth-tower.glb'],
     ['transport-thames-passenger-boat', '/models/london-thames-passenger-boat.glb'],
     ['landmark-buckingham-palace', '/models/london-buckingham-palace.glb'],
