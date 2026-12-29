@@ -1422,6 +1422,7 @@ export class AtlasEngine {
       const rig = createHumanRig({
         coatColor,
         trouserColor,
+        skinColor,
         hairColor,
         accentColor,
         contactShadowTex: this.materials.contactShadow,
