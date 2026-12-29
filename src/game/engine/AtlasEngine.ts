@@ -2527,7 +2527,21 @@ export class AtlasEngine {
     if (this.disposed) return;
 
     for (const result of results) {
-      if (!result || result.source !== 'gltf') continue;
+      if (!result) continue;
+
+      // Preserve the source/failure information on the mounted visual. A
+      // failed remote GLB now produces a useful category-specific fallback
+      // for supported street props, vehicles and hotel furnishings instead
+      // of silently disappearing or becoming a single generic cube.
+      result.object.userData.assetId = result.id;
+      result.object.userData.assetSource = result.source;
+      result.object.userData.visualFidelity =
+        result.source === 'gltf' ? 'imported-gltf' : 'procedural-fallback';
+      if (result.error) result.object.userData.assetLoadError = result.error;
+
+      // Keep the procedural OSM facade renderer as the canonical building
+      // visual until a real building GLB has been verified at runtime.
+      if (result.id === 'building-realistic-city' && result.source !== 'gltf') continue;
 
       result.object.traverse((node) => {
         const mesh = node as THREE.Mesh;
