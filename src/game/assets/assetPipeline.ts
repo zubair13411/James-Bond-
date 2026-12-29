@@ -23,7 +23,7 @@ export interface AssetManifestEntry {
   id: string;
   category: AssetCategory;
   url: string | null; // null means procedural fallback is canonical
-  fallbackKind: 'lamp' | 'tree' | 'bench' | 'bollard' | 'sedan' | 'generic';
+  fallbackKind: 'lamp' | 'tree' | 'bench' | 'bollard' | 'sedan' | 'building' | 'hotel-room' | 'generic';
   lodDistances?: [number, number, number];
   provenance: AssetProvenance;
 }
@@ -122,7 +122,7 @@ export const DEFAULT_ASSET_MANIFEST: readonly AssetManifestEntry[] = [
     id: 'interior-hotel-room',
     category: 'prop',
     url: 'https://mint.gg/free-3d-models/download/hotel-room-interior.glb',
-    fallbackKind: 'generic',
+    fallbackKind: 'hotel-room',
     lodDistances: [8, 24, 60],
     provenance: {
       source: 'Mint Free 3D Library — Hotel Room Interior',
@@ -164,7 +164,7 @@ export const DEFAULT_ASSET_MANIFEST: readonly AssetManifestEntry[] = [
     id: 'building-realistic-city',
     category: 'building',
     url: 'https://mint.gg/free-3d-models/download/realistic-city-building.glb',
-    fallbackKind: 'generic',
+    fallbackKind: 'building',
     lodDistances: [75, 115, 190],
     provenance: {
       source: 'Mint Free 3D Library — Realistic City Building',
@@ -199,6 +199,8 @@ export function validateAssetManifestEntry(entry: unknown): entry is AssetManife
   if (typeof e.provenance.source !== 'string' || typeof e.provenance.author !== 'string') return false;
   if (typeof e.provenance.license !== 'string') return false;
   if (typeof e.provenance.verifiedOriginal !== 'boolean') return false;
+  const fallbackKinds = ['lamp', 'tree', 'bench', 'bollard', 'sedan', 'building', 'hotel-room', 'generic'];
+  if (typeof e.fallbackKind !== 'string' || !fallbackKinds.includes(e.fallbackKind)) return false;
   return true;
 }
 
@@ -209,14 +211,222 @@ export interface AssetPipelineOptions {
   onProgress?: (progress: AssetLoadProgress) => void;
 }
 
+export function createProceduralFallbackObject(entry: AssetManifestEntry): THREE.Group {
+  const root = new THREE.Group();
+  root.name = `fallback-${entry.id}`;
+  root.userData.assetId = entry.id;
+  root.userData.assetSource = 'procedural-fallback';
+
+  const makeMaterial = (
+    color: number,
+    roughness = 0.72,
+    metalness = 0.06,
+    extra: Partial<THREE.MeshPhysicalMaterialParameters> = {}
+  ) => new THREE.MeshPhysicalMaterial({ color, roughness, metalness, ...extra });
+
+  const iron = makeMaterial(0x20272b, 0.38, 0.78);
+  const darkIron = makeMaterial(0x11171b, 0.46, 0.7);
+  const stone = makeMaterial(0x9a927f, 0.9, 0.02);
+  const paleStone = makeMaterial(0xc0b7a4, 0.86, 0.02);
+  const wood = makeMaterial(0x60472f, 0.82, 0.01);
+  const glass = makeMaterial(0x1d303d, 0.16, 0.32, { transparent: true, opacity: 0.88, clearcoat: 0.8 });
+  const rubber = makeMaterial(0x141619, 0.92, 0.01);
+  const redPaint = makeMaterial(0x6f2025, 0.3, 0.2, { clearcoat: 0.72, clearcoatRoughness: 0.2 });
+  const warmLight = new THREE.MeshStandardMaterial({
+    color: 0xffd69a,
+    emissive: 0xffa94f,
+    emissiveIntensity: 1.65,
+    roughness: 0.22,
+  });
+
+  const add = (
+    geometry: THREE.BufferGeometry,
+    material: THREE.Material,
+    position: THREE.Vector3,
+    rotation?: THREE.Euler
+  ): THREE.Mesh => {
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.position.copy(position);
+    if (rotation) mesh.rotation.copy(rotation);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    root.add(mesh);
+    return mesh;
+  };
+  const box = (
+    width: number,
+    height: number,
+    depth: number,
+    x: number,
+    y: number,
+    z: number,
+    material: THREE.Material
+  ) => add(
+    new THREE.BoxGeometry(width, height, depth),
+    material,
+    new THREE.Vector3(x, y, z)
+  );
+
+  switch (entry.fallbackKind) {
+    case 'lamp': {
+      add(new THREE.CylinderGeometry(0.24, 0.3, 0.12, 16), iron, new THREE.Vector3(0, 0.06, 0));
+      add(new THREE.CylinderGeometry(0.045, 0.075, 3.65, 12), iron, new THREE.Vector3(0, 1.93, 0));
+      add(new THREE.CylinderGeometry(0.16, 0.24, 0.24, 12), darkIron, new THREE.Vector3(0, 3.72, 0));
+      add(new THREE.SphereGeometry(0.17, 12, 10), warmLight, new THREE.Vector3(0, 3.95, 0));
+      add(new THREE.ConeGeometry(0.38, 0.35, 12), iron, new THREE.Vector3(0, 4.16, 0));
+      add(new THREE.TorusGeometry(0.22, 0.035, 7, 16), paleStone, new THREE.Vector3(0, 3.76, 0));
+      break;
+    }
+    case 'tree': {
+      add(new THREE.CylinderGeometry(0.18, 0.32, 4.2, 10), makeMaterial(0x49372b, 0.96), new THREE.Vector3(0, 2.1, 0));
+      const foliage = makeMaterial(0x314b35, 0.92, 0);
+      const crowns = [
+        { x: 0, y: 4.6, z: 0, r: 1.65 },
+        { x: -0.92, y: 4.0, z: 0.18, r: 1.22 },
+        { x: 0.88, y: 4.15, z: -0.12, r: 1.28 },
+        { x: 0.12, y: 5.3, z: -0.16, r: 1.12 },
+      ];
+      crowns.forEach((crown, index) => {
+        const mesh = add(
+          new THREE.IcosahedronGeometry(crown.r, 2),
+          foliage,
+          new THREE.Vector3(crown.x, crown.y, crown.z)
+        );
+        mesh.scale.set(1.05, 0.86 + index * 0.025, 0.98);
+      });
+      break;
+    }
+    case 'bench': {
+      box(1.75, 0.14, 0.48, 0, 0.52, 0, wood);
+      box(1.78, 0.12, 0.09, 0, 0.92, -0.22, wood);
+      for (const x of [-0.72, 0.72]) {
+        add(new THREE.BoxGeometry(0.1, 0.52, 0.1), iron, new THREE.Vector3(x, 0.28, -0.13));
+        add(new THREE.BoxGeometry(0.1, 0.52, 0.1), iron, new THREE.Vector3(x, 0.28, 0.13));
+        add(new THREE.BoxGeometry(0.1, 0.72, 0.1), iron, new THREE.Vector3(x, 0.78, -0.22));
+        add(new THREE.SphereGeometry(0.095, 8, 6), paleStone, new THREE.Vector3(x, 1.2, -0.22));
+      }
+      for (let slat = 0; slat < 5; slat++) {
+        box(1.72, 0.055, 0.075, 0, 0.61, -0.17 + slat * 0.085, wood);
+      }
+      break;
+    }
+    case 'bollard': {
+      add(new THREE.CylinderGeometry(0.28, 0.34, 0.12, 14), iron, new THREE.Vector3(0, 0.06, 0));
+      add(new THREE.CylinderGeometry(0.13, 0.2, 0.82, 14), iron, new THREE.Vector3(0, 0.52, 0));
+      add(new THREE.CylinderGeometry(0.18, 0.18, 0.12, 14), paleStone, new THREE.Vector3(0, 0.91, 0));
+      add(new THREE.SphereGeometry(0.17, 12, 8), iron, new THREE.Vector3(0, 1.04, 0));
+      break;
+    }
+    case 'sedan': {
+      box(1.92, 0.62, 4.45, 0, 0.73, 0, redPaint);
+      box(1.66, 0.78, 2.18, 0, 1.36, -0.36, redPaint);
+      box(1.56, 0.58, 0.07, 0, 1.42, 0.76, glass);
+      box(1.5, 0.52, 0.07, 0, 1.39, -1.43, glass);
+      for (const side of [-1, 1]) {
+        box(0.07, 0.55, 0.9, side * 0.84, 1.38, -0.36, glass);
+        for (const z of [-1.42, 1.42]) {
+          const wheel = add(
+            new THREE.CylinderGeometry(0.37, 0.37, 0.22, 18),
+            rubber,
+            new THREE.Vector3(side * 0.97, 0.48, z),
+            new THREE.Euler(0, 0, Math.PI / 2)
+          );
+          wheel.name = 'fallback-vehicle-wheel';
+          add(
+            new THREE.CylinderGeometry(0.19, 0.19, 0.235, 12),
+            iron,
+            new THREE.Vector3(side * 0.99, 0.48, z),
+            new THREE.Euler(0, 0, Math.PI / 2)
+          );
+        }
+        box(0.12, 0.18, 0.32, side * 0.74, 0.83, 2.22, warmLight);
+        box(0.1, 0.16, 0.28, side * 0.76, 0.85, -2.22, redPaint);
+      }
+      box(0.3, 0.14, 0.12, 0, 1.84, -1.3, darkIron);
+      break;
+    }
+    case 'building': {
+      const width = 18;
+      const depth = 13;
+      const height = 15;
+      box(width, height, depth, 0, height * 0.5, 0, stone);
+      box(width + 0.8, 0.6, depth + 0.8, 0, 0.32, 0, paleStone);
+      box(width + 1.0, 0.55, depth + 1.0, 0, height + 0.25, 0, paleStone);
+      const windows: Array<{ x: number; y: number; z: number; sx: number; sy: number; sz: number }> = [];
+      for (let floor = 0; floor < 4; floor++) {
+        for (let bay = 0; bay < 5; bay++) {
+          const x = -7.1 + bay * 3.55;
+          const y = 2.45 + floor * 3.05;
+          windows.push({ x, y, z: depth * 0.5 + 0.08, sx: 1.5, sy: 1.8, sz: 0.12 });
+          windows.push({ x, y, z: -depth * 0.5 - 0.08, sx: 1.5, sy: 1.8, sz: 0.12 });
+        }
+      }
+      for (const side of [-1, 1]) {
+        for (let bay = 0; bay < 3; bay++) {
+          for (let floor = 0; floor < 4; floor++) {
+            windows.push({ x: side * (width * 0.5 + 0.08), y: 2.45 + floor * 3.05, z: -4 + bay * 4, sx: 0.12, sy: 1.8, sz: 1.7 });
+          }
+        }
+      }
+      const instance = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), glass, windows.length);
+      const dummy = new THREE.Object3D();
+      windows.forEach((window, index) => {
+        dummy.position.set(window.x, window.y, window.z);
+        dummy.scale.set(window.sx, window.sy, window.sz);
+        dummy.updateMatrix();
+        instance.setMatrixAt(index, dummy.matrix);
+      });
+      instance.instanceMatrix.needsUpdate = true;
+      instance.castShadow = true;
+      instance.receiveShadow = true;
+      root.add(instance);
+      box(2.1, 3.3, 0.2, 0, 1.65, depth * 0.5 + 0.12, darkIron);
+      for (const x of [-width * 0.5 + 1.2, width * 0.5 - 1.2]) {
+        box(0.3, height + 0.3, 0.42, x, height * 0.5, depth * 0.5 + 0.16, paleStone);
+      }
+      break;
+    }
+    case 'hotel-room': {
+      const fabric = makeMaterial(0x888075, 0.94, 0, { sheen: 0.22, sheenRoughness: 0.96 });
+      const darkWood = makeMaterial(0x35291f, 0.66, 0.04, { clearcoat: 0.18 });
+      const brass = makeMaterial(0xb29158, 0.3, 0.86);
+      const floor = makeMaterial(0x766b5b, 0.88);
+      box(3.7, 0.16, 4.5, 0, 0.08, 0, floor);
+      box(2.3, 0.38, 3.25, 0, 0.34, 0, darkWood);
+      box(2.26, 0.25, 3.2, 0, 0.64, 0, fabric);
+      box(2.22, 0.09, 1.65, 0, 0.81, 0.74, makeMaterial(0xc3beb2, 0.98));
+      for (const x of [-0.62, 0.62]) box(0.75, 0.18, 0.48, x, 0.86, -1.12, makeMaterial(0xe3ddd0, 0.98));
+      box(2.5, 1.75, 0.18, 0, 1.22, -1.62, darkWood);
+      for (const side of [-1, 1]) {
+        box(0.58, 0.12, 0.58, side * 1.55, 0.62, -1.25, darkWood);
+        add(new THREE.CylinderGeometry(0.04, 0.05, 0.62, 10), brass, new THREE.Vector3(side * 1.55, 0.99, -1.25));
+        add(new THREE.SphereGeometry(0.13, 10, 8), warmLight, new THREE.Vector3(side * 1.55, 1.37, -1.25));
+      }
+      box(3.25, 1.15, 0.07, 0, 1.95, -2.17, glass);
+      for (const side of [-1, 1]) {
+        box(0.12, 2.0, 0.18, side * 1.72, 1.1, -2.12, fabric);
+      }
+      box(0.15, 2.8, 0.15, 0, 1.45, -2.05, paleStone);
+      break;
+    }
+    case 'generic':
+    default: {
+      box(0.6, 0.8, 0.6, 0, 0.4, 0, stone);
+      break;
+    }
+  }
+
+  root.traverse((node) => {
+    const mesh = node as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+  });
+  return root;
+}
+
 function defaultFallbackObject(entry: AssetManifestEntry): THREE.Object3D {
-  const g = new THREE.Group();
-  g.name = `fallback-${entry.id}`;
-  const mat = new THREE.MeshStandardMaterial({ color: 0x3b3d42, roughness: 0.78, metalness: 0.15 });
-  const body = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.8, 0.6), mat);
-  body.position.y = 0.4;
-  g.add(body);
-  return g;
+  return createProceduralFallbackObject(entry);
 }
 
 export function disposeObject3DResources(root: THREE.Object3D): void {
