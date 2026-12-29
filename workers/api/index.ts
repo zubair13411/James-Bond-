@@ -404,13 +404,13 @@ export async function handleWorkerRequest(request: Request, env: Env): Promise<R
     // 2d. Live local OSM sector ingestion around an indexed settlement.
     // This is a bounded gameplay bubble, not a full-city or country download.
     if (pathname === '/api/world/nearby') {
-      if (request.method !== 'GET') {
-        return json({ error: 'METHOD_NOT_ALLOWED', allowed: ['GET', 'OPTIONS'] }, 405, corsHeaders);
-      }
       const sectorHeaders = {
         ...corsHeaders,
         'X-Atlas-World-Provider': LIVE_WORLD_SECTOR_PROVIDER_VERSION,
       };
+      if (request.method !== 'GET') {
+        return json({ error: 'METHOD_NOT_ALLOWED', allowed: ['GET', 'OPTIONS'], providerVersion: LIVE_WORLD_SECTOR_PROVIDER_VERSION }, 405, sectorHeaders);
+      }
       const lat = Number(url.searchParams.get('lat'));
       const lon = Number(url.searchParams.get('lon'));
       const regionId = url.searchParams.get('region');
@@ -419,7 +419,7 @@ export async function handleWorkerRequest(request: Request, env: Env): Promise<R
       if (!Number.isFinite(lat) || !Number.isFinite(lon) ||
           (regionId !== 'england' && regionId !== 'scotland') ||
           !Number.isFinite(radiusMeters)) {
-        return json({ error: 'INVALID_SECTOR_REQUEST', message: 'Valid lat, lon, region and radius parameters are required.' }, 400, corsHeaders);
+        return json({ error: 'INVALID_SECTOR_REQUEST', message: 'Valid lat, lon, region and radius parameters are required.', providerVersion: LIVE_WORLD_SECTOR_PROVIDER_VERSION }, 400, { ...sectorHeaders, 'Cache-Control': 'no-store' });
       }
 
       const cacheKey = buildSectorCacheKey({ regionId, lat, lon, radiusMeters, city });
