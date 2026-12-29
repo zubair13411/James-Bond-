@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { getCityIdentityProfile, getCityNpcName, getCityPedestrianRole } from '../../game/world/cityIdentity';
 import { fetchNearbyOsmChunk, fetchTerrainElevationGrid, NearbyOsmChunkError } from '../../../workers/api/worldOnDemand';
+import { validateWorldChunkData } from '../../geospatial/ingestion';
 import { buildTerrainForChunk } from '../../game/world/terrainGenerator';
 import { buildSectorCacheKey, readWorldSectorCache, writeWorldSectorCache, WORLD_SECTOR_CACHE_TTL_SECONDS } from '../../../workers/api/sectorCache';
 import { isValidBakedTerrainGrid } from '../../../scripts/geography/bake-bundled-dem';
