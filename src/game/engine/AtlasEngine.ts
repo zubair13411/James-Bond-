@@ -2436,6 +2436,55 @@ export class AtlasEngine {
     this.emitHudSnapshot();
   }
 
+  private updateVehicleDoorInteraction(dt: number): void {
+    const interaction = this.vehicleDoorInteraction;
+    if (!interaction) return;
+    const vehicle = this.vehicleRegistry.getVehicle(interaction.vehicleId);
+    if (!vehicle) {
+      this.vehicleDoorInteraction = null;
+      this.playerRig.root.visible = this.settings.cameraMode === 'third-person';
+      return;
+    }
+
+    const rig = this.ensureVehicleRig(vehicle);
+    interaction.elapsed += Math.max(0, Math.min(dt, 0.08));
+    const time = interaction.elapsed;
+
+    if (!interaction.entered) {
+      const doorOpen = THREE.MathUtils.clamp((time - 0.28) / 0.26, 0, 1);
+      setDriverDoorOpen(rig, doorOpen);
+      rig.root.updateMatrixWorld(true);
+      const handleWorld = rig.driverDoorHandle.getWorldPosition(new THREE.Vector3());
+      const ikWeight = THREE.MathUtils.clamp((time - 0.08) / 0.3, 0, 1);
+      solveTwoBoneArmIK(this.playerRig, handleWorld, 'left', ikWeight);
+
+      if (time >= 0.72) {
+        if (this.vehicleRegistry.enterVehicle(vehicle.id, 'player')) {
+          interaction.entered = true;
+          this.player.x = vehicle.x;
+          this.player.z = vehicle.z;
+          this.player.yaw = vehicle.yaw;
+          this.player.vx = 0;
+          this.player.vz = 0;
+          this.playerRig.root.visible = false;
+          this.audio.playDoorTransition();
+        } else {
+          setDriverDoorOpen(rig, 0);
+          this.vehicleDoorInteraction = null;
+          this.playerRig.root.visible = this.settings.cameraMode === 'third-person';
+        }
+      }
+    } else {
+      const closeAmount = THREE.MathUtils.clamp((time - 0.83) / 0.3, 0, 1);
+      setDriverDoorOpen(rig, 1 - closeAmount);
+      if (time >= 1.18) {
+        setDriverDoorOpen(rig, 0);
+        this.vehicleDoorInteraction = null;
+        this.emitHudSnapshot();
+      }
+    }
+  }
+
   public triggerInteract(): void {
     if (this.mode !== 'playing') return;
     if (!this.currentInteraction) this.detectInteraction();
@@ -2473,15 +2522,28 @@ export class AtlasEngine {
         }
       } else {
         const targetId = act.id || PLAYER_PRIMARY_VEHICLE_ID;
-        if (this.vehicleRegistry.enterVehicle(targetId, 'player')) {
-          const v = this.vehicleRegistry.getActivePlayerVehicle();
-          if (v) {
-            this.playerRig.root.visible = false;
-            this.player.x = v.x;
-            this.player.z = v.z;
-            this.player.yaw = v.yaw;
-            this.audio.playDoorTransition();
-          }
+        const targetVehicle = this.vehicleRegistry.getVehicle(targetId);
+        if (targetVehicle && !this.vehicleDoorInteraction) {
+          const rightX = Math.cos(targetVehicle.yaw);
+          const rightZ = -Math.sin(targetVehicle.yaw);
+          const forwardX = -Math.sin(targetVehicle.yaw);
+          const forwardZ = -Math.cos(targetVehicle.yaw);
+          const approachX = targetVehicle.x + rightX * 1.22 + forwardX * 0.06;
+          const approachZ = targetVehicle.z + rightZ * 1.22 + forwardZ * 0.06;
+          const doorRig = this.ensureVehicleRig(targetVehicle);
+          setDriverDoorOpen(doorRig, 0);
+          this.player.x = approachX;
+          this.player.z = approachZ;
+          this.player.y = 0;
+          this.player.vx = 0;
+          this.player.vy = 0;
+          this.player.vz = 0;
+          this.player.yaw = targetVehicle.yaw;
+          this.player.moving = false;
+          this.playerRig.root.position.set(approachX, 0, approachZ);
+          this.playerRig.root.rotation.y = targetVehicle.yaw;
+          this.playerRig.root.visible = this.settings.cameraMode === 'third-person';
+          this.vehicleDoorInteraction = { vehicleId: targetVehicle.id, elapsed: 0, entered: false };
         }
       }
       this.emitHudSnapshot();
@@ -3144,6 +3206,16 @@ export class AtlasEngine {
       Math.max(30, atmo.sunElevation * 120),
       38
     );
+    const volumetricDensity =
+      weather === 'fog' ? 0.0075 :
+      weather === 'mist' ? 0.0038 :
+      weather === 'rain' ? 0.0014 :
+      weather === 'overcast' ? 0.00065 :
+      weather === 'cloudy' ? 0.00038 : 0.00012;
+    const streetSmokeDensity =
+      this.settings.weatherEffectsEnabled && (weather === 'fog' || weather === 'mist' || weather === 'rain') ? 0.022 : 0.012;
+    this.postProcessing?.setAtmosphere(atmo.fogHex, volumetricDensity, streetSmokeDensity);
+    this.postProcessing?.setSunDirection(this.sunLight.position.clone().normalize());
 
     this.hemiLight.color.copy(this._hemiSky);
     this.hemiLight.groundColor.copy(this._hemiGround);
@@ -3408,6 +3480,23 @@ export class AtlasEngine {
       updateStreetSteam(batch.steam, dt, steamIntensity);
     }
 
+    this.smokeSourceAccum += dt;
+    if (this.smokeSourceAccum >= 0.55) {
+      this.smokeSourceAccum = 0;
+      const smokeSources: THREE.Vector3[] = [];
+      for (const batch of this.streetVisualBatches) {
+        if (!batch.steam || !batch.chunkGroup.parent) continue;
+        for (const emitter of batch.steam.emitterPositions) {
+          const worldEmitter = emitter.clone();
+          batch.chunkGroup.localToWorld(worldEmitter);
+          smokeSources.push(worldEmitter);
+          if (smokeSources.length >= 16) break;
+        }
+        if (smokeSources.length >= 16) break;
+      }
+      this.postProcessing?.setSmokeSources(smokeSources);
+    }
+
     // Living-city NPC AI simulation + 3-tier LOD + smooth animation blending
     if (!this.activeInterior) {
       this.npcSim.step({
@@ -3543,8 +3632,8 @@ export class AtlasEngine {
     const frame = this.input.pollFrame(dt);
     this.player.yaw -= frame.lookDeltaX;
     this.player.pitch = THREE.MathUtils.clamp(this.player.pitch - frame.lookDeltaY, -0.55, 0.72);
-    const inputForward = frame.moveForward;
-    const inputRight = frame.moveRight;
+    const inputForward = this.vehicleDoorInteraction ? 0 : frame.moveForward;
+    const inputRight = this.vehicleDoorInteraction ? 0 : frame.moveRight;
 
     // Update ambient road traffic (always alive outdoors on streets)
     this.indicatorBlinkAccum = (this.indicatorBlinkAccum + dt) % 0.85;
@@ -3695,6 +3784,10 @@ export class AtlasEngine {
 
       this.playerRig.root.position.set(this.player.x, this.player.y, this.player.z);
       this.playerRig.root.rotation.y = this.player.yaw;
+    }
+
+    if (this.vehicleDoorInteraction) {
+      this.updateVehicleDoorInteraction(dt);
     }
 
     // Keep articulated vehicles near the player; distant traffic uses a static high-detail GLB LOD.
@@ -4050,6 +4143,13 @@ export class AtlasEngine {
 
     this.updateSimulation(dt);
     if (this.postProcessing) {
+      const activeVehicleForBlur = this.vehicleRegistry.getActivePlayerVehicle();
+      const motionSpeed = activeVehicleForBlur
+        ? Math.abs(activeVehicleForBlur.speedMps)
+        : Math.hypot(this.player.vx, this.player.vz);
+      this.postProcessing.setMotionBlurIntensity(
+        THREE.MathUtils.clamp((motionSpeed - 3.0) / 20.0, 0, 0.72)
+      );
       this._vC.copy(this.sunLight.position).project(this.camera);
       const sunVisible =
         this._vC.z >= -1 &&
