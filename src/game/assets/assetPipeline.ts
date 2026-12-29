@@ -465,6 +465,7 @@ export function disposeObject3DResources(root: THREE.Object3D): void {
 export class AssetPipeline {
   private registry = new Map<string, AssetManifestEntry>();
   private cache = new Map<string, THREE.Object3D>();
+  private fallbackObjects = new Set<THREE.Object3D>();
   private animationCache = new Map<string, THREE.AnimationClip[]>();
   private gltfAnimations = new WeakMap<THREE.Object3D, THREE.AnimationClip[]>();
   private inFlight = new Map<string, Promise<AssetLoadResult>>();
@@ -502,6 +503,12 @@ export class AssetPipeline {
         (err: unknown) => reject(err instanceof Error ? err : new Error(String(err)))
       );
     });
+  }
+
+  private createFallback(entry: AssetManifestEntry): THREE.Object3D {
+    const object = this.fallbackFactory(entry);
+    this.fallbackObjects.add(object);
+    return object;
   }
 
   public register(entry: AssetManifestEntry): boolean {
@@ -548,7 +555,7 @@ export class AssetPipeline {
       };
       return {
         id,
-        object: this.fallbackFactory(synthetic),
+        object: this.createFallback(synthetic),
         source: 'procedural-fallback',
         attempts: 0,
         animations: [],
@@ -560,7 +567,7 @@ export class AssetPipeline {
     if (!entry.url) {
       return {
         id,
-        object: this.fallbackFactory(entry),
+        object: this.createFallback(entry),
         source: 'procedural-fallback',
         attempts: 1,
         animations: [],
@@ -585,7 +592,7 @@ export class AssetPipeline {
       const res = await existing;
       return {
         ...res,
-        object: res.source === 'gltf' ? cloneSkinnedScene(res.object) : this.fallbackFactory(entry),
+        object: res.source === 'gltf' ? cloneSkinnedScene(res.object) : this.createFallback(entry),
         animations: (res.animations ?? []).map((clip) => clip.clone()),
       };
     }
@@ -636,10 +643,13 @@ export class AssetPipeline {
       }
     }
 
+    if (this.disposed) {
+      throw new Error('AssetPipeline disposed before procedural fallback could be created');
+    }
     this.failedIds.add(entry.id);
     return {
       id: entry.id,
-      object: this.fallbackFactory(entry),
+      object: this.createFallback(entry),
       source: 'procedural-fallback',
       attempts: maxAttempts,
       animations: [],
@@ -652,7 +662,11 @@ export class AssetPipeline {
     for (const obj of this.cache.values()) {
       disposeObject3DResources(obj);
     }
+    for (const obj of this.fallbackObjects) {
+      disposeObject3DResources(obj);
+    }
     this.cache.clear();
+    this.fallbackObjects.clear();
     this.animationCache.clear();
     this.inFlight.clear();
     this.failedIds.clear();
