@@ -79,7 +79,7 @@ export class ScreenSpaceRaymarchPass extends Pass {
         uSmokeSources: { value: Array.from({ length: 16 }, () => new THREE.Vector4()) },
         uSmokeSourceCount: { value: 0 },
       },
-      vertexShader: \`
+      vertexShader: `
         in vec3 position;
         in vec2 uv;
         out vec2 vUv;
@@ -87,8 +87,8 @@ export class ScreenSpaceRaymarchPass extends Pass {
           vUv = uv;
           gl_Position = vec4(position.xy, 0.0, 1.0);
         }
-      \`,
-      fragmentShader: \`
+      `,
+      fragmentShader: `
         precision highp float;
         precision highp int;
         in vec2 vUv;
@@ -214,7 +214,7 @@ export class ScreenSpaceRaymarchPass extends Pass {
           color = applyVolumetricAtmosphere(color, vUv, depth);
           outColor = vec4(color, sceneColor.a);
         }
-      \`,
+      `,
       depthTest: false,
       depthWrite: false,
     });
@@ -347,7 +347,7 @@ export class VelocityBufferPass extends Pass {
         uCurrentBones: { value: Array.from({ length: 32 }, () => new THREE.Matrix4()) },
         uPreviousBones: { value: Array.from({ length: 32 }, () => new THREE.Matrix4()) },
       },
-      vertexShader: \`
+      vertexShader: `
         in vec3 position;
         in vec4 skinIndex;
         in vec4 skinWeight;
@@ -403,8 +403,8 @@ export class VelocityBufferPass extends Pass {
           }
           gl_Position = currentClip;
         }
-      \`,
-      fragmentShader: \`
+      `,
+      fragmentShader: `
         precision highp float;
         in vec2 vVelocity;
         in float vValid;
@@ -413,7 +413,7 @@ export class VelocityBufferPass extends Pass {
           if (vValid < 0.5) discard;
           outVelocity = vec4(vVelocity, clamp(length(vVelocity) * 48.0, 0.0, 1.0), 1.0);
         }
-      \`,
+      `,
       depthTest: true,
       depthWrite: true,
       side: THREE.DoubleSide,
@@ -524,13 +524,13 @@ export class VelocityMotionBlurPass extends Pass {
         uIntensity: { value: 0.0 },
         uSamples: { value: 8 },
       },
-      vertexShader: \`
+      vertexShader: `
         in vec3 position;
         in vec2 uv;
         out vec2 vUv;
         void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }
-      \`,
-      fragmentShader: \`
+      `,
+      fragmentShader: `
         precision highp float;
         in vec2 vUv;
         out vec4 outColor;
@@ -559,7 +559,7 @@ export class VelocityMotionBlurPass extends Pass {
           }
           outColor = vec4(accumulated / totalWeight, center.a);
         }
-      \`,
+      `,
       depthTest: false,
       depthWrite: false,
     });
