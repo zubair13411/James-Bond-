@@ -80,7 +80,7 @@ test('live Overpass response is converted into a validated playable local OSM ch
       const locations = new URL(requestedUrl).searchParams.get('locations')?.split('|') ?? [];
       return new Response(JSON.stringify({
         status: 'OK',
-        results: locations.map((_, index) => ({ elevation: 40 + Math.floor(index / 10) * 2 + (index % 10) })),
+        results: locations.map((_, index) => ({ elevation: 40 + Math.floor(index / 10) * 2 + (index % 10), dataset: 'eudem25m' })),
       }), { status: 200, headers: { 'Content-Type': 'application/json' } });
     }
     overpassUrl = requestedUrl;
@@ -108,7 +108,8 @@ test('live Overpass response is converted into a validated playable local OSM ch
   assert.ok(chunk.counts.roads >= 1);
   assert.ok(chunk.terrain);
   assert.equal(chunk.terrain?.points.length, 100);
-  assert.equal(chunk.terrain?.source, 'EU-DEM 25m with SRTM 30m fallback via OpenTopoData');
+  assert.equal(chunk.terrain?.source, 'EU-DEM 25m via OpenTopoData');
+  assert.equal(chunk.terrain?.verticalAccuracyM, 7);
   assert.ok(chunk.greenAreas.length >= 1);
   assert.ok(chunk.pois.length >= 1);
   assert.ok(chunk.chunkId.startsWith('live-scotland-'));
@@ -189,6 +190,22 @@ test('DEM failure is non-fatal and the local elevation grid is omitted cleanly',
     async () => new Response('unavailable', { status: 503 })
   );
   assert.equal(grid, null);
+});
+
+test('DEM fallback records SRTM source without claiming EU-DEM vertical accuracy', async () => {
+  const grid = await fetchTerrainElevationGrid(
+    { south: 55.94, west: -3.20, north: 55.96, east: -3.18 },
+    { lat: 55.95, lon: -3.19 },
+    async (input) => {
+      const locations = new URL(String(input)).searchParams.get('locations')?.split('|') ?? [];
+      return new Response(JSON.stringify({
+        status: 'OK',
+        results: locations.map((_, index) => ({ elevation: 35 + index * 0.1, dataset: 'srtm30m' })),
+      }), { status: 200 });
+    }
+  );
+  assert.equal(grid?.source, 'SRTM 30m via OpenTopoData');
+  assert.equal(grid?.verticalAccuracyM, undefined);
 });
 
 test('terrain mesh uses DEM relief but flattens roadway and building zones for gameplay alignment', () => {
