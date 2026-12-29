@@ -215,6 +215,7 @@ export class AtlasEngine {
   private highDetailLondonEyeTemplate: THREE.Object3D | null = null;
   private highDetailBuckinghamTemplate: THREE.Object3D | null = null;
   private highDetailVauxhallTemplate: THREE.Object3D | null = null;
+  private highDetailThamesBoatTemplate: THREE.Object3D | null = null;
   private highDetailWestminsterTemplate: THREE.Object3D | null = null;
   private highDetailWestminsterAbbeyTemplate: THREE.Object3D | null = null;
   private highDetailTowerBridgeTemplate: THREE.Object3D | null = null;
@@ -1220,6 +1221,7 @@ export class AtlasEngine {
     if (this.londonEnvironment) {
       this.exteriorGroup.add(this.londonEnvironment.group);
       this.attachPhotorealisticLondonLandmark();
+      this.attachPhotorealisticThamesBoats();
       this.attachPhotorealisticBuckinghamPalace();
       this.attachPhotorealisticWestminsterPalace();
       this.attachPhotorealisticWestminsterAbbey();
@@ -2685,6 +2687,7 @@ export class AtlasEngine {
       'vehicle-realistic-modern-sedan',
       'building-realistic-city',
       'landmark-elizabeth-tower',
+      'transport-thames-passenger-boat',
       'landmark-buckingham-palace',
       'landmark-palace-of-westminster',
       'landmark-westminster-abbey',
@@ -2745,6 +2748,8 @@ export class AtlasEngine {
         this.highDetailBuildingTemplate = result.object;
       } else if (result.id === 'landmark-elizabeth-tower' && result.source === 'gltf') {
         this.highDetailLondonLandmarkTemplate = result.object;
+      } else if (result.id === 'transport-thames-passenger-boat' && result.source === 'gltf') {
+        this.highDetailThamesBoatTemplate = result.object;
       } else if (result.id === 'landmark-buckingham-palace' && result.source === 'gltf') {
         this.highDetailBuckinghamTemplate = result.object;
       } else if (result.id === 'landmark-vauxhall-headquarters' && result.source === 'gltf') {
@@ -2769,6 +2774,7 @@ export class AtlasEngine {
     this.attachPhotorealisticNpcVisuals();
     this.attachPhotorealisticBuildingAssets();
     this.attachPhotorealisticLondonLandmark();
+    this.attachPhotorealisticThamesBoats();
     this.attachPhotorealisticBuckinghamPalace();
     this.attachPhotorealisticWestminsterPalace();
     this.attachPhotorealisticWestminsterAbbey();
@@ -2877,6 +2883,25 @@ export class AtlasEngine {
     placeholder.userData.highDetailAssetMounted = true;
     placeholder.visible = false;
     this.londonEnvironment.group.add(visual);
+  }
+
+  private attachPhotorealisticThamesBoats(): void {
+    if (!this.londonEnvironment || !this.highDetailThamesBoatTemplate) return;
+    for (const name of ['thames-river-bus-west', 'thames-river-bus-east']) {
+      const boatGroup = this.londonEnvironment.group.getObjectByName(name) as THREE.Group | undefined;
+      if (!boatGroup || boatGroup.userData.highDetailAssetMounted) continue;
+      const visual = this.createNormalizedAssetVisual(this.highDetailThamesBoatTemplate, 13.2, true);
+      if (visual.children.length === 0) continue;
+      visual.name = 'high-detail-thames-passenger-boat';
+      visual.userData.assetId = 'transport-thames-passenger-boat';
+      visual.userData.assetSource = 'generated-original-glb';
+      visual.userData.visualFidelity = 'imported-pbr-glb';
+      boatGroup.children.slice().forEach((child) => {
+        child.visible = false;
+      });
+      boatGroup.add(visual);
+      boatGroup.userData.highDetailAssetMounted = true;
+    }
   }
 
   private attachPhotorealisticBuckinghamPalace(): void {
