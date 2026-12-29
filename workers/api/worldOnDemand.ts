@@ -81,9 +81,9 @@ export async function fetchTerrainElevationGrid(
   }
   if (!response.ok) return null;
 
-  let payload: { status?: string; results?: Array<{ elevation?: number | null }> };
+  let payload: { status?: string; results?: Array<{ elevation?: number | null; dataset?: string }> };
   try {
-    payload = await response.json() as { status?: string; results?: Array<{ elevation?: number | null }> };
+    payload = await response.json() as { status?: string; results?: Array<{ elevation?: number | null; dataset?: string }> };
   } catch {
     return null;
   }
@@ -122,14 +122,21 @@ export async function fetchTerrainElevationGrid(
   });
   const sorted = [...validElevations].sort((a, b) => a - b);
   const referenceElevationM = sorted[Math.floor(sorted.length * 0.15)] ?? sorted[0];
+  const datasetsUsed = [...new Set(
+    (payload.results ?? []).map((result) => result.dataset).filter((dataset): dataset is string => Boolean(dataset))
+  )];
+  const source = datasetsUsed.length > 0
+    ? `${datasetsUsed.map((dataset) => dataset.toUpperCase()).join(' + ')} via OpenTopoData`
+    : 'EU-DEM 25m with SRTM 30m fallback via OpenTopoData';
+  const allSamplesUseEuDem = datasetsUsed.length === 1 && datasetsUsed[0] === 'eudem25m';
 
   return {
     columns,
     rows,
     points,
-    source: 'EU-DEM 25m with SRTM 30m fallback via OpenTopoData',
+    source,
     referenceElevationM,
-    verticalAccuracyM: 7,
+    ...(allSamplesUseEuDem ? { verticalAccuracyM: 7 } : {}),
   };
 }
 
