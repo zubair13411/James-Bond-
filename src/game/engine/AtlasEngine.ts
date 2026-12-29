@@ -211,6 +211,7 @@ export class AtlasEngine {
     activeAction: THREE.AnimationAction | null;
   }>();
   private highDetailVehicleTemplate: THREE.Object3D | null = null;
+  private highDetailLondonBusTemplate: THREE.Object3D | null = null;
   private highDetailBuildingTemplate: THREE.Object3D | null = null;
   private highDetailResidentialTemplate: THREE.Object3D | null = null;
   private highDetailOfficeTemplate: THREE.Object3D | null = null;
@@ -1241,6 +1242,9 @@ export class AtlasEngine {
     });
     if (this.londonEnvironment) {
       this.exteriorGroup.add(this.londonEnvironment.group);
+      if (this.highDetailLondonBusTemplate) {
+        this.londonEnvironment.replaceBusModel(this.highDetailLondonBusTemplate);
+      }
       this.attachPhotorealisticLondonLandmark();
       this.attachPhotorealisticThamesBoats();
       this.attachPhotorealisticBuckinghamPalace();
@@ -2865,6 +2869,7 @@ export class AtlasEngine {
     // Keep the same complete, tested procedural humanoid rig visible at every distance.
     const assetIds = [
       'vehicle-realistic-modern-sedan',
+      'vehicle-london-double-decker',
       'building-realistic-city',
       'building-victorian-townhouse',
       'building-modern-office',
@@ -2934,6 +2939,8 @@ export class AtlasEngine {
         this.highDetailCharacterAnimationClips.push(result.animations ?? []);
       } else if (result.id === 'vehicle-realistic-modern-sedan') {
         this.highDetailVehicleTemplate = result.object;
+      } else if (result.id === 'vehicle-london-double-decker' && result.source === 'gltf') {
+        this.highDetailLondonBusTemplate = result.object;
       } else if (result.id === 'building-realistic-city') {
         this.highDetailBuildingTemplate = result.object;
       } else if (result.id === 'building-victorian-townhouse' && result.source === 'gltf') {
@@ -3000,6 +3007,9 @@ export class AtlasEngine {
     this.attachPhotorealisticSafehouseControlWall();
     this.attachPhotorealisticOfficeInterior();
     this.attachPhotorealisticPrivateLounge();
+    if (this.highDetailLondonBusTemplate) {
+      this.londonEnvironment?.replaceBusModel(this.highDetailLondonBusTemplate);
+    }
     for (const vehicle of this.vehicleRegistry.getAllVehicles()) {
       this.ensureFarVehicleVisual(vehicle);
     }
