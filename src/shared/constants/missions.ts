@@ -125,6 +125,20 @@ export const INITIAL_MISSIONS: MissionRecord[] = [
     chapter: 6,
     cinematicIntro: 'LONDON · DAWN. The rain has stopped. A sealed envelope rests beneath a desk lamp. Six names, two cities and one missing page finally form a single account.',
     debrief: 'The folio was not a list of targets; it was a record of a quiet rescue agreement deliberately erased from the archive. The evidence is restored, and the people named in it are no longer treated as missing entries.',
+    choices: [
+      {
+        id: 'preserve-record',
+        label: 'Preserve the original record',
+        description: 'Keep the recovered folio intact and protect the historical account from further alteration.',
+        outcome: 'You preserve the original folio. The archive receives an unaltered record, and Clara becomes its trusted custodian.',
+      },
+      {
+        id: 'independent-review',
+        label: 'Request an independent review',
+        description: 'Submit the discrepancy for a separate inquiry and make the missing transfer part of the public record.',
+        outcome: 'You request an independent review. The discrepancy is formally acknowledged, and the archive begins a transparent audit.',
+      },
+    ],
     prerequisiteMissionId: 'ms-quiet-registration',
     status: 'incoming',
     objectives: [
