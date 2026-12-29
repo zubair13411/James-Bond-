@@ -35,6 +35,7 @@ export interface WorldMaterialLibrary {
   grass: THREE.MeshStandardMaterial;
   soil: THREE.MeshStandardMaterial;
   rock: THREE.MeshStandardMaterial;
+  concrete: THREE.MeshStandardMaterial;
   wood: THREE.MeshStandardMaterial;
   fabric: THREE.MeshPhysicalMaterial;
   water: THREE.MeshPhysicalMaterial;
@@ -999,6 +1000,14 @@ export function createWorldMaterialLibrary(
   });
   const soil = new THREE.MeshStandardMaterial({ map: soilTex.albedo, normalMap: soilTex.normal, roughness: 0.96 });
   const rock = new THREE.MeshStandardMaterial({ map: rockTex.albedo, normalMap: rockTex.normal, roughness: 0.92 });
+  const concrete = new THREE.MeshStandardMaterial({
+    map: rockTex.albedo,
+    normalMap: rockTex.normal,
+    normalScale: new THREE.Vector2(0.58, 0.58),
+    roughness: 0.93,
+    metalness: 0.015,
+    color: 0xb4b5b1,
+  });
   const wood = new THREE.MeshStandardMaterial({ map: woodTex.albedo, normalMap: woodTex.normal, roughness: 0.76 });
   const fabric = new THREE.MeshPhysicalMaterial({
     map: fabricTex.albedo,
@@ -1097,6 +1106,7 @@ export function createWorldMaterialLibrary(
     grass,
     soil,
     rock,
+    concrete,
     wood,
     fabric,
     water,
@@ -1134,6 +1144,7 @@ export function createWorldMaterialLibrary(
     grass,
     soil,
     rock,
+    concrete,
     wood,
     fabric,
     water,
