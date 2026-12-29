@@ -213,6 +213,7 @@ export class AtlasEngine {
   private highDetailBuildingTemplate: THREE.Object3D | null = null;
   private highDetailResidentialTemplate: THREE.Object3D | null = null;
   private highDetailOfficeTemplate: THREE.Object3D | null = null;
+  private highDetailRetailTemplate: THREE.Object3D | null = null;
   private highDetailLondonLandmarkTemplate: THREE.Object3D | null = null;
   private highDetailLondonEyeTemplate: THREE.Object3D | null = null;
   private highDetailBuckinghamTemplate: THREE.Object3D | null = null;
@@ -2807,6 +2808,7 @@ export class AtlasEngine {
       'building-realistic-city',
       'building-victorian-townhouse',
       'building-modern-office',
+      'building-retail-storefront',
       'landmark-elizabeth-tower',
       'transport-thames-passenger-boat',
       'landmark-buckingham-palace',
@@ -2872,6 +2874,8 @@ export class AtlasEngine {
         this.highDetailResidentialTemplate = result.object;
       } else if (result.id === 'building-modern-office' && result.source === 'gltf') {
         this.highDetailOfficeTemplate = result.object;
+      } else if (result.id === 'building-retail-storefront' && result.source === 'gltf') {
+        this.highDetailRetailTemplate = result.object;
       } else if (result.id === 'landmark-elizabeth-tower' && result.source === 'gltf') {
         this.highDetailLondonLandmarkTemplate = result.object;
       } else if (result.id === 'transport-thames-passenger-boat' && result.source === 'gltf') {
@@ -3162,7 +3166,7 @@ export class AtlasEngine {
   }
 
   private attachPhotorealisticBuildingAssets(): void {
-    if (!this.highDetailBuildingTemplate && !this.highDetailResidentialTemplate && !this.highDetailOfficeTemplate) return;
+    if (!this.highDetailBuildingTemplate && !this.highDetailResidentialTemplate && !this.highDetailOfficeTemplate && !this.highDetailRetailTemplate) return;
 
     for (const batch of this.buildingVisualBatches) {
       for (const entry of batch.entries) {
@@ -3174,7 +3178,9 @@ export class AtlasEngine {
               ? this.highDetailResidentialTemplate
               : entry.record.category === 'office'
                 ? this.highDetailOfficeTemplate
-                : null;
+                : entry.record.category === 'retail' || entry.record.category === 'commercial'
+                  ? this.highDetailRetailTemplate
+                  : null;
         if (!template) continue;
 
         const visual = this.createNormalizedAssetVisual(template, entry.record.height);
