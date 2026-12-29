@@ -1,0 +1,77 @@
+name: Bake and validate bundled district DEM
+
+on:
+  pull_request:
+    branches:
+      - main
+    paths:
+      - 'scripts/geography/bake-bundled-dem.ts'
+      - 'workers/api/worldOnDemand.ts'
+      - 'src/geospatial/data/chunk_*.json'
+      - 'src/tests/unit/livingWorld.test.ts'
+      - 'package.json'
+      - '.github/workflows/bake-bundled-dem.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  bake-and-verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out the pull request branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.head_ref }}
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install project dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: TypeScript validation
+        run: npm run lint
+
+      - name: Run the complete unit test suite
+        run: npm test
+
+      - name: Fetch and bake real elevation for all eight packaged districts
+        run: npm run world:bake-dem
+
+      - name: Build production bundle with baked DEM data
+        run: npm run build
+
+      - name: Commit baked terrain into the pull request branch
+        if: github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          HEAD_REF: ${{ github.head_ref }}
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add src/geospatial/data/chunk_*.json
+          if git diff --cached --quiet; then
+            echo 'No newly baked terrain changes to commit.'
+          else
+            git commit -m 'Bake real DEM terrain into bundled districts'
+            git push origin "HEAD:${HEAD_REF}"
+          fi
+
+      - name: Upload verified district source data
+        uses: actions/upload-artifact@v4
+        with:
+          name: bundled-district-dem
+          path: |
+            src/geospatial/data/chunk_london_whitehall.json
+            src/geospatial/data/chunk_london_trafalgar.json
+            src/geospatial/data/chunk_manchester_civic.json
+            src/geospatial/data/chunk_cotswolds_bourton.json
+            src/geospatial/data/chunk_york_ouse.json
+            src/geospatial/data/chunk_edinburgh_oldtown.json
+            src/geospatial/data/chunk_glasgow_george.json
+            src/geospatial/data/chunk_inverness_river.json
+          if-no-files-found: error
+          retention-days: 7
