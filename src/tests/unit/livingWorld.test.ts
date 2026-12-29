@@ -102,7 +102,7 @@ test('live Overpass response is converted into a validated playable local OSM ch
     radiusMeters: 320,
   }, mockFetch);
 
-  assert.equal(overpassUrl, 'https://overpass-api.de/api/interpreter');
+  assert.equal(overpassUrl, 'https://maps.vk.com/osm/tools/overpass/api/interpreter');
   assert.ok(requestedBody.includes('out%20body%20geom'));
   assert.equal(chunk.regionId, 'scotland');
   assert.equal(chunk.city, 'Edinburgh');
@@ -131,7 +131,7 @@ test('live OSM sector loader falls back to the secondary public Overpass instanc
     }
 
     requestedEndpoints.push(requestedUrl);
-    if (requestedUrl === 'https://overpass-api.de/api/interpreter') {
+    if (requestedUrl === 'https://maps.vk.com/osm/tools/overpass/api/interpreter') {
       throw new Error('simulated Cloudflare egress timeout');
     }
     if (requestedUrl !== 'https://overpass.private.coffee/api/interpreter') {
@@ -152,7 +152,7 @@ test('live OSM sector loader falls back to the secondary public Overpass instanc
   }, mockFetch);
 
   assert.deepEqual(requestedEndpoints, [
-    'https://overpass-api.de/api/interpreter',
+    'https://maps.vk.com/osm/tools/overpass/api/interpreter',
     'https://overpass.private.coffee/api/interpreter',
   ]);
   assert.ok(chunk.counts.buildings >= 1);
