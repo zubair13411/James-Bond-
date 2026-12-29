@@ -67,9 +67,12 @@ test('luxury hotel interiors include a full elevator fixture', () => {
   assert.equal(hotel.interiorTemplate, 'hotel');
   const layout = generateInteriorLayout(hotel, report.chunk.chunkId, 'London', 'england');
   const elevator = layout.props.find((prop) => prop.kind === 'elevator');
+  const guestBed = layout.props.find((prop) => prop.id === 'h-suite-bed');
   assert.ok(elevator);
   assert.ok(elevator.w >= 1.5);
   assert.ok(elevator.h >= 2.7);
+  assert.ok(guestBed, 'hotel suite should provide a guest bed for the self-hosted bedroom set');
+  assert.equal(guestBed.kind, 'bed');
 });
 
 test('authored safehouse and private lounge tags create distinct, enterable fictional interiors', () => {
