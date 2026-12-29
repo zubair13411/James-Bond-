@@ -75,3 +75,5 @@ Verification coverage added for explicit OSM material mapping, London street sig
 - This is still a procedural authored game asset with PBR surface maps, not photogrammetry, a surveyed real hotel replica, or a substitute for the future high-resolution imported building/interior asset library.
 
 - Victorian lamp and park-bench LOD assets also use same-origin original GLBs, replacing their former remote Mint download URLs. The in-engine procedural furniture remains the compatible fallback for lower detail tiers.
+
+- The high-detail road-traffic sedan no longer depends on the third-party Mint CDN. A deterministic generator now produces a same-origin GLB with separate body paint, glass, aluminium, rubber, leather, headlamp and tail-lamp PBR material groups, embedded albedo/normal/metallic-roughness maps, wheel assemblies, window framing and a visible cockpit. The asset is generated before dev, test and production build; CI checks GLB structure, embedded textures and physical dimensions. This is an original authored traffic asset, not a scanned or photogrammetric vehicle.
