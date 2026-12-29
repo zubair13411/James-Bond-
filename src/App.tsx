@@ -500,7 +500,7 @@ export default function App() {
         showToast(`Local save failed: ${res.error ?? 'unknown error'}`);
       }
     },
-    [bookmarks, discoveredBuildingIds, hud.insideBuildingName, journal, missions, npcs, showToast]
+    [bookmarks, discoveredBuildingIds, hud.insideBuildingName, investigation, journal, missions, npcs, showToast]
   );
 
   const handleDeleteLocalSlot = useCallback(
