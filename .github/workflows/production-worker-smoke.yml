@@ -1,16 +1,14 @@
 name: Production Worker live OSM and KV smoke test
 
 on:
-  pull_request:
+  push:
     branches:
       - main
     paths:
-      - 'scripts/geography/probe-production-worker.ts'
       - 'workers/api/index.ts'
       - 'workers/api/worldOnDemand.ts'
       - 'workers/api/sectorCache.ts'
-      - 'src/geospatial/ingestion.ts'
-      - 'package.json'
+      - 'scripts/geography/probe-production-worker.ts'
       - '.github/workflows/production-worker-smoke.yml'
   workflow_dispatch:
 
@@ -22,7 +20,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - name: Check out source
+      - name: Check out deployed main source
         uses: actions/checkout@v4
 
       - name: Set up Node.js
@@ -38,6 +36,10 @@ jobs:
 
       - name: Full unit test suite
         run: npm test
+
+      - name: Allow the automatic Cloudflare deployment to finish
+        if: github.event_name == 'push'
+        run: sleep 45
 
       - name: Verify deployed Worker, live OSM route, conversion and KV persistence
         run: npm run world:probe-production
