@@ -117,6 +117,48 @@ test('live Overpass response is converted into a validated playable local OSM ch
   assert.ok(chunk.chunkId.startsWith('live-scotland-'));
 });
 
+test('live OSM sector loader falls back to the secondary public Overpass instance after a primary timeout', async () => {
+  const requestedEndpoints: string[] = [];
+  const mockFetch: typeof fetch = async (input) => {
+    const requestedUrl = String(input);
+    if (requestedUrl.startsWith('https://api.opentopodata.org/')) {
+      const locations = new URL(requestedUrl).searchParams.get('locations')?.split('|') ?? [];
+      return new Response(JSON.stringify({
+        status: 'OK',
+        results: locations.map((_, index) => ({ elevation: 10 + index * 0.1, dataset: 'eudem25m' })),
+      }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    }
+
+    requestedEndpoints.push(requestedUrl);
+    if (requestedUrl === 'https://overpass-api.de/api/interpreter') {
+      throw new Error('simulated Cloudflare egress timeout');
+    }
+    if (requestedUrl !== 'https://overpass.private.coffee/api/interpreter') {
+      throw new Error(`Unexpected Overpass endpoint: ${requestedUrl}`);
+    }
+    return new Response(JSON.stringify({ elements: edinburghElements }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    });
+  };
+
+  const chunk = await fetchNearbyOsmChunk({
+    lat: 55.9502,
+    lon: -3.1918,
+    regionId: 'scotland',
+    city: 'Edinburgh fallback test',
+    radiusMeters: 220,
+  }, mockFetch);
+
+  assert.deepEqual(requestedEndpoints, [
+    'https://overpass-api.de/api/interpreter',
+    'https://overpass.private.coffee/api/interpreter',
+  ]);
+  assert.ok(chunk.counts.buildings >= 1);
+  assert.ok(chunk.counts.roads >= 1);
+  assert.equal(validateWorldChunkData(chunk).valid, true);
+});
+
 test('live OSM sector loader rejects out-of-area coordinates before making a network request', async () => {
   let called = false;
   const mockFetch: typeof fetch = async () => {
