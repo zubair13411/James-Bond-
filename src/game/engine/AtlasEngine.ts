@@ -2281,8 +2281,8 @@ export class AtlasEngine {
     // lamps, shelving and plants are built as reusable visual assemblies instead of boxes.
     for (const prop of layout.props) {
       const visual = this.createInteriorPropVisual(prop, layout.accentColor);
-      if (layout.templateId === 'residential' && prop.kind === 'bed') {
-        visual.name = 'procedural-residential-bed-placeholder';
+      if ((layout.templateId === 'residential' || layout.templateId === 'hotel') && prop.kind === 'bed') {
+        visual.name = 'procedural-hotel-bed-placeholder';
       }
       this.interiorGroup.add(visual);
     }
@@ -2935,7 +2935,7 @@ export class AtlasEngine {
       mesh.receiveShadow = true;
     });
 
-    const placeholder = this.interiorGroup.getObjectByName('procedural-residential-bed-placeholder');
+    const placeholder = this.interiorGroup.getObjectByName('procedural-hotel-bed-placeholder');
     if (placeholder) placeholder.visible = false;
     this.activeInteriorHotelVisual = visual;
     this.interiorGroup.add(visual);
