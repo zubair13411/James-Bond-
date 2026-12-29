@@ -236,6 +236,31 @@ export function updateStreetSteam(system: StreetSteamSystem, deltaSeconds: numbe
   (system.points.geometry.attributes.aSize as THREE.BufferAttribute).needsUpdate = true;
 }
 
+export function updateStreetTrafficSignals(root: THREE.Object3D, elapsedSeconds: number): void {
+  const elapsed = Number.isFinite(elapsedSeconds) ? Math.max(0, elapsedSeconds) : 0;
+  root.traverse((node) => {
+    if (!node.userData.crossingSignal) return;
+    const offset = Number(node.userData.phaseOffsetSeconds ?? 0);
+    const phase = ((elapsed + offset) % 30 + 30) % 30;
+    const redActive = phase < 16;
+    const greenActive = phase >= 16 && phase < 28;
+    const amberActive = phase >= 14 && phase < 16 || phase >= 28;
+    node.traverse((child) => {
+      const color = child.userData.signalColor as 'red' | 'amber' | 'green' | undefined;
+      if (!color) return;
+      const material = (child as THREE.Mesh).material as THREE.MeshStandardMaterial;
+      if (!material?.isMaterial || !('emissiveIntensity' in material)) return;
+      const active =
+        color === 'red' ? redActive :
+        color === 'amber' ? amberActive :
+        greenActive;
+      material.emissiveIntensity = active
+        ? Number(child.userData.activeEmissiveIntensity ?? 0.7)
+        : Number(child.userData.inactiveEmissiveIntensity ?? 0.035);
+    });
+  });
+}
+
 export function updateStreetPuddles(root: THREE.Object3D, wetness: number): void {
   const strength = THREE.MathUtils.clamp(Number.isFinite(wetness) ? wetness : 0, 0, 1);
   root.traverse((node) => {
@@ -672,11 +697,23 @@ export function buildStreetEnvironmentForChunk(
       housing.position.set(-0.85, 3.48, 0);
       signal.add(base, pole, arm, housing);
 
-      for (const [lensIndex, lensMaterial] of [[0, redLens], [1, amberLens], [2, greenLens]] as Array<[number, THREE.Material]>) {
-        const lens = new THREE.Mesh(new THREE.SphereGeometry(0.105, 12, 10), lensMaterial);
+      const signalLenses: Array<{ color: 'red' | 'amber' | 'green'; material: THREE.Material }> = [
+        { color: 'red', material: redLens },
+        { color: 'amber', material: amberLens },
+        { color: 'green', material: greenLens },
+      ];
+      for (const [lensIndex, descriptor] of signalLenses.entries()) {
+        const lens = new THREE.Mesh(new THREE.SphereGeometry(0.105, 12, 10), descriptor.material);
+        lens.name = `traffic-signal-lens-${descriptor.color}`;
+        lens.userData.signalColor = descriptor.color;
+        lens.userData.activeEmissiveIntensity =
+          descriptor.color === 'red' ? 0.82 : descriptor.color === 'amber' ? 0.68 : 0.72;
+        lens.userData.inactiveEmissiveIntensity = 0.035;
         lens.position.set(-0.85, 3.84 - lensIndex * 0.34, 0.164);
         signal.add(lens);
       }
+      signal.userData.crossingSignal = true;
+      signal.userData.phaseOffsetSeconds = (index * 7.5) % 30;
       signal.traverse((object) => {
         const mesh = object as THREE.Mesh;
         if (mesh.isMesh) {
