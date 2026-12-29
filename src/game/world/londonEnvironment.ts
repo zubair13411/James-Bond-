@@ -798,6 +798,9 @@ function buildCafeTerrace(parent: THREE.Object3D, anchor: LocalPoint, materials:
   cafe.name = 'west-end-cafe-terrace';
   cafe.position.set(anchor.x, 0, anchor.z);
   parent.add(cafe);
+  // A visible masonry rear facade makes this terrace read as a fixed West End
+  // storefront rather than free-floating furniture.
+  addBox(cafe, materials.brick, 10.2, 3.2, 0.42, 0, 1.6, -3.92);
   addBox(cafe, materials.cafeGreen, 10, 0.42, 3, 0, 3.1, -2.1);
   for (const x of [-4.5, -2.2, 2.2, 4.5]) {
     addBox(cafe, materials.iron, 0.16, 3.1, 0.16, x, 1.55, -2.1);
