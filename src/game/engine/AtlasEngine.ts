@@ -1147,8 +1147,9 @@ export class AtlasEngine {
     this.activeInteriorHotelVisual = null;
     this.activeChunk = chunk;
     this.worldOrigin = { lat: chunk.origin.lat, lon: chunk.origin.lon };
-    this.disposeGroupChildren(this.exteriorGroup);
+    this.londonEnvironment?.dispose();
     this.londonEnvironment = null;
+    this.disposeGroupChildren(this.exteriorGroup);
     this.streetVisualBatches = [];
     this.buildingVisualBatches = [];
     this.buildingLodAccum = 0;
@@ -4278,6 +4279,8 @@ export class AtlasEngine {
     canvas.removeEventListener('webglcontextrestored', this.handleContextRestored);
     this.clearCharacterAnimationRuntimes();
     disposeHumanRig(this.playerRig);
+    this.londonEnvironment?.dispose();
+    this.londonEnvironment = null;
     this.disposeGroupChildren(this.exteriorGroup);
     this.clearAllVehicleRigs();
     this.vehicleRegistry.clear();
