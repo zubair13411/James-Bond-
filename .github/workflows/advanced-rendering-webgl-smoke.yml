@@ -1,0 +1,52 @@
+name: Advanced rendering WebGL2 smoke test
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'src/game/engine/AdvancedRendering.ts'
+      - 'src/game/engine/CinematicRenderPipeline.ts'
+      - 'src/game/engine/ProbeIrradianceVolume.ts'
+      - 'src/game/engine/AtlasEngine.ts'
+      - 'src/game/world/models.ts'
+      - 'src/game/vehicle/vehicleModels.ts'
+      - 'src/tests/unit/advancedRendering.test.ts'
+      - 'scripts/advanced-rendering-webgl-smoke.mjs'
+      - '.github/workflows/advanced-rendering-webgl-smoke.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  webgl2:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install project dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Install Playwright test browser
+        run: |
+          npm install --no-save --package-lock=false playwright
+          npx playwright install --with-deps chromium
+
+      - name: Run WebGL2 preview smoke test with SwiftShader
+        env:
+          PREVIEW_URL: https://feature-advanced-rendering-g.jamesbond-game.pages.dev
+        run: node scripts/advanced-rendering-webgl-smoke.mjs
+
+      - name: Upload WebGL smoke diagnostics and screenshot
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: advanced-rendering-webgl-smoke
+          path: artifacts/
+          if-no-files-found: warn
