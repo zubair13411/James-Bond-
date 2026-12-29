@@ -106,7 +106,7 @@ function buildInstancedTransformList(
   return inst;
 }
 
-function createStreetSteamSystem(emitterPositions: THREE.Vector3[]): StreetSteamSystem | null {
+export function createStreetSteamSystem(emitterPositions: THREE.Vector3[]): StreetSteamSystem | null {
   if (emitterPositions.length === 0) return null;
   const particlesPerEmitter = 9;
   const count = emitterPositions.length * particlesPerEmitter;
