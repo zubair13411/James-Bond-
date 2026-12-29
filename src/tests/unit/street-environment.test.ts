@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import type { OsmRoad } from '../../shared/types/atlas';
-import { buildStreetEnvironmentForChunk } from '../../game/world/streetEnvironment';
+import { buildStreetEnvironmentForChunk, updateStreetPuddles } from '../../game/world/streetEnvironment';
 import type { WorldMaterialLibrary } from '../../game/world/materials';
 
 test('major London roads receive street-name plates and paired traffic signals at zebra crossings', () => {
@@ -42,6 +42,20 @@ test('major London roads receive street-name plates and paired traffic signals a
   assert.ok(result.group.getObjectByName('road-markings-instanced'));
   assert.ok(result.group.getObjectByName('bus-stop-shelter'));
   assert.equal(result.group.getObjectByName('bus-stop-shelter')?.userData.servedRoadName, 'Whitehall');
+
+  const puddles: THREE.Mesh[] = [];
+  result.group.traverse((node) => {
+    const mesh = node as THREE.Mesh;
+    if (mesh.isMesh && mesh.userData.streetPuddle) puddles.push(mesh);
+  });
+  assert.ok(puddles.length > 0, 'wide major roads should receive shallow puddle surfaces');
+  assert.ok(puddles.every((puddle) => !puddle.visible), 'puddles should stay hidden in dry weather');
+  updateStreetPuddles(result.group, 1);
+  assert.ok(puddles.every((puddle) => puddle.visible));
+  const wetOpacity = (puddles[0].material as THREE.MeshPhysicalMaterial).opacity;
+  assert.ok(wetOpacity > 0.4 && wetOpacity <= 0.52);
+  updateStreetPuddles(result.group, 0);
+  assert.ok(puddles.every((puddle) => !puddle.visible));
 
   const geometries = new Set<THREE.BufferGeometry>();
   const localMaterials = new Set<THREE.Material>();
