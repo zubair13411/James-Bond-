@@ -23,7 +23,8 @@ export type InteriorTemplateId =
   | 'residential'
   | 'underground'
   | 'safehouse'
-  | 'private-lounge';
+  | 'private-lounge'
+  | 'casino-lounge';
 
 export type GraphicsPreset = 'AUTO' | 'LOW' | 'MEDIUM' | 'HIGH' | 'ULTRA';
 export type ShadowQuality = 'off' | 'low' | 'medium' | 'high';
