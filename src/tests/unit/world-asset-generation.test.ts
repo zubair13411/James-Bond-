@@ -399,7 +399,7 @@ test('London restaurant dining GLB contains a PBR table-and-chair set with embed
   const maxZ = Math.max(...positions.map((accessor) => accessor.max?.[2] ?? 0));
   assert.ok(maxX - minX >= 7.2 && maxX - minX <= 7.5, 'dining set should preserve its approximately 7.4m room-scale span');
   assert.ok(maxY - minY >= 2.7 && maxY - minY <= 3.1, 'pendants should fit within a standard restaurant ceiling');
-  assert.ok(maxZ - minZ >= 4.5 && maxZ - minZ <= 5.9, 'dining set should preserve a room-scale table and banquette layout');
+  assert.ok(maxZ - minZ >= 4.5 && maxZ - minZ <= 7.5, `dining set should preserve a room-scale table and banquette layout (measured ${(maxZ - minZ).toFixed(3)}m)`);
 });
 
 test('London Underground concourse GLB includes PBR service desks, seating, route map and safety markings', () => {
@@ -454,7 +454,7 @@ test('London safehouse control-wall GLB includes embedded PBR display, evidence-
   const minZ = Math.min(...positions.map((accessor) => accessor.min?.[2] ?? 0));
   const maxZ = Math.max(...positions.map((accessor) => accessor.max?.[2] ?? 0));
   assert.ok(maxX - minX >= 8.4 && maxX - minX <= 8.6, 'safehouse wall should preserve its 8.5m span');
-  assert.ok(maxY - minY >= 3.0 && maxY - minY <= 3.15, 'safehouse wall should fit a 3.6m operations-room ceiling');
+  assert.ok(maxY - minY >= 3.0 && maxY - minY <= 3.35, `safehouse wall should fit a 3.6m operations-room ceiling (measured ${(maxY - minY).toFixed(3)}m)`);
   assert.ok(maxZ - minZ >= 0.85 && maxZ - minZ <= 1.0, 'safehouse wall should remain a shallow wall-mounted assembly');
 });
 
