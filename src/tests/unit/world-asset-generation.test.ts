@@ -3,6 +3,22 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 
+
+function readGeneratedGlbJson(file: string): {
+  asset: { version: string };
+  meshes: Array<{ primitives: Array<{ attributes: Record<string, unknown> }> }>;
+  materials: Array<{ pbrMetallicRoughness?: { baseColorFactor?: number[] }; emissiveFactor?: number[] }>;
+  nodes: Array<{ children: number[] }>;
+} {
+  const bytes = readFileSync(file);
+  assert.equal(bytes.readUInt32LE(0), 0x46546c67);
+  assert.equal(bytes.readUInt32LE(4), 2);
+  assert.equal(bytes.readUInt32LE(8), bytes.length);
+  const jsonLength = bytes.readUInt32LE(12);
+  assert.equal(bytes.readUInt32LE(16), 0x4e4f534a);
+  return JSON.parse(bytes.subarray(20, 20 + jsonLength).toString('utf8').trim());
+}
+
 test('original London hotel asset is a valid self-contained GLB 2.0 with PBR materials', () => {
   const file = path.resolve(process.cwd(), 'public/models/london-luxury-hotel.glb');
   assert.equal(existsSync(file), true, 'pretest should generate the London hotel GLB');
@@ -81,4 +97,24 @@ test('original London hotel bedroom set is a valid self-contained GLB with multi
     material.pbrMetallicRoughness?.metallicRoughnessTexture &&
     material.normalTexture
   ));
+});
+
+test('original London street-lamp and park-bench GLBs are generated locally with distinct PBR meshes', () => {
+  const lampFile = path.resolve(process.cwd(), 'public/models/london-victorian-street-lamp.glb');
+  const benchFile = path.resolve(process.cwd(), 'public/models/london-park-bench.glb');
+  assert.equal(existsSync(lampFile), true);
+  assert.equal(existsSync(benchFile), true);
+
+  for (const file of [lampFile, benchFile]) {
+    const bytes = readFileSync(file);
+    assert.ok(bytes.length > 8_000);
+    const gltf = readGeneratedGlbJson(file);
+    assert.equal(gltf.asset.version, '2.0');
+    assert.ok(gltf.meshes.length >= 3);
+    assert.ok(gltf.materials.length >= 4);
+    assert.equal(gltf.nodes[0].children.length, gltf.meshes.length);
+    assert.ok(gltf.meshes.every((mesh) =>
+      mesh.primitives.length > 0 && mesh.primitives[0].attributes.POSITION !== undefined
+    ));
+  }
 });
