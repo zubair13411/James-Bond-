@@ -55,6 +55,7 @@ import {
   type LocalStorageBackend,
 } from './game/persistence/saveStore';
 import type { AtlasEngine } from './game/engine/AtlasEngine';
+import { createInitialInvestigationState, inspectEvidence, collectEvidence, connectEvidence, solveInvestigationPuzzle, EVIDENCE_CATALOGUE, INVESTIGATION_PUZZLES, type InvestigationState } from './game/investigation';
 import type { DialogueChoiceExecutionResult } from './game/npc/npcDialogue';
 import type { NpcDialogueSessionView } from './game/npc/npcTypes';
 import type { InteriorLayout } from './game/interiors/templates';
@@ -68,6 +69,9 @@ const MissionPanel = lazy(() =>
 );
 const JournalPanel = lazy(() =>
   import('./ui/panels/JournalPanel').then((module) => ({ default: module.JournalPanel }))
+);
+const InvestigationPanel = lazy(() =>
+  import('./ui/panels/InvestigationPanel').then((module) => ({ default: module.InvestigationPanel }))
 );
 const PlayerPanel = lazy(() =>
   import('./ui/panels/PlayerPanel').then((module) => ({ default: module.PlayerPanel }))
@@ -140,6 +144,7 @@ export default function App() {
   const [missions, setMissions] = useState<MissionRecord[]>(INITIAL_MISSIONS);
   const [npcs, setNpcs] = useState<NpcProfile[]>(INITIAL_NPC_PROFILES);
   const [journal, setJournal] = useState<JournalEntry[]>(INITIAL_JOURNAL);
+  const [investigation, setInvestigation] = useState<InvestigationState>(createInitialInvestigationState);
   const [bookmarks, setBookmarks] = useState<MapBookmark[]>(INITIAL_BOOKMARKS);
   const [discoveredBuildingIds, setDiscoveredBuildingIds] = useState<string[]>([]);
   const [hud, setHud] = useState<HudSnapshot>(INITIAL_HUD);
@@ -478,6 +483,7 @@ export default function App() {
         discoveredBuildingIds,
         missions: missions.map((m) => ({ id: m.id, status: m.status, objectives: m.objectives, selectedChoiceId: m.selectedChoiceId })),
         journal,
+        investigation,
         bookmarks,
         npcMemory,
         npcSimulation: engineRef.current?.exportNpcSimulationRecords(),
@@ -530,6 +536,8 @@ export default function App() {
       });
       if (slot.discoveredBuildingIds) setDiscoveredBuildingIds(slot.discoveredBuildingIds);
       if (slot.journal) setJournal(slot.journal);
+      if (slot.investigation) setInvestigation(slot.investigation);
+      else setInvestigation(createInitialInvestigationState());
       if (slot.bookmarks) setBookmarks(slot.bookmarks);
       if (slot.missions) {
         setMissions((prev) =>
@@ -642,6 +650,41 @@ export default function App() {
     setMissions((prev) => selectMissionChoice(prev, missionId, choiceId));
     showToast('Final decision recorded in the campaign file');
   }, [showToast]);
+
+  const handleInspectEvidence = useCallback((id: string) => {
+    setInvestigation((prev) => inspectEvidence(prev, id));
+  }, []);
+
+  const handleCollectEvidence = useCallback((id: string) => {
+    const clue = EVIDENCE_CATALOGUE.find((item) => item.id === id);
+    if (!clue) return;
+    setInvestigation((prev) => collectEvidence(prev, id));
+    setMissions((prev) => completeMissionTrigger(prev, 'collect-evidence', id));
+    setJournal((prev) => prev.some((entry) => entry.id === `evidence-${id}`) ? prev : [{
+      id: `evidence-${id}`, kind: 'discovery', title: `Evidence secured: ${clue.title}`,
+      subtitle: clue.location, body: clue.summary, timestamp: new Date().toISOString(),
+    }, ...prev]);
+    showToast(`Evidence secured: ${clue.title}`);
+  }, [showToast]);
+
+  const handleConnectEvidence = useCallback((from: string, to: string, note: string) => {
+    setInvestigation((prev) => connectEvidence(prev, from, to, note));
+    showToast('Evidence relationship recorded');
+  }, [showToast]);
+
+  const handleSolvePuzzle = useCallback((puzzleId: string, answerId: string) => {
+    const puzzle = INVESTIGATION_PUZZLES.find((item) => item.id === puzzleId);
+    if (!puzzle) return;
+    const result = solveInvestigationPuzzle(investigation, puzzleId, answerId);
+    if (!result.correct) { showToast('Deduction not supported by the records'); return; }
+    setInvestigation(result.state);
+    setMissions((prev) => completeMissionTrigger(prev, 'solve-puzzle', puzzleId));
+    setJournal((prev) => prev.some((entry) => entry.id === `puzzle-${puzzleId}`) ? prev : [{
+      id: `puzzle-${puzzleId}`, kind: 'event', title: `Analysis solved: ${puzzle.title}`,
+      subtitle: 'Investigation deduction', body: result.explanation, timestamp: new Date().toISOString(),
+    }, ...prev]);
+    showToast('Analysis verified — mission progress updated');
+  }, [investigation, showToast]);
 
   const handleAddNote = useCallback((title: string, body: string) => {
     setJournal((prev) => [
@@ -787,6 +830,21 @@ export default function App() {
           onDeployToMission={handleDeployChunk}
           onClose={closeOverlay}
         />
+        </Suspense>
+      )}
+
+      {screen === 'investigation' && (
+        <Suspense fallback={null}>
+          <InvestigationPanel
+            missions={missions}
+            journal={journal}
+            investigation={investigation}
+            onInspect={handleInspectEvidence}
+            onCollect={handleCollectEvidence}
+            onConnect={handleConnectEvidence}
+            onSolve={handleSolvePuzzle}
+            onClose={closeOverlay}
+          />
         </Suspense>
       )}
 
