@@ -11,7 +11,7 @@ The World Map can now load a local playable sector either from an indexed settle
 
 `GET /api/world/nearby?lat=…&lon=…&region=…&city=…&radius=320`
 
-The Worker fetches real OSM buildings, roads, railways, green areas and selected POI nodes from Overpass, converts them to the canonical `WorldChunkData` schema, validates the result, and then returns it to the game. Radius, response bytes and feature count are bounded; requests are rate-limited; a short isolate-local cache avoids repeated upstream work.
+The Worker fetches real OSM buildings, roads, railways, green areas and selected POI nodes from Overpass, converts them to the canonical `WorldChunkData` schema, validates the result, and then returns it to the game. Radius, response bytes and feature count are bounded; requests are rate-limited; a one-hour isolate cache avoids repeated upstream work. When bound, the `ATLAS_WORLD_SECTORS` Workers KV namespace stores validated sector JSON for seven days, so cache data survives isolate restarts. KV is a bounded cache (1 GB free-plan storage and 25 MiB max value), not a replacement for R2 or a national archive.
 
 This expands playable geography on demand. It does not download or persist an entire city or country.
 
@@ -39,7 +39,7 @@ GitHub Actions remains the release gate: TypeScript validation, all unit tests a
 
 - Eight prepackaged real OSM districts remain the bundled playable set.
 - 260 settlement markers remain bundled from the 745-record directory; arbitrary map-click sectors remove the dependency on a marker for local loading.
-- Full-country England/Scotland PBF processing and PMTiles publication are not complete. R2 is not provisioned for a national archive.
+- Full-country England/Scotland PBF processing and PMTiles publication are not complete. R2 is not enabled on the Cloudflare account and cannot be created until the account owner enables R2 in the Cloudflare Dashboard.
 - Full-city and national areas are not fetched in one request; local sectors are deliberately bounded.
 - Interiors remain fictional procedural layouts, not surveyed real floor plans.
 - Buildings and street assets remain procedural, not photogrammetry.
