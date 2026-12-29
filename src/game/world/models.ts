@@ -136,8 +136,12 @@ function bindBoneWeightedSkinnedMeshes(
     geometry.applyMatrix4(meshToRoot);
     geometry.computeBoundingBox();
     const center = geometry.boundingBox?.getCenter(new THREE.Vector3()) ?? new THREE.Vector3();
-    geometry.translate(-center.x, -center.y, -center.z);
 
+    // Keep vertices in rig-root bind space. Moving the skinned mesh to the
+    // geometry center would add that translation to bindMatrix while the
+    // skeleton inverse bind matrices are already expressed in root space.
+    // That mismatch can displace or hide individual body parts (notably the
+    // head and lower legs) as soon as skinning is evaluated.
     const position = geometry.getAttribute('position');
     const vertexCount = position.count;
     const skinIndices = new Uint16Array(vertexCount * 4);
@@ -166,9 +170,9 @@ function bindBoneWeightedSkinnedMeshes(
     let blendedVertexCount = 0;
     for (let vertex = 0; vertex < vertexCount; vertex++) {
       const vertexInRoot = new THREE.Vector3(
-        position.getX(vertex) + center.x,
-        position.getY(vertex) + center.y,
-        position.getZ(vertex) + center.z
+        position.getX(vertex),
+        position.getY(vertex),
+        position.getZ(vertex)
       );
       const neighbours: Array<{ index: number; weight: number }> = [];
       for (const joint of jointInfluences) {
@@ -213,7 +217,9 @@ function bindBoneWeightedSkinnedMeshes(
 
     const skinned = new THREE.SkinnedMesh(geometry, source.material);
     skinned.name = source.name;
-    skinned.position.copy(center);
+    // The geometry is already in rig-root coordinates; keep the mesh at
+    // the root origin so its bind matrix matches the skeleton's bind space.
+    skinned.position.set(0, 0, 0);
     skinned.castShadow = source.castShadow;
     skinned.receiveShadow = source.receiveShadow;
     skinned.frustumCulled = false;
@@ -230,8 +236,7 @@ function bindBoneWeightedSkinnedMeshes(
       skinned.userData.basePosition = originalBasePosition
         .clone()
         .applyMatrix4(parentMatrixWorld)
-        .applyMatrix4(rootInverse)
-        .sub(center);
+        .applyMatrix4(rootInverse);
     }
     if (typeof source.userData.openScaleY === 'number') {
       // The source scale is baked into the bind geometry; expressions now animate a unit scale.
