@@ -460,21 +460,25 @@ export class VelocityBufferPass extends Pass {
           uniforms.uBindMatrix.value.copy(skinned.bindMatrix);
           uniforms.uBindMatrixInverse.value.copy(skinned.bindMatrixInverse);
           const current = skeleton.boneMatrices;
-          const previousBoneData = this.previousBones.get(skeleton) ?? current;
-          const boneCount = Math.min(32, skeleton.bones.length);
-          uniforms.uBoneCount.value = boneCount;
-          const currentUniforms = uniforms.uCurrentBones.value as THREE.Matrix4[];
-          const previousUniforms = uniforms.uPreviousBones.value as THREE.Matrix4[];
-          for (let i = 0; i < 32; i++) {
-            if (i < boneCount) {
-              currentUniforms[i].fromArray(current, i * 16);
-              previousUniforms[i].fromArray(previousBoneData, i * 16);
-            } else {
-              currentUniforms[i].identity();
-              previousUniforms[i].identity();
+          if (current) {
+            const previousBoneData = this.previousBones.get(skeleton) ?? current;
+            const boneCount = Math.min(32, skeleton.bones.length);
+            uniforms.uBoneCount.value = boneCount;
+            const currentUniforms = uniforms.uCurrentBones.value as THREE.Matrix4[];
+            const previousUniforms = uniforms.uPreviousBones.value as THREE.Matrix4[];
+            for (let i = 0; i < 32; i++) {
+              if (i < boneCount) {
+                currentUniforms[i].fromArray(current, i * 16);
+                previousUniforms[i].fromArray(previousBoneData, i * 16);
+              } else {
+                currentUniforms[i].identity();
+                previousUniforms[i].identity();
+              }
             }
+            if (!stagedBones.has(skeleton)) stagedBones.set(skeleton, current.slice());
+          } else {
+            uniforms.uBoneCount.value = 0;
           }
-          if (!stagedBones.has(skeleton)) stagedBones.set(skeleton, current.slice());
         } else {
           uniforms.uBoneCount.value = 0;
         }
