@@ -211,6 +211,7 @@ export class AtlasEngine {
   }>();
   private highDetailVehicleTemplate: THREE.Object3D | null = null;
   private highDetailBuildingTemplate: THREE.Object3D | null = null;
+  private highDetailResidentialTemplate: THREE.Object3D | null = null;
   private highDetailLondonLandmarkTemplate: THREE.Object3D | null = null;
   private highDetailLondonEyeTemplate: THREE.Object3D | null = null;
   private highDetailBuckinghamTemplate: THREE.Object3D | null = null;
@@ -2735,6 +2736,7 @@ export class AtlasEngine {
     const assetIds = [
       'vehicle-realistic-modern-sedan',
       'building-realistic-city',
+      'building-victorian-townhouse',
       'landmark-elizabeth-tower',
       'transport-thames-passenger-boat',
       'landmark-buckingham-palace',
@@ -2796,6 +2798,8 @@ export class AtlasEngine {
         this.highDetailVehicleTemplate = result.object;
       } else if (result.id === 'building-realistic-city') {
         this.highDetailBuildingTemplate = result.object;
+      } else if (result.id === 'building-victorian-townhouse' && result.source === 'gltf') {
+        this.highDetailResidentialTemplate = result.object;
       } else if (result.id === 'landmark-elizabeth-tower' && result.source === 'gltf') {
         this.highDetailLondonLandmarkTemplate = result.object;
       } else if (result.id === 'transport-thames-passenger-boat' && result.source === 'gltf') {
@@ -3086,13 +3090,20 @@ export class AtlasEngine {
   }
 
   private attachPhotorealisticBuildingAssets(): void {
-    if (!this.highDetailBuildingTemplate) return;
+    if (!this.highDetailBuildingTemplate && !this.highDetailResidentialTemplate) return;
 
     for (const batch of this.buildingVisualBatches) {
       for (const entry of batch.entries) {
-        if (entry.visual || entry.record.category !== 'hotel') continue;
+        if (entry.visual) continue;
+        const template =
+          entry.record.category === 'hotel'
+            ? this.highDetailBuildingTemplate
+            : entry.record.category === 'residential'
+              ? this.highDetailResidentialTemplate
+              : null;
+        if (!template) continue;
 
-        const visual = this.createNormalizedAssetVisual(this.highDetailBuildingTemplate, entry.record.height);
+        const visual = this.createNormalizedAssetVisual(template, entry.record.height);
         if (visual.children.length === 0) continue;
 
         visual.name = `building-high-detail-lod-${entry.record.osmId}`;
