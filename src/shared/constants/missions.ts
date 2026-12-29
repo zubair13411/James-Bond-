@@ -20,6 +20,7 @@ export const INITIAL_MISSIONS: MissionRecord[] = [
       { id: 'obj-enter-building', label: 'Inspect an accessible Whitehall building', completed: false, trigger: 'enter-building' },
       { id: 'obj-speak-npc', label: 'Speak with archivist Clara Mercer', completed: false, trigger: 'talk-npc', targetId: 'npc-clara-mercer' },
       { id: 'obj-secure-double-seal', label: 'Inspect and secure the duplicate seal evidence', completed: false, trigger: 'collect-evidence', targetId: 'clue-double-seal' },
+      { id: 'obj-secure-courier-slip', label: 'Collect the missing courier slip', completed: false, trigger: 'collect-evidence', targetId: 'clue-courier-slip' },
     ],
     updatedAt: '2026-12-29T00:00:00Z',
   },
