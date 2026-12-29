@@ -280,6 +280,7 @@ export class AtlasEngine {
   private loadedChunkIds = new Set<string>();
   private loadedChunkGroups = new Map<string, THREE.Group>();
   private streamedBuildingsByChunk = new Map<string, OsmBuilding[]>();
+  private streamedRoadsByChunk = new Map<string, WorldChunkData['roads']>();
   private ownedOsmIdsByChunk = new Map<string, ChunkOwnedOsmIds>();
   private renderedBuildingOsmIds = new Set<number>();
   private renderedRoadOsmIds = new Set<number>();
@@ -297,6 +298,7 @@ export class AtlasEngine {
   private npcDialogueEngine: NpcDialogueEngine;
   private npcSim = new NpcSimulationController();
   private npcPopCheckAccum = 0;
+  private parkedTrafficRefreshAccum = 0;
   private activeDialogueNpcId: string | null = null;
   private exteriorNpcs: ActiveNpc[] = [];
   private interiorNpcs: ActiveNpc[] = [];
@@ -864,6 +866,7 @@ export class AtlasEngine {
     this.loadedChunkGroups.delete(chunkId);
     this.loadedChunkIds.delete(chunkId);
     this.streamedBuildingsByChunk.delete(chunkId);
+    this.streamedRoadsByChunk.delete(chunkId);
     this.roadGraph.removeChunk(chunkId);
     this.npcDestinationRegistry.removeChunk(chunkId);
     const removedVehicleIds = this.vehicleRegistry.unloadChunkVehicles(chunkId);
@@ -943,6 +946,7 @@ export class AtlasEngine {
     this.chunkStates.set(chunk.chunkId, 'loaded');
     this.streamManager.markLoaded(chunk.chunkId, false);
     this.streamedBuildingsByChunk.set(chunk.chunkId, bDedup.unique);
+    this.streamedRoadsByChunk.set(chunk.chunkId, rDedup.unique);
     this.roadGraph.addRoads(rDedup.unique, chunk.chunkId);
     this.npcDestinationRegistry.registerChunk({
       ...chunk,
@@ -1117,6 +1121,8 @@ export class AtlasEngine {
     this.loadedChunkIds.clear();
     this.loadedChunkGroups.clear();
     this.streamedBuildingsByChunk.clear();
+    this.streamedRoadsByChunk.clear();
+    this.parkedTrafficRefreshAccum = 0;
     this.ownedOsmIdsByChunk.clear();
     this.renderedBuildingOsmIds.clear();
     this.renderedRoadOsmIds.clear();
@@ -1183,6 +1189,7 @@ export class AtlasEngine {
     this.chunkStates.set(chunk.chunkId, 'loaded');
     this.streamManager.markLoaded(chunk.chunkId, true);
     this.streamedBuildingsByChunk.set(chunk.chunkId, bDedup.unique);
+    this.streamedRoadsByChunk.set(chunk.chunkId, rDedup.unique);
     this.roadGraph.addRoads(rDedup.unique, chunk.chunkId);
     this.npcDestinationRegistry.clear();
     this.npcDestinationRegistry.registerChunk(chunk);
@@ -1232,23 +1239,9 @@ export class AtlasEngine {
     );
     this.ensureVehicleRig(playerSedan);
 
-    // Fill each eligible nearby OSM street with two or three stationary kerbside cars.
-    // These are real articulated vehicle rigs but have no driver and never enter the AI traffic loop.
-    const parkedCars = createParkedVehiclesForChunk(
-      chunk,
-      this.roadGraph,
-      this.buildingGrid,
-      spawn.x,
-      spawn.z,
-      this.settings.gameTimeMinutes,
-      this.settings.weather,
-      this.vehicleRegistry.getAllVehicles(),
-      { maxVehicles: 84, radiusMeters: 220, playerClearanceMeters: 10 }
-    );
-    for (const parkedCar of parkedCars) {
-      this.vehicleRegistry.registerVehicle(parkedCar);
-      this.ensureVehicleRig(parkedCar);
-    }
+    // Fill the nearby roads from the active + adjacent loaded OSM chunks.
+    // The same reconciler runs while the player explores so parking moves with the gameplay bubble.
+    this.refreshParkedTraffic();
 
     // Denser AI traffic follows connected OSM drivable roads; avoid exact overlaps with parked vehicles.
     const trafficCars = this.trafficController.createTrafficVehiclesForChunk(
@@ -2761,6 +2754,67 @@ export class AtlasEngine {
     return visual;
   }
 
+  private refreshParkedTraffic(): void {
+    if (this.activeInterior || this.disposed) return;
+
+    const parkingRadius = 220;
+    const retentionRadius = parkingRadius + 55;
+    const allVehicles = this.vehicleRegistry.getAllVehicles();
+
+    // Remove cars that have fallen well outside the moving local population bubble.
+    for (const vehicle of allVehicles) {
+      if (!vehicle.id.startsWith('parked_')) continue;
+      if (Math.hypot(vehicle.x - this.player.x, vehicle.z - this.player.z) <= retentionRadius) continue;
+      const rig = this.vehicleRigs.get(vehicle.id);
+      if (rig) {
+        this.vehicleLayerGroup.remove(rig.root);
+        disposeVehicleRig(rig);
+        this.vehicleRigs.delete(vehicle.id);
+      }
+      const farVisual = this.farVehicleVisuals.get(vehicle.id);
+      if (farVisual) {
+        this.vehicleLayerGroup.remove(farVisual);
+        this.farVehicleVisuals.delete(vehicle.id);
+      }
+      this.vehicleRegistry.removeVehicle(vehicle.id);
+    }
+
+    const currentVehicles = this.vehicleRegistry.getAllVehicles();
+    const parkedCount = currentVehicles.filter((vehicle) => vehicle.id.startsWith('parked_')).length;
+    const remainingBudget = Math.max(0, 84 - parkedCount);
+    if (remainingBudget === 0 || this.streamedRoadsByChunk.size === 0) return;
+
+    // All stored adjacent roads have already been reprojected to the active world origin.
+    // Deduplicate by OSM ID so a shared boundary cannot spawn duplicate kerbside cars.
+    const seenOsmIds = new Set<number>();
+    const loadedRoads = Array.from(this.streamedRoadsByChunk.values()).flat().filter((road) => {
+      if (seenOsmIds.has(road.osmId)) return false;
+      seenOsmIds.add(road.osmId);
+      return true;
+    });
+    if (loadedRoads.length === 0) return;
+
+    const trafficChunk: WorldChunkData = {
+      ...this.activeChunk,
+      roads: loadedRoads,
+    };
+    const parkedCars = createParkedVehiclesForChunk(
+      trafficChunk,
+      this.roadGraph,
+      this.buildingGrid,
+      this.player.x,
+      this.player.z,
+      this.settings.gameTimeMinutes,
+      this.settings.weather,
+      currentVehicles,
+      { maxVehicles: remainingBudget, radiusMeters: parkingRadius, playerClearanceMeters: 10 }
+    );
+    for (const parkedCar of parkedCars) {
+      this.vehicleRegistry.registerVehicle(parkedCar);
+      this.ensureVehicleRig(parkedCar);
+    }
+  }
+
   private ensureVehicleRig(vehicle: VehicleEntityState): ArticulatedVehicleRig {
     const existing = this.vehicleRigs.get(vehicle.id);
     if (existing) return existing;
@@ -3456,6 +3510,13 @@ export class AtlasEngine {
         roadGraph: this.roadGraph,
         buildingGrid: this.buildingGrid,
       });
+    }
+    if (!this.activeInterior) {
+      this.parkedTrafficRefreshAccum += dt;
+      if (this.parkedTrafficRefreshAccum >= 5) {
+        this.parkedTrafficRefreshAccum = 0;
+        this.refreshParkedTraffic();
+      }
     }
 
     // Vehicle driving mode

@@ -226,6 +226,15 @@ export function createParkedVehiclesForChunk(
     if (eligible) seenRoadIds.add(roadId);
     return eligible;
   });
+  eligibleRoads.sort((a, b) => {
+    const centreOf = (road: WorldChunkData['roads'][number]) => road.points.reduce(
+      (sum, point) => ({ x: sum.x + point[0] / road.points.length, z: sum.z + point[1] / road.points.length }),
+      { x: 0, z: 0 }
+    );
+    const ac = centreOf(a);
+    const bc = centreOf(b);
+    return Math.hypot(ac.x - playerX, ac.z - playerZ) - Math.hypot(bc.x - playerX, bc.z - playerZ);
+  });
   const spawned: VehicleEntityState[] = [];
   const occupied = existingVehicles.filter((vehicle) => vehicle.lifecycle === 'ACTIVE');
   const lightsOn =
