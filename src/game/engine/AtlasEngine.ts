@@ -211,6 +211,7 @@ export class AtlasEngine {
   }>();
   private highDetailVehicleTemplate: THREE.Object3D | null = null;
   private highDetailBuildingTemplate: THREE.Object3D | null = null;
+  private highDetailLondonLandmarkTemplate: THREE.Object3D | null = null;
   private highDetailHotelRoomTemplate: THREE.Object3D | null = null;
   private highDetailStreetLampTemplate: THREE.Object3D | null = null;
   private highDetailParkBenchTemplate: THREE.Object3D | null = null;
@@ -1212,6 +1213,7 @@ export class AtlasEngine {
     });
     if (this.londonEnvironment) {
       this.exteriorGroup.add(this.londonEnvironment.group);
+      this.attachPhotorealisticLondonLandmark();
     }
 
     // Populate primary chunk geometry via deduplicated streaming pipeline
@@ -2670,6 +2672,7 @@ export class AtlasEngine {
     const assetIds = [
       'vehicle-realistic-modern-sedan',
       'building-realistic-city',
+      'landmark-elizabeth-tower',
       'interior-hotel-room',
       'street-victorian-lamp',
       'street-park-bench',
@@ -2722,6 +2725,8 @@ export class AtlasEngine {
         this.highDetailVehicleTemplate = result.object;
       } else if (result.id === 'building-realistic-city') {
         this.highDetailBuildingTemplate = result.object;
+      } else if (result.id === 'landmark-elizabeth-tower' && result.source === 'gltf') {
+        this.highDetailLondonLandmarkTemplate = result.object;
       } else if (result.id === 'interior-hotel-room') {
         this.highDetailHotelRoomTemplate = result.object;
       } else if (result.id === 'street-victorian-lamp') {
@@ -2733,6 +2738,7 @@ export class AtlasEngine {
 
     this.attachPhotorealisticNpcVisuals();
     this.attachPhotorealisticBuildingAssets();
+    this.attachPhotorealisticLondonLandmark();
     this.attachPhotorealisticStreetAssets();
     this.attachPhotorealisticHotelRoom();
     for (const vehicle of this.vehicleRegistry.getAllVehicles()) {
@@ -2817,6 +2823,24 @@ export class AtlasEngine {
       rig.activeAction = nextAction;
     }
     rig.mixer.update(Math.max(0, Math.min(deltaSeconds, 0.1)));
+  }
+
+  private attachPhotorealisticLondonLandmark(): void {
+    if (!this.londonEnvironment || !this.highDetailLondonLandmarkTemplate) return;
+    const placeholder = this.londonEnvironment.group.getObjectByName('elizabeth-tower') as THREE.Group | undefined;
+    if (!placeholder || placeholder.userData.highDetailAssetMounted) return;
+
+    const visual = this.createNormalizedAssetVisual(this.highDetailLondonLandmarkTemplate, 99);
+    if (visual.children.length === 0) return;
+    visual.name = 'high-detail-elizabeth-tower';
+    visual.position.copy(placeholder.position);
+    visual.rotation.copy(placeholder.rotation);
+    visual.userData.assetId = 'landmark-elizabeth-tower';
+    visual.userData.assetSource = 'generated-original-glb';
+    visual.userData.visualFidelity = 'imported-pbr-glb';
+    placeholder.userData.highDetailAssetMounted = true;
+    placeholder.visible = false;
+    this.londonEnvironment.group.add(visual);
   }
 
   private attachPhotorealisticBuildingAssets(): void {
