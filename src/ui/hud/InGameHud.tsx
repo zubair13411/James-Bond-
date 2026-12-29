@@ -212,7 +212,7 @@ export function InGameHud({
         </button>
         <button
           type="button"
-          onClick={() => onOpenScreen('journal')
+          onClick={() => onOpenScreen('journal')}
           title="Journal"
           aria-label="Open journal"
           className="flex items-center justify-center w-10 h-10 bg-[#0B0D11]/88 border border-[#F1ECE2]/14 text-[#CFC7B8] hover:text-[#F1ECE2] hover:border-[#C6A667]/55 transition-colors cursor-pointer"
