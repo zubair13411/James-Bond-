@@ -46,7 +46,7 @@ import { createSkyDome, type SkyDomeController } from '../world/skyAtmosphere';
 import { buildLondonEnvironment, type LondonEnvironmentController } from '../world/londonEnvironment';
 import { createCityIrradianceVolume, type CityIrradianceVolume } from './ProbeIrradianceVolume';
 import { buildBuildingsForChunk, type BuildingVisualRecord } from '../world/buildingGenerator';
-import { buildStreetEnvironmentForChunk, updateStreetSteam, type StreetSteamSystem } from '../world/streetEnvironment';
+import { buildStreetEnvironmentForChunk, updateStreetSteam, updateStreetPuddles, type StreetSteamSystem } from '../world/streetEnvironment';
 import { buildTerrainForChunk } from '../world/terrainGenerator';
 import { advanceGameTimeMinutes, computeAtmosphereState, resolveEffectiveGraphics } from '../world/graphicsConfig';
 import { getCityNpcName } from '../world/cityIdentity';
@@ -1090,6 +1090,7 @@ export class AtlasEngine {
       regionId,
     });
     targetGroup.add(streets.group);
+    updateStreetPuddles(streets.group, this.currentWetness);
     this.streetVisualBatches.push({
       chunkGroup: targetGroup,
       streetGroup: streets.group,
@@ -3293,6 +3294,7 @@ export class AtlasEngine {
     this.renderer.toneMappingExposure = atmo.exposure;
 
     this.currentWetness = atmo.wetness;
+    updateStreetPuddles(this.exteriorGroup, this.currentWetness);
     this.currentLampLightIntensity =
       this.settings.lightingQuality === 'low' ? atmo.lampLightIntensity * 0.45 : atmo.lampLightIntensity;
 
