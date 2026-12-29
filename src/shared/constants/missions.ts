@@ -66,6 +66,7 @@ export const INITIAL_MISSIONS: MissionRecord[] = [
       { id: 'obj-glass-archive-building', label: 'Inspect a public building interior', completed: false, trigger: 'enter-building' },
       { id: 'obj-david-hale', label: 'Speak with clerk David Hale', completed: false, trigger: 'talk-npc', targetId: 'npc-david-hale' },
       { id: 'obj-secure-catalogue', label: 'Secure the missing catalogue entry', completed: false, trigger: 'collect-evidence', targetId: 'clue-glass-catalogue' },
+      { id: 'obj-secure-cabinet-trace', label: 'Document the cabinet dust trace', completed: false, trigger: 'collect-evidence', targetId: 'clue-cabinet-dust-line' },
       { id: 'obj-solve-document-order', label: 'Reconstruct the document sequence', completed: false, trigger: 'solve-puzzle', targetId: 'puzzle-document-order' },
     ],
     updatedAt: '2026-12-29T00:00:00Z',
