@@ -40,7 +40,8 @@ test('major London roads receive street-name plates and paired traffic signals a
   const face = signs[0].children.find((child) => child.userData.streetName === 'Whitehall');
   assert.ok(face, 'street-name plate face should retain its source road name');
   assert.ok(result.group.getObjectByName('road-markings-instanced'));
-  assert.ok(result.group.getObjectByName('bus-stop') === undefined || true);
+  assert.ok(result.group.getObjectByName('bus-stop-shelter'));
+  assert.equal(result.group.getObjectByName('bus-stop-shelter')?.userData.servedRoadName, 'Whitehall');
 
   const geometries = new Set<THREE.BufferGeometry>();
   const localMaterials = new Set<THREE.Material>();
