@@ -37,3 +37,14 @@ The branch must pass:
 5. Real-browser WebGL checks for landmark alignment, normal/shadow behaviour, visible asset fallbacks, weather/night appearance, scene streaming and disposal/memory stability.
 
 A green build alone is not a 100% visual-completion sign-off. The preview remains separate from the production Worker until the branch is accepted and deployed deliberately.
+
+
+## Additional world-detail work
+
+- The world material system now honours explicit OpenStreetMap `building:material` tags for brick, Portland limestone, Bath stone, sandstone/granite, concrete, timber, glass, render and stucco, rather than always assigning a random city facade palette. Generic/unknown `stone` remains eligible for the regional fallback palette.
+
+- Major roads now receive deterministic zebra-crossing traffic-signal assemblies, blue-and-white street-name plates rendered from the source road name, bus-stop shelters carrying the served road name, and rain-responsive reflective puddle decals. Puddle opacity is driven by the live weather wetness state and is updated when streamed street chunks are loaded.
+
+- Hotel and underground-station interiors now include framed elevator portals with sliding metal door panels, call-button panels and lit floor indicators; the renderer uses separate PBR metal/wood/fabric/stucco material families.
+
+Verification coverage added for explicit OSM material mapping, London street signals/signage, weather-driven puddle visibility, and hotel/station elevator fixture placement.
