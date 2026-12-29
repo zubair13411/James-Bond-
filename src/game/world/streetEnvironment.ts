@@ -26,6 +26,41 @@ export interface StreetEnvironmentResult {
   steamSystem: StreetSteamSystem | null;
 }
 
+function createStreetNameTexture(name: string, districtName = ''): THREE.CanvasTexture | null {
+  if (typeof document === 'undefined') return null;
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 128;
+  const context = canvas.getContext('2d');
+  if (!context) return null;
+
+  context.fillStyle = '#173b5b';
+  context.fillRect(0, 0, canvas.width, canvas.height);
+  context.strokeStyle = '#f4f1e8';
+  context.lineWidth = 7;
+  context.strokeRect(7, 7, canvas.width - 14, canvas.height - 14);
+  const streetName = name.trim().toUpperCase().slice(0, 34) || 'LONDON STREET';
+  context.textAlign = 'center';
+  context.textBaseline = 'middle';
+  context.fillStyle = '#fffdf6';
+  context.font = '600 39px Arial, sans-serif';
+  context.fillText(streetName, 256, districtName ? 51 : 64, 466);
+  if (districtName) {
+    context.fillStyle = '#dce7ed';
+    context.font = '500 17px Arial, sans-serif';
+    context.fillText(districtName.toUpperCase().slice(0, 46), 256, 96, 464);
+  }
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.anisotropy = 8;
+  texture.minFilter = THREE.LinearMipmapLinearFilter;
+  texture.magFilter = THREE.LinearFilter;
+  texture.generateMipmaps = true;
+  texture.needsUpdate = true;
+  return texture;
+}
+
 function buildRibbonGeometry(
   points: Array<[number, number]>,
   width: number,
@@ -582,8 +617,13 @@ export function buildStreetEnvironmentForChunk(
     post.rotation.y = sign.yaw;
     const plate = new THREE.Mesh(new THREE.BoxGeometry(1.65, 0.46, 0.09), materials.ironMetal);
     plate.position.set(0, 3.12, 0);
-    const face = new THREE.Mesh(new THREE.BoxGeometry(1.53, 0.34, 0.025), materials.modernGlass);
+    const nameTexture = createStreetNameTexture(sign.name, options.cityName ?? 'Westminster');
+    const faceMaterial = nameTexture
+      ? new THREE.MeshBasicMaterial({ map: nameTexture, color: 0xffffff, toneMapped: false })
+      : materials.modernGlass;
+    const face = new THREE.Mesh(new THREE.BoxGeometry(1.53, 0.34, 0.025), faceMaterial);
     face.position.set(0, 3.12, 0.058);
+    face.userData.streetName = sign.name;
     const topRule = new THREE.Mesh(new THREE.BoxGeometry(1.38, 0.025, 0.012), materials.brassAccent);
     topRule.position.set(0, 3.27, 0.08);
     const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.075, 3.0, 8), materials.ironMetal);
