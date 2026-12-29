@@ -1,0 +1,109 @@
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import type { OsmRoad } from '../../shared/types/atlas';
+import { latLonToLocal } from '../../geospatial/transforms';
+import {
+  buildLondonEnvironment,
+  isLondonShowcaseLocation,
+} from '../../game/world/londonEnvironment';
+
+describe('London showcase environment', () => {
+  const origin = { lat: 51.504, lon: -0.126 };
+
+  it('only activates for London / Westminster districts in England', () => {
+    assert.equal(isLondonShowcaseLocation('London', 'england-london-whitehall', 'england'), true);
+    assert.equal(isLondonShowcaseLocation('Edinburgh', 'scotland-edinburgh-oldtown', 'scotland'), false);
+    assert.equal(isLondonShowcaseLocation('York', 'england-york-ouse', 'england'), false);
+  });
+
+  it('builds the named London landmark, river and transport scene in the active floating origin', () => {
+    const trafalgar = latLonToLocal(51.508, -0.1281, origin.lat, origin.lon);
+    const roads = [{
+      id: 'test-trafalgar-road',
+      osmId: 1001,
+      name: 'Test Road',
+      highway: 'primary',
+      width: 12,
+      surface: 'asphalt',
+      coordinates: [],
+      points: [
+        [trafalgar.x - 120, trafalgar.z],
+        [trafalgar.x + 120, trafalgar.z],
+      ],
+    }] as unknown as OsmRoad[];
+
+    const environment = buildLondonEnvironment({
+      cityName: 'London',
+      chunkId: 'england-london-whitehall',
+      regionId: 'england',
+      originLat: origin.lat,
+      originLon: origin.lon,
+      roads,
+    });
+
+    assert.ok(environment);
+    assert.ok(environment.group.getObjectByName('elizabeth-tower'));
+    assert.ok(environment.group.getObjectByName('palace-of-westminster'));
+    assert.ok(environment.group.getObjectByName('westminster-abbey'));
+    assert.ok(environment.group.getObjectByName('london-eye'));
+    assert.ok(environment.group.getObjectByName('nelsons-column'));
+    assert.ok(environment.group.getObjectByName('national-gallery'));
+    assert.ok(environment.group.getObjectByName('westminster-bridge'));
+    assert.ok(environment.group.getObjectByName('thames-river'));
+    assert.ok(environment.group.getObjectByName('thames-river-bus-west'));
+    assert.ok(environment.group.getObjectByName('london-double-decker-bus'));
+  });
+
+  it('animates the Ferris wheel, river traffic and road bus without recreating the scene', () => {
+    const trafalgar = latLonToLocal(51.508, -0.1281, origin.lat, origin.lon);
+    const roads = [{
+      id: 'test-trafalgar-road',
+      osmId: 1002,
+      name: 'Test Road',
+      highway: 'secondary',
+      width: 10,
+      surface: 'asphalt',
+      coordinates: [],
+      points: [
+        [trafalgar.x - 120, trafalgar.z],
+        [trafalgar.x + 120, trafalgar.z],
+      ],
+    }] as unknown as OsmRoad[];
+
+    const environment = buildLondonEnvironment({
+      cityName: 'London',
+      chunkId: 'england-london-trafalgar',
+      regionId: 'england',
+      originLat: origin.lat,
+      originLon: origin.lon,
+      roads,
+    });
+    assert.ok(environment);
+
+    const wheel = environment.group.getObjectByName('london-eye-rotor');
+    const boat = environment.group.getObjectByName('thames-river-bus-west');
+    const bus = environment.group.getObjectByName('london-double-decker-bus');
+    assert.ok(wheel && boat && bus);
+
+    const wheelBefore = wheel.rotation.z;
+    const boatBefore = boat.position.clone();
+    const busBefore = bus.position.clone();
+    environment.update(1);
+
+    assert.notEqual(wheel.rotation.z, wheelBefore);
+    assert.ok(boat.position.distanceTo(boatBefore) > 0.1);
+    assert.ok(bus.position.distanceTo(busBefore) > 0.1);
+  });
+
+  it('does not create London assets for a non-London chunk', () => {
+    const environment = buildLondonEnvironment({
+      cityName: 'Edinburgh',
+      chunkId: 'scotland-edinburgh-oldtown',
+      regionId: 'scotland',
+      originLat: 55.95,
+      originLon: -3.187,
+      roads: [],
+    });
+    assert.equal(environment, null);
+  });
+});
