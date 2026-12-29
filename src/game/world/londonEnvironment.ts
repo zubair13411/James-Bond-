@@ -157,12 +157,14 @@ function makeMaterials() {
     clockHands: new THREE.MeshStandardMaterial({ color: 0x26313b, metalness: 0.55, roughness: 0.34 }),
     iron: new THREE.MeshStandardMaterial({ color: 0x20272a, metalness: 0.72, roughness: 0.35 }),
     bronze: new THREE.MeshStandardMaterial({ color: 0x4b493b, metalness: 0.72, roughness: 0.42 }),
+    bridgeIron: new THREE.MeshStandardMaterial({ color: 0x244b46, metalness: 0.76, roughness: 0.34 }),
     glass: new THREE.MeshPhysicalMaterial({ color: 0x263f4a, roughness: 0.16, metalness: 0.22, transparent: true, opacity: 0.88, clearcoat: 0.72 }),
     redBus: new THREE.MeshPhysicalMaterial({ color: 0xb31320, roughness: 0.34, metalness: 0.12, clearcoat: 0.48 }),
     cream: new THREE.MeshStandardMaterial({ color: 0xe7e1d2, roughness: 0.66 }),
     cafeGreen: new THREE.MeshStandardMaterial({ color: 0x253e38, roughness: 0.72 }),
     table: new THREE.MeshStandardMaterial({ color: 0x24272a, metalness: 0.5, roughness: 0.42 }),
     water: new THREE.MeshPhysicalMaterial({ color: 0x385568, roughness: 0.2, metalness: 0.28, clearcoat: 0.8, clearcoatRoughness: 0.14, envMapIntensity: 0.9 }),
+    road: new THREE.MeshPhysicalMaterial({ color: 0x292d31, roughness: 0.72, metalness: 0.08, clearcoat: 0.18, clearcoatRoughness: 0.28 }),
   };
 }
 
@@ -376,6 +378,114 @@ function buildNationalGallery(parent: THREE.Object3D, anchor: LocalPoint, materi
   addBox(gallery, materials.stoneShadow, 118, 1.1, 2, 0, 18.4, 15.8);
 }
 
+function buildWestminsterBridge(
+  parent: THREE.Object3D,
+  northAnchor: LocalPoint,
+  southAnchor: LocalPoint,
+  materials: ReturnType<typeof makeMaterials>
+): void {
+  const bridge = new THREE.Group();
+  bridge.name = 'westminster-bridge';
+  const dx = southAnchor.x - northAnchor.x;
+  const dz = southAnchor.z - northAnchor.z;
+  const length = Math.hypot(dx, dz);
+  if (!Number.isFinite(length) || length < 80) return;
+
+  bridge.position.set(
+    (northAnchor.x + southAnchor.x) * 0.5,
+    0,
+    (northAnchor.z + southAnchor.z) * 0.5
+  );
+  bridge.rotation.y = Math.atan2(dx, dz);
+  parent.add(bridge);
+
+  const deckY = 6.7;
+  const deckWidth = 18;
+  addBox(bridge, materials.stoneShadow, deckWidth + 1.6, 1.15, length + 5, 0, deckY, 0);
+  addBox(bridge, materials.bridgeIron, deckWidth + 2.2, 1.0, length + 2, 0, deckY - 1.05, 0);
+  addBox(bridge, materials.road, 13.2, 0.11, length - 2, 0, deckY + 0.61, 0);
+  for (const side of [-1, 1]) {
+    addBox(bridge, materials.paleStone, 2.0, 0.25, length - 2, side * 8.0, deckY + 0.7, 0);
+    addBox(bridge, materials.bridgeIron, 0.22, 1.72, length - 2, side * 8.9, deckY + 1.45, 0);
+    addBox(bridge, materials.bridgeIron, 0.28, 0.22, length - 2, side * 8.9, deckY + 2.28, 0);
+
+    // Repeating balusters preserve a readable bridge silhouette without
+    // creating hundreds of individual draw calls.
+    const balusters: Array<{ x: number; y: number; z: number }> = [];
+    const count = Math.max(12, Math.floor(length / 3.2));
+    for (let index = 0; index <= count; index++) {
+      balusters.push({
+        x: side * 8.9,
+        y: deckY + 1.42,
+        z: -length * 0.48 + (index / count) * length * 0.96,
+      });
+    }
+    addInstances(
+      bridge,
+      new THREE.CylinderGeometry(0.055, 0.07, 1, 7),
+      materials.bridgeIron,
+      balusters
+    );
+
+    // Curved longitudinal arch ribs and vertical hangers.
+    const archPoints: THREE.Vector3[] = [];
+    const archSegments = 28;
+    for (let index = 0; index <= archSegments; index++) {
+      const t = index / archSegments;
+      const z = -length * 0.46 + t * length * 0.92;
+      const rise = Math.sin(t * Math.PI) * Math.min(8.5, length * 0.035);
+      archPoints.push(new THREE.Vector3(side * 6.9, deckY + 2.35 + rise, z));
+    }
+    for (let index = 1; index < archPoints.length; index++) {
+      addRod(bridge, archPoints[index - 1], archPoints[index], 0.19, materials.bridgeIron, 8);
+    }
+    for (let index = 2; index < archSegments; index += 2) {
+      const point = archPoints[index];
+      const hangerBottom = new THREE.Vector3(side * 7.95, deckY + 2.15, point.z);
+      addRod(bridge, hangerBottom, point, 0.065, materials.bridgeIron, 6);
+    }
+  }
+
+  // Bridge piers are set beneath the deck, clear of the central navigation line.
+  for (const fraction of [-0.3, 0.3]) {
+    for (const side of [-1, 1]) {
+      const pier = new THREE.Mesh(
+        new THREE.BoxGeometry(2.8, 5.5, 3.6),
+        materials.stoneShadow
+      );
+      pier.position.set(side * 5.3, 2.0, fraction * length);
+      pier.castShadow = true;
+      pier.receiveShadow = true;
+      bridge.add(pier);
+    }
+  }
+
+  // Period-appropriate lanterns provide repeated warm points along the span.
+  const lanternPositions: Array<{ x: number; y: number; z: number }> = [];
+  for (const side of [-1, 1]) {
+    for (let index = 0; index < 8; index++) {
+      lanternPositions.push({
+        x: side * 7.75,
+        y: deckY + 3.15,
+        z: -length * 0.42 + index * (length * 0.84 / 7),
+      });
+    }
+  }
+  addInstances(
+    bridge,
+    new THREE.CylinderGeometry(0.07, 0.09, 2.15, 8),
+    materials.iron,
+    lanternPositions.map((point) => ({ ...point, y: deckY + 1.65 }))
+  );
+  addInstances(
+    bridge,
+    new THREE.SphereGeometry(0.22, 10, 8),
+    materials.gold,
+    lanternPositions
+  );
+  bridge.userData.landmark = 'Westminster Bridge';
+}
+
 function createRiverGeometry(points: LocalPoint[], halfWidth: number): THREE.BufferGeometry {
   const positions: number[] = [];
   const indices: number[] = [];
@@ -431,16 +541,39 @@ function samplePolyline(points: LocalPoint[], distance: number): RouteSample | n
   return { x: first.x, z: first.z, yaw: Math.atan2(second.x - first.x, second.z - first.z) };
 }
 
+function pointToSegmentDistance(
+  point: LocalPoint,
+  start: LocalPoint,
+  end: LocalPoint
+): number {
+  const dx = end.x - start.x;
+  const dz = end.z - start.z;
+  const lengthSquared = dx * dx + dz * dz;
+  if (lengthSquared < 1e-8) return Math.hypot(point.x - start.x, point.z - start.z);
+  const t = THREE.MathUtils.clamp(
+    ((point.x - start.x) * dx + (point.z - start.z) * dz) / lengthSquared,
+    0,
+    1
+  );
+  return Math.hypot(point.x - (start.x + dx * t), point.z - (start.z + dz * t));
+}
+
 function nearestDrivableRoad(roads: OsmRoad[], target: LocalPoint): LocalPoint[] | null {
   let best: { points: LocalPoint[]; score: number } | null = null;
   for (const road of roads) {
     if (road.points.length < 2 || road.isPedestrian || road.isCycleway) continue;
     if (['footway', 'path', 'pedestrian', 'steps', 'cycleway'].includes(road.highway)) continue;
-    const points = road.points.map(([x, z]) => ({ x, z }));
+    const points = road.points
+      .filter(([x, z]) => Number.isFinite(x) && Number.isFinite(z))
+      .map(([x, z]) => ({ x, z }));
+    if (points.length < 2) continue;
     const length = polylineLength(points);
     if (length < 70) continue;
+
     let nearest = Infinity;
-    for (const point of points) nearest = Math.min(nearest, Math.hypot(point.x - target.x, point.z - target.z));
+    for (let index = 1; index < points.length; index++) {
+      nearest = Math.min(nearest, pointToSegmentDistance(target, points[index - 1], points[index]));
+    }
     const score = nearest + Math.max(0, 110 - length) * 0.25;
     if (!best || score < best.score) best = { points, score };
   }
@@ -558,6 +691,12 @@ export function buildLondonEnvironment(options: {
   const wheelRotor = buildLondonEye(group, landmark(LONDON_SHOWCASE_ANCHORS.londonEye), materials);
   buildNelsonsColumn(group, landmark(LONDON_SHOWCASE_ANCHORS.nelsonsColumn), materials);
   buildNationalGallery(group, landmark(LONDON_SHOWCASE_ANCHORS.nationalGallery), materials);
+  buildWestminsterBridge(
+    group,
+    landmark(LONDON_SHOWCASE_ANCHORS.westminsterBridgeNorth),
+    landmark(LONDON_SHOWCASE_ANCHORS.westminsterBridgeSouth),
+    materials
+  );
   buildCafeTerrace(group, landmark(LONDON_SHOWCASE_ANCHORS.cafeTerrace), materials);
 
   const thamesRoute = findThamesRoute(options.originLat, options.originLon);
