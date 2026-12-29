@@ -109,6 +109,7 @@ function mapInteriorTemplate(
   ).trim().toLowerCase().replace(/_/g, '-');
   if (requestedTemplate === 'safehouse') return 'safehouse';
   if (requestedTemplate === 'private-lounge' || requestedTemplate === 'vip-lounge') return 'private-lounge';
+  if (requestedTemplate === 'casino' || requestedTemplate === 'casino-lounge' || requestedTemplate === 'private-casino-lounge' || requestedTemplate === 'casino-style-lounge') return 'casino-lounge';
   if (requestedTemplate === 'underground' || requestedTemplate === 'underground-station') return 'underground';
 
   switch (category) {
