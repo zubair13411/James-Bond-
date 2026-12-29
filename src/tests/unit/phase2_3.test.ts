@@ -158,6 +158,7 @@ test('Worker /api/health reports JAMES BOND and environment', async () => {
   assert.equal(body.game, 'JAMES BOND');
   assert.equal(body.environment, 'local');
   assert.equal(body.infrastructure, 'cloudflare-workers');
+  assert.equal(body.worldSectorProvider, 'overpass-failover-v1');
   assert.equal(body.r2Bound, true);
   assert.equal(body.d1Bound, false);
 });
