@@ -24,12 +24,13 @@ export class NearbyOsmChunkError extends Error {
 // Public Overpass instances can be unavailable or reject traffic from cloud
 // infrastructure. Use the community FOSSGIS endpoint first, then the documented
 // Private.coffee global instance on transient connection/5xx failures.
+// Use public instances whose published policies permit application projects.
 const OVERPASS_ENDPOINTS = [
-  'https://overpass-api.de/api/interpreter',
+  'https://maps.vk.com/osm/tools/overpass/api/interpreter',
   'https://overpass.private.coffee/api/interpreter',
 ] as const;
 export const LIVE_WORLD_SECTOR_PROVIDER_VERSION = 'overpass-failover-v1';
-const OVERPASS_REQUEST_TIMEOUT_MS = 11_000;
+const OVERPASS_REQUEST_TIMEOUT_MS = 10_000;
 const MAX_OVERPASS_BYTES = 5_500_000;
 const MAX_OVERPASS_ELEMENTS = 5_500;
 
@@ -184,7 +185,7 @@ export async function fetchNearbyOsmChunk(
   const east = Math.min(1.9, lon + lonDelta);
   const bbox = `${south.toFixed(6)},${west.toFixed(6)},${north.toFixed(6)},${east.toFixed(6)}`;
 
-  const query = `[out:json][timeout:10];
+  const query = `[out:json][timeout:9];
 (
   way["building"](${bbox});
   way["highway"](${bbox});
