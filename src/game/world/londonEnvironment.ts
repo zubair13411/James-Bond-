@@ -1220,6 +1220,9 @@ export function buildLondonEnvironment(options: {
       visual.traverse((node) => {
         const mesh = node as THREE.Mesh;
         if (!mesh.isMesh) return;
+        // Give this live route instance private geometry so chunk teardown or
+        // later replacement cannot dispose the cached GLB template buffers.
+        mesh.geometry = mesh.geometry.clone();
         mesh.castShadow = true;
         mesh.receiveShadow = true;
       });
