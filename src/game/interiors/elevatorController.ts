@@ -21,20 +21,17 @@ export function findNearestInteriorElevator(
   return nearest;
 }
 
-/** Paired call-door interaction only; the current room layouts remain single-floor. */
-export function interactWithNearestInteriorElevator(
-  root: THREE.Object3D,
-  playerX: number,
-  playerZ: number,
-  interactionRadius = 2.4
-): boolean {
-  const elevator = findNearestInteriorElevator(root, playerX, playerZ, interactionRadius);
-  if (!elevator) return false;
+function resolveElevatorDoors(elevator: THREE.Group): {
+  leftDoor: THREE.Object3D;
+  rightDoor: THREE.Object3D;
+  leftOrigin: [number, number, number];
+  rightOrigin: [number, number, number];
+  slide: number;
+} | null {
   const leftDoor = elevator.getObjectByName('elevator-door-left');
   const rightDoor = elevator.getObjectByName('elevator-door-right');
-  if (!leftDoor || !rightDoor) return false;
+  if (!leftDoor || !rightDoor) return null;
 
-  const isOpen = Boolean(elevator.userData.elevatorOpen);
   const leftBase = elevator.userData.elevatorLeftDoorBase as [number, number, number] | undefined;
   const rightBase = elevator.userData.elevatorRightDoorBase as [number, number, number] | undefined;
   const leftOrigin = leftBase ?? [leftDoor.position.x, leftDoor.position.y, leftDoor.position.z];
@@ -43,10 +40,30 @@ export function interactWithNearestInteriorElevator(
   elevator.userData.elevatorRightDoorBase = rightOrigin;
   const requestedSlide = Number(elevator.userData.elevatorDoorSlideMeters ?? 0.78);
   const slide = Number.isFinite(requestedSlide) ? THREE.MathUtils.clamp(requestedSlide, 0.35, 1.1) : 0.78;
-  const nextOpen = !isOpen;
-  leftDoor.position.set(leftOrigin[0] + (nextOpen ? -slide : 0), leftOrigin[1], leftOrigin[2]);
-  rightDoor.position.set(rightOrigin[0] + (nextOpen ? slide : 0), rightOrigin[1], rightOrigin[2]);
-  elevator.userData.elevatorOpen = nextOpen;
+  return { leftDoor, rightDoor, leftOrigin, rightOrigin, slide };
+}
+
+/** Requests a door cycle; the engine advances the paired doors smoothly per frame. */
+export function interactWithNearestInteriorElevator(
+  root: THREE.Object3D,
+  playerX: number,
+  playerZ: number,
+  interactionRadius = 2.4
+): boolean {
+  const elevator = findNearestInteriorElevator(root, playerX, playerZ, interactionRadius);
+  if (!elevator) return false;
+  const doors = resolveElevatorDoors(elevator);
+  if (!doors) return false;
+
+  const currentlyTargetedOpen = Boolean(elevator.userData.elevatorTargetOpen ?? elevator.userData.elevatorOpen);
+  const nextOpen = !currentlyTargetedOpen;
+  elevator.userData.elevatorDoorProgress = THREE.MathUtils.clamp(
+    Number(elevator.userData.elevatorDoorProgress ?? (elevator.userData.elevatorOpen ? 1 : 0)),
+    0,
+    1
+  );
+  elevator.userData.elevatorTargetOpen = nextOpen;
+  elevator.userData.lastInteraction = nextOpen ? 'opening' : 'closing';
 
   const screen = elevator.getObjectByName('elevator-indicator-screen') as THREE.Mesh | undefined;
   const materials = Array.isArray(screen?.material) ? screen.material : screen?.material ? [screen.material] : [];
@@ -57,6 +74,36 @@ export function interactWithNearestInteriorElevator(
       material.needsUpdate = true;
     }
   }
-  elevator.userData.lastInteraction = nextOpen ? 'opened' : 'closed';
   return true;
+}
+
+/** Advances paired lift doors with a deterministic, frame-rate-independent travel speed. */
+export function updateInteriorElevators(root: THREE.Object3D, deltaSeconds: number): void {
+  if (!Number.isFinite(deltaSeconds) || deltaSeconds <= 0) return;
+  const dt = Math.min(deltaSeconds, 0.1);
+  root.traverse((node) => {
+    if (!(node instanceof THREE.Group) || !node.userData.interiorElevator) return;
+    const doors = resolveElevatorDoors(node);
+    if (!doors) return;
+
+    const current = THREE.MathUtils.clamp(Number(node.userData.elevatorDoorProgress ?? 0), 0, 1);
+    const target = Boolean(node.userData.elevatorTargetOpen ?? node.userData.elevatorOpen) ? 1 : 0;
+    const progress = THREE.MathUtils.moveTowards(current, target, dt * 2.4);
+    node.userData.elevatorDoorProgress = progress;
+    doors.leftDoor.position.set(
+      doors.leftOrigin[0] - doors.slide * progress,
+      doors.leftOrigin[1],
+      doors.leftOrigin[2]
+    );
+    doors.rightDoor.position.set(
+      doors.rightOrigin[0] + doors.slide * progress,
+      doors.rightOrigin[1],
+      doors.rightOrigin[2]
+    );
+
+    if (Math.abs(progress - target) < 0.0001) {
+      node.userData.elevatorOpen = target === 1;
+      node.userData.lastInteraction = target === 1 ? 'opened' : 'closed';
+    }
+  });
 }
