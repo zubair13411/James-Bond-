@@ -41,7 +41,7 @@ import {
   getPlatformStreamingBudget,
 } from '../../geospatial/chunkStreamManager';
 import { findNearbyInvestigationClue, generateInteriorLayout, shouldRenderInteriorFeatureWindow, type InteriorLayout, type InteriorProp } from '../interiors/templates';
-import { findNearestInteriorElevator, interactWithNearestInteriorElevator } from '../interiors/elevatorController';
+import { findNearestInteriorElevator, interactWithNearestInteriorElevator, updateInteriorElevators } from '../interiors/elevatorController';
 import { createWorldMaterialLibrary, type WorldMaterialLibrary } from '../world/materials';
 import { createSkyDome, type SkyDomeController } from '../world/skyAtmosphere';
 import { buildLondonEnvironment, type LondonEnvironmentController } from '../world/londonEnvironment';
@@ -4246,6 +4246,8 @@ export class AtlasEngine {
       attr.needsUpdate = true;
       this.weatherPoints.position.set(this.player.x, 0, this.player.z);
     }
+
+    if (this.activeInterior) updateInteriorElevators(this.interiorGroup, dt);
 
     // Steam vents become visible in damp/cold conditions; each streamed street
     // batch owns its own bounded particle pool and naturally pauses when unloaded.
