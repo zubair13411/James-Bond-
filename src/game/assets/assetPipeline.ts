@@ -236,6 +236,19 @@ export const DEFAULT_ASSET_MANIFEST: readonly AssetManifestEntry[] = [
     },
   },
   {
+    id: 'transport-thames-passenger-boat',
+    category: 'vehicle',
+    url: '/models/london-thames-passenger-boat.glb',
+    fallbackKind: 'generic',
+    lodDistances: [20, 55, 120],
+    provenance: {
+      source: 'Project Atlas original Thames passenger boat PBR GLB',
+      author: 'Project Atlas Transport Asset Generator',
+      license: 'PROPRIETARY-ORIGINAL',
+      verifiedOriginal: true,
+    },
+  },
+  {
     id: 'landmark-elizabeth-tower',
     category: 'building',
     url: '/models/london-elizabeth-tower.glb',
