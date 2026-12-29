@@ -407,6 +407,10 @@ export async function handleWorkerRequest(request: Request, env: Env): Promise<R
       if (request.method !== 'GET') {
         return json({ error: 'METHOD_NOT_ALLOWED', allowed: ['GET', 'OPTIONS'] }, 405, corsHeaders);
       }
+      const sectorHeaders = {
+        ...corsHeaders,
+        'X-Atlas-World-Provider': LIVE_WORLD_SECTOR_PROVIDER_VERSION,
+      };
       const lat = Number(url.searchParams.get('lat'));
       const lon = Number(url.searchParams.get('lon'));
       const regionId = url.searchParams.get('region');
@@ -422,9 +426,9 @@ export async function handleWorkerRequest(request: Request, env: Env): Promise<R
       const cached = nearbySectorCache.get(cacheKey);
       if (cached && cached.expiresAt > Date.now()) {
         return json(
-          { chunk: cached.chunk, sourceMode: 'ON_DEMAND_OSM', attribution: '© OpenStreetMap contributors', licence: 'ODbL 1.0', cached: true, cacheLayer: 'worker-memory' },
+          { chunk: cached.chunk, sourceMode: 'ON_DEMAND_OSM', providerVersion: LIVE_WORLD_SECTOR_PROVIDER_VERSION, attribution: '© OpenStreetMap contributors', licence: 'ODbL 1.0', cached: true, cacheLayer: 'worker-memory' },
           200,
-          { ...corsHeaders, 'Cache-Control': 'public, max-age=3600' }
+          { ...sectorHeaders, 'Cache-Control': 'public, max-age=3600' }
         );
       }
 
@@ -435,7 +439,7 @@ export async function handleWorkerRequest(request: Request, env: Env): Promise<R
       if (persistentChunk) {
         nearbySectorCache.set(cacheKey, { expiresAt: Date.now() + 60 * 60 * 1000, chunk: persistentChunk });
         return json(
-          { chunk: persistentChunk, sourceMode: 'ON_DEMAND_OSM', attribution: '© OpenStreetMap contributors', licence: 'ODbL 1.0', cached: true, cacheLayer: 'workers-kv' },
+          { chunk: persistentChunk, sourceMode: 'ON_DEMAND_OSM', providerVersion: LIVE_WORLD_SECTOR_PROVIDER_VERSION, attribution: '© OpenStreetMap contributors', licence: 'ODbL 1.0', cached: true, cacheLayer: 'workers-kv' },
           200,
           { ...corsHeaders, 'Cache-Control': 'public, max-age=3600' }
         );
@@ -445,7 +449,7 @@ export async function handleWorkerRequest(request: Request, env: Env): Promise<R
       const now = Date.now();
       const recentHits = (nearbySectorHits.get(clientKey) ?? []).filter((time) => now - time < 60_000);
       if (recentHits.length >= 6) {
-        return json({ error: 'SECTOR_RATE_LIMIT', message: 'Too many new map sectors requested. Try again in about a minute.' }, 429, { ...corsHeaders, 'Retry-After': '60' });
+        return json({ error: 'SECTOR_RATE_LIMIT', message: 'Too many new map sectors requested. Try again in about a minute.', providerVersion: LIVE_WORLD_SECTOR_PROVIDER_VERSION }, 429, { ...sectorHeaders, 'Retry-After': '60', 'Cache-Control': 'no-store' });
       }
       recentHits.push(now);
       nearbySectorHits.set(clientKey, recentHits);
@@ -460,14 +464,14 @@ export async function handleWorkerRequest(request: Request, env: Env): Promise<R
           nearbySectorCache.delete(oldest);
         }
         return json(
-          { chunk, sourceMode: 'ON_DEMAND_OSM', attribution: '© OpenStreetMap contributors', licence: 'ODbL 1.0', cached: false, cachePersisted: persisted },
+          { chunk, sourceMode: 'ON_DEMAND_OSM', providerVersion: LIVE_WORLD_SECTOR_PROVIDER_VERSION, attribution: '© OpenStreetMap contributors', licence: 'ODbL 1.0', cached: false, cachePersisted: persisted },
           200,
           { ...corsHeaders, 'Cache-Control': 'public, max-age=3600' }
         );
       } catch (error) {
         const status = error instanceof NearbyOsmChunkError ? error.status : 502;
         const message = error instanceof Error ? error.message : 'Live OpenStreetMap sector request failed.';
-        return json({ error: 'LIVE_OSM_UNAVAILABLE', message }, status, corsHeaders);
+        return json({ error: 'LIVE_OSM_UNAVAILABLE', message, providerVersion: LIVE_WORLD_SECTOR_PROVIDER_VERSION }, status, { ...sectorHeaders, 'Cache-Control': 'no-store' });
       }
     }
 
