@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { getCityIdentityProfile, getCityNpcName, getCityPedestrianRole } from '../../game/world/cityIdentity';
 import { fetchNearbyOsmChunk, fetchTerrainElevationGrid, NearbyOsmChunkError } from '../../../workers/api/worldOnDemand';
+import { validateWorldChunkData } from '../../geospatial/ingestion';
 import { buildTerrainForChunk } from '../../game/world/terrainGenerator';
 import { buildSectorCacheKey, readWorldSectorCache, writeWorldSectorCache, WORLD_SECTOR_CACHE_TTL_SECONDS } from '../../../workers/api/sectorCache';
 import { isValidBakedTerrainGrid } from '../../../scripts/geography/bake-bundled-dem';
@@ -117,6 +118,48 @@ test('live Overpass response is converted into a validated playable local OSM ch
   assert.ok(chunk.chunkId.startsWith('live-scotland-'));
 });
 
+test('live OSM sector loader falls back to the secondary public Overpass instance after a primary timeout', async () => {
+  const requestedEndpoints: string[] = [];
+  const mockFetch: typeof fetch = async (input) => {
+    const requestedUrl = String(input);
+    if (requestedUrl.startsWith('https://api.opentopodata.org/')) {
+      const locations = new URL(requestedUrl).searchParams.get('locations')?.split('|') ?? [];
+      return new Response(JSON.stringify({
+        status: 'OK',
+        results: locations.map((_, index) => ({ elevation: 10 + index * 0.1, dataset: 'eudem25m' })),
+      }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    }
+
+    requestedEndpoints.push(requestedUrl);
+    if (requestedUrl === 'https://overpass-api.de/api/interpreter') {
+      throw new Error('simulated Cloudflare egress timeout');
+    }
+    if (requestedUrl !== 'https://overpass.private.coffee/api/interpreter') {
+      throw new Error(`Unexpected Overpass endpoint: ${requestedUrl}`);
+    }
+    return new Response(JSON.stringify({ elements: edinburghElements }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    });
+  };
+
+  const chunk = await fetchNearbyOsmChunk({
+    lat: 55.9502,
+    lon: -3.1918,
+    regionId: 'scotland',
+    city: 'Edinburgh fallback test',
+    radiusMeters: 220,
+  }, mockFetch);
+
+  assert.deepEqual(requestedEndpoints, [
+    'https://overpass-api.de/api/interpreter',
+    'https://overpass.private.coffee/api/interpreter',
+  ]);
+  assert.ok(chunk.counts.buildings >= 1);
+  assert.ok(chunk.counts.roads >= 1);
+  assert.equal(validateWorldChunkData(chunk).valid, true);
+});
+
 test('live OSM sector loader rejects out-of-area coordinates before making a network request', async () => {
   let called = false;
   const mockFetch: typeof fetch = async () => {
@@ -135,8 +178,12 @@ test('live OSM sector loader rejects out-of-area coordinates before making a net
   assert.equal(called, false);
 });
 
-test('live OSM sector loader returns a retryable error when public Overpass is rate limited', async () => {
-  const mockFetch: typeof fetch = async () => new Response('rate limited', { status: 429 });
+test('live OSM sector loader respects HTTP 429 without switching endpoints', async () => {
+  let requestCount = 0;
+  const mockFetch: typeof fetch = async () => {
+    requestCount += 1;
+    return new Response('rate limited', { status: 429 });
+  };
   await assert.rejects(
     () => fetchNearbyOsmChunk({
       lat: 55.9502,
@@ -146,6 +193,7 @@ test('live OSM sector loader returns a retryable error when public Overpass is r
     }, mockFetch),
     (error: unknown) => error instanceof NearbyOsmChunkError && error.status === 503
   );
+  assert.equal(requestCount, 1, 'A 429 must not be bypassed by querying the fallback endpoint.');
 });
 
 test('live OSM sector loader refuses oversized upstream responses', async () => {

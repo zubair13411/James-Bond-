@@ -21,7 +21,15 @@ export class NearbyOsmChunkError extends Error {
   }
 }
 
-const OVERPASS_ENDPOINT = 'https://overpass-api.de/api/interpreter';
+// Public Overpass instances can be unavailable or reject traffic from cloud
+// infrastructure. Use the community FOSSGIS endpoint first, then the documented
+// Private.coffee global instance on transient connection/5xx failures.
+const OVERPASS_ENDPOINTS = [
+  'https://overpass-api.de/api/interpreter',
+  'https://overpass.private.coffee/api/interpreter',
+] as const;
+export const LIVE_WORLD_SECTOR_PROVIDER_VERSION = 'overpass-failover-v1';
+const OVERPASS_REQUEST_TIMEOUT_MS = 11_000;
 const MAX_OVERPASS_BYTES = 5_500_000;
 const MAX_OVERPASS_ELEMENTS = 5_500;
 
@@ -176,7 +184,7 @@ export async function fetchNearbyOsmChunk(
   const east = Math.min(1.9, lon + lonDelta);
   const bbox = `${south.toFixed(6)},${west.toFixed(6)},${north.toFixed(6)},${east.toFixed(6)}`;
 
-  const query = `[out:json][timeout:22];
+  const query = `[out:json][timeout:10];
 (
   way["building"](${bbox});
   way["highway"](${bbox});
@@ -194,28 +202,52 @@ export async function fetchNearbyOsmChunk(
 );
 out body geom;`;
 
-  let upstream: Response;
-  try {
-    upstream = await fetcher(OVERPASS_ENDPOINT, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
-        Accept: 'application/json',
-        'User-Agent': 'JAMES-BOND-OpenWorld/1.0 (OpenStreetMap live sector loader)',
-      },
-      body: `data=${encodeURIComponent(query)}`,
-      signal: AbortSignal.timeout(25_000),
-    });
-  } catch (error) {
-    const message = error instanceof Error ? error.message : 'Upstream network request failed';
-    throw new NearbyOsmChunkError(`OpenStreetMap data service could not be reached: ${message}`, 503);
+  let upstream: Response | null = null;
+  const upstreamFailures: string[] = [];
+  for (const endpoint of OVERPASS_ENDPOINTS) {
+    try {
+      const response = await fetcher(endpoint, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
+          Accept: 'application/json',
+          'User-Agent': 'JAMES-BOND-OpenWorld/1.0 (OpenStreetMap live sector loader)',
+        },
+        body: `data=${encodeURIComponent(query)}`,
+        signal: AbortSignal.timeout(OVERPASS_REQUEST_TIMEOUT_MS),
+      });
+
+      // A 429 explicitly asks this client to slow down. Do not evade that
+      // instruction by immediately sending the same query to another server.
+      if (response.status === 429) {
+        throw new NearbyOsmChunkError(
+          'OpenStreetMap data service rate-limited this request. Please retry later.',
+          503
+        );
+      }
+      if (!response.ok) {
+        if (response.status >= 500) {
+          upstreamFailures.push(`${new URL(endpoint).host}: HTTP ${response.status}`);
+          continue;
+        }
+        throw new NearbyOsmChunkError(
+          `OpenStreetMap data service returned HTTP ${response.status}.`,
+          502
+        );
+      }
+      upstream = response;
+      break;
+    } catch (error) {
+      if (error instanceof NearbyOsmChunkError) throw error;
+      const message = error instanceof Error ? error.message : 'Upstream network request failed';
+      upstreamFailures.push(`${new URL(endpoint).host}: ${message}`);
+    }
   }
 
-  if (!upstream.ok) {
-    const status = upstream.status === 429 || upstream.status >= 500 ? 503 : 502;
+  if (!upstream) {
     throw new NearbyOsmChunkError(
-      `OpenStreetMap data service returned HTTP ${upstream.status}. Please retry later.`,
-      status
+      `All configured OpenStreetMap data endpoints were unavailable: ${upstreamFailures.join('; ')}`,
+      503
     );
   }
 
