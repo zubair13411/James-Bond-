@@ -18,7 +18,7 @@ type GeneratedGlb = {
     emissiveFactor?: number[];
   }>;
   images: Array<{ bufferView: number; mimeType: string }>;
-  nodes: Array<{ children: number[] }>;
+  nodes: Array<{ children: number[]; extras?: Record<string, unknown> }>;
   buffers?: Array<{ byteLength: number }>;
   binaryChunkByteLength?: number;
   accessors: Array<{ type: string; max?: number[]; min?: number[] }>;
