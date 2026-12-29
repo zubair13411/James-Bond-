@@ -98,6 +98,9 @@ test('original London hotel bedroom set is a valid self-contained GLB with multi
     material.pbrMetallicRoughness?.metallicRoughnessTexture &&
     material.normalTexture
   ));
+  assert.ok(gltf.materials.some((material: { emissiveFactor?: number[] }) =>
+    material.emissiveFactor?.some((value) => value > 0)
+  ), 'bedside lamp diffusers should retain emissive PBR material factors');
 });
 
 test('original London street-lamp and park-bench GLBs are generated locally with distinct PBR meshes', () => {
