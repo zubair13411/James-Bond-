@@ -275,6 +275,19 @@ export const DEFAULT_ASSET_MANIFEST: readonly AssetManifestEntry[] = [
     },
   },
   {
+    id: 'building-victorian-townhouse',
+    category: 'building',
+    url: '/models/london-victorian-townhouse.glb',
+    fallbackKind: 'building',
+    lodDistances: [45, 100, 210],
+    provenance: {
+      source: 'Project Atlas original Victorian London townhouse PBR GLB',
+      author: 'Project Atlas Architecture Asset Generator',
+      license: 'PROPRIETARY-ORIGINAL',
+      verifiedOriginal: true,
+    },
+  },
+  {
     id: 'building-realistic-city',
     category: 'building',
     url: '/models/london-luxury-hotel.glb',
