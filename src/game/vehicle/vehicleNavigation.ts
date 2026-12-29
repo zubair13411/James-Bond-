@@ -7,7 +7,7 @@
  * and enforces bounded 3-tier simulation LOD (`NEAR`, `MID`, `FAR`).
  */
 
-import type { OsmBuilding, OsmRoad, WorldChunkData } from '../../shared/types/atlas';
+import type { OsmBuilding, WorldChunkData } from '../../shared/types/atlas';
 import type { RoadGraphEdge, RoadGraphNode, RoadNavigationGraph } from '../../geospatial/roadGraph';
 import type { SpatialHashGrid } from '../../geospatial/spatialIndex';
 import { findCollidingBuildingIndexed } from '../../geospatial/transforms';
@@ -169,7 +169,7 @@ function sampleRoadPolyline(points: Array<[number, number]>, progress: number): 
   }
   if (!Number.isFinite(totalLength) || totalLength < 18) return null;
 
-  let remaining = THREE_UNUSED_PROGRESS(progress) * totalLength;
+  let remaining = clampRoadProgress(progress) * totalLength;
   for (let index = 0; index < lengths.length; index++) {
     const segmentLength = lengths[index];
     if (segmentLength < 0.001) continue;
@@ -189,7 +189,7 @@ function sampleRoadPolyline(points: Array<[number, number]>, progress: number): 
   return null;
 }
 
-function THREE_UNUSED_PROGRESS(progress: number): number {
+function clampRoadProgress(progress: number): number {
   return Math.max(0, Math.min(1, Number.isFinite(progress) ? progress : 0.5));
 }
 
@@ -218,12 +218,14 @@ export function createParkedVehiclesForChunk(
   if (maxVehicles === 0) return [];
 
   const drivableRoadIds = new Set(getDrivableRoadEdges(roadGraph).map((edge) => edge.roadId));
-  const eligibleRoads = chunk.roads.filter((road) =>
-    drivableRoadIds.has(road.sourceRoadId ?? road.id) &&
-    !road.isPedestrian &&
-    !road.isCycleway &&
-    road.points.length >= 2
-  );
+  const seenRoadIds = new Set<string>();
+  const eligibleRoads = chunk.roads.filter((road) => {
+    const roadId = road.sourceRoadId ?? road.id;
+    if (seenRoadIds.has(roadId)) return false;
+    const eligible = drivableRoadIds.has(roadId) && !road.isPedestrian && !road.isCycleway && road.points.length >= 2;
+    if (eligible) seenRoadIds.add(roadId);
+    return eligible;
+  });
   const spawned: VehicleEntityState[] = [];
   const occupied = existingVehicles.filter((vehicle) => vehicle.lifecycle === 'ACTIVE');
   const lightsOn =

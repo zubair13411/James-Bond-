@@ -218,8 +218,15 @@ test('road-aware traffic controller plans connected drivable routes on LONDON_CH
 
 test('parked traffic places two or three complete cars on each eligible nearby real road and stays stationary', () => {
   const roadGraph = new RoadNavigationGraph();
+  roadGraph.addRoads(LONDON_CHUNK.roads, LONDON_CHUNK.chunkId);
+  const drivableRoadIds = new Set(getDrivableRoadEdges(roadGraph).map((edge) => edge.roadId));
   const road = LONDON_CHUNK.roads.find((candidate) => {
-    if (candidate.points.length < 2 || candidate.isPedestrian || candidate.isCycleway) return false;
+    if (
+      candidate.points.length < 2 ||
+      candidate.isPedestrian ||
+      candidate.isCycleway ||
+      !drivableRoadIds.has(candidate.sourceRoadId ?? candidate.id)
+    ) return false;
     const length = candidate.points.slice(1).reduce(
       (sum, point, index) => sum + Math.hypot(
         point[0] - candidate.points[index][0],
@@ -230,7 +237,6 @@ test('parked traffic places two or three complete cars on each eligible nearby r
     return length >= 28;
   });
   assert.ok(road, 'test fixture must contain a real drivable OSM street');
-  roadGraph.addRoads([road], LONDON_CHUNK.chunkId);
   const midpoint = road.points[Math.floor(road.points.length / 2)];
   const emptyGrid = buildGrid([]);
   const parked = createParkedVehiclesForChunk(

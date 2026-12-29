@@ -2556,43 +2556,8 @@ export class AtlasEngine {
   }
 
   private attachPhotorealisticNpcVisuals(): void {
-    // Never replace the complete production humanoid with an unvalidated partial GLB.
-    // Re-enable only after every model passes a head/torso/arms/legs/feet coverage audit.
-    return;
-    // eslint-disable-next-line no-unreachable
-    if (this.highDetailCharacterTemplates.length === 0) return;
-
-    this.exteriorNpcs.forEach((npc, index) => {
-      if (npc.visualRoot) return;
-      const templateIndex = index % this.highDetailCharacterTemplates.length;
-      const template = this.highDetailCharacterTemplates[templateIndex];
-      const visual = this.createNormalizedAssetVisual(template, 1.74);
-      if (visual.children.length === 0) return;
-      visual.name = `npc-high-detail-lod-${npc.id}`;
-      visual.visible = false;
-      npc.visualRoot = visual;
-      const importedClips = this.highDetailCharacterAnimationClips[templateIndex] ?? [];
-      if (importedClips.length > 0) {
-        const animatedModel = visual.children[0];
-        const mixer = new THREE.AnimationMixer(animatedModel);
-        const actions = new Map<string, THREE.AnimationAction>();
-        for (const clip of importedClips) {
-          actions.set(clip.name.toLowerCase(), mixer.clipAction(clip));
-        }
-        const idleAction =
-          actions.get('idle') ??
-          Array.from(actions.entries()).find(([name]) => name.includes('idle'))?.[1] ??
-          actions.values().next().value as THREE.AnimationAction | undefined;
-        if (idleAction) idleAction.reset().fadeIn(0.2).play();
-        this.farCharacterAnimationMixers.set(npc.id, {
-          root: animatedModel,
-          mixer,
-          actions,
-          activeAction: idleAction ?? null,
-        });
-      }
-      this.exteriorGroup.add(visual);
-    });
+    // Deliberately disabled. The production procedural humanoid is complete and
+    // remains the canonical model at every LOD until imported GLBs pass a body audit.
   }
 
   private clearCharacterAnimationRuntimes(): void {
