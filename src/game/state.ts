@@ -85,15 +85,49 @@ export function getTimeOfDayLabel(minutes: number): string {
   return 'Evening';
 }
 
+export function isMissionUnlocked(mission: MissionRecord, missions: MissionRecord[]): boolean {
+  if (!mission.prerequisiteMissionId) return true;
+  return missions.some((candidate) =>
+    candidate.id === mission.prerequisiteMissionId && candidate.status === 'completed'
+  );
+}
+
 export function transitionMissionStatus(
   missions: MissionRecord[],
   missionId: string,
   nextStatus: MissionStatus,
   nowIso = new Date().toISOString()
 ): MissionRecord[] {
-  return missions.map((m) =>
-    m.id === missionId ? { ...m, status: nextStatus, updatedAt: nowIso } : m
+  const target = missions.find((mission) => mission.id === missionId);
+  if (!target) return missions;
+  if (nextStatus === 'active' && !isMissionUnlocked(target, missions)) return missions;
+  if (nextStatus === 'active' && missions.some((mission) => mission.id !== missionId && mission.status === 'active')) {
+    return missions;
+  }
+  return missions.map((mission) =>
+    mission.id === missionId ? { ...mission, status: nextStatus, updatedAt: nowIso } : mission
   );
+}
+
+function applyObjectiveCompletion(
+  mission: MissionRecord,
+  objectiveId: string,
+  nowIso: string
+): MissionRecord {
+  let changed = false;
+  const objectives = mission.objectives.map((objective) => {
+    if (objective.id !== objectiveId || objective.completed) return objective;
+    changed = true;
+    return { ...objective, completed: true };
+  });
+  if (!changed) return mission;
+  const completed = objectives.length > 0 && objectives.every((objective) => objective.completed);
+  return {
+    ...mission,
+    objectives,
+    status: completed ? 'completed' : mission.status,
+    updatedAt: nowIso,
+  };
 }
 
 export function completeMissionObjective(
@@ -101,24 +135,27 @@ export function completeMissionObjective(
   objectiveId: string,
   nowIso = new Date().toISOString()
 ): MissionRecord[] {
-  return missions.map((m) => {
-    if (m.status !== 'active' && m.status !== 'incoming') return m;
-    let changed = false;
-    const objectives = m.objectives.map((o) => {
-      if (o.id === objectiveId && !o.completed) {
-        changed = true;
-        return { ...o, completed: true };
-      }
-      return o;
-    });
-    if (!changed) return m;
-    const allDone = objectives.every((o) => o.completed);
-    return {
-      ...m,
-      objectives,
-      status: allDone && m.status === 'active' ? 'completed' : m.status,
-      updatedAt: nowIso,
-    };
+  return missions.map((mission) =>
+    mission.status === 'active' ? applyObjectiveCompletion(mission, objectiveId, nowIso) : mission
+  );
+}
+
+export function completeMissionTrigger(
+  missions: MissionRecord[],
+  trigger: MissionRecord['objectives'][number]['trigger'],
+  targetId?: string,
+  nowIso = new Date().toISOString()
+): MissionRecord[] {
+  if (!trigger) return missions;
+  return missions.map((mission) => {
+    if (mission.status !== 'active') return mission;
+    const matching = mission.objectives.filter((objective) =>
+      objective.trigger === trigger && (!objective.targetId || objective.targetId === targetId)
+    );
+    return matching.reduce(
+      (current, objective) => applyObjectiveCompletion(current, objective.id, nowIso),
+      mission
+    );
   });
 }
 
