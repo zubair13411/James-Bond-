@@ -57,6 +57,7 @@ import {
   sampleSpeechBoundaryViseme,
   sampleTextViseme,
   updateHumanRigAnimation,
+  solveTwoBoneArmIK,
 } from '../world/models';
 import {
   PLAYER_PRIMARY_VEHICLE_ID,
@@ -67,6 +68,7 @@ import {
   type ArticulatedVehicleRig,
   createArticulatedVehicleRig,
   disposeVehicleRig,
+  setDriverDoorOpen,
   syncVehicleRigVisuals,
 } from '../vehicle/vehicleModels';
 import { createParkedVehiclesForChunk, VehicleTrafficController } from '../vehicle/vehicleNavigation';
@@ -272,6 +274,8 @@ export class AtlasEngine {
   private dialogueSpeechBoundaryAtSec = 0;
   private playerGestureUntilSec = 0;
   private playerLocomotionTransitionUntilSec = 0;
+  private vehicleDoorInteraction: { vehicleId: string; elapsed: number; entered: boolean } | null = null;
+  private smokeSourceAccum = 0;
 
   private activeChunk: WorldChunkData;
   private worldOrigin: { lat: number; lon: number };
