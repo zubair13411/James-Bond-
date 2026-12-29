@@ -1,9 +1,25 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createInitialInvestigationState, inspectEvidence, collectEvidence, connectEvidence, solveInvestigationPuzzle, isEvidenceAvailable, EVIDENCE_CATALOGUE } from '../../game/investigation';
+import { createInitialInvestigationState, inspectEvidence, collectEvidence, connectEvidence, solveInvestigationPuzzle, isEvidenceAvailable, EVIDENCE_CATALOGUE, INVESTIGATION_PUZZLES } from '../../game/investigation';
 import { INITIAL_MISSIONS } from '../../shared/constants/missions';
 import { findNearbyInvestigationClue, generateInteriorLayout } from '../../game/interiors/templates';
 import { LONDON_CHUNK, EDINBURGH_CHUNK } from '../../geospatial/worldRegistry';
+
+test('evidence catalogue covers every category and all puzzle prerequisites resolve', () => {
+  const categories = new Set(EVIDENCE_CATALOGUE.map((clue) => clue.category));
+  for (const category of ['document', 'object', 'testimony', 'environment']) {
+    assert.ok(categories.has(category as 'document' | 'object' | 'testimony' | 'environment'));
+  }
+  for (const clue of EVIDENCE_CATALOGUE) {
+    assert.ok(INITIAL_MISSIONS.some((mission) => mission.id === clue.missionId), `Missing mission for ${clue.id}`);
+  }
+  for (const puzzle of INVESTIGATION_PUZZLES) {
+    assert.ok(INITIAL_MISSIONS.some((mission) => mission.id === puzzle.missionId), `Missing mission for ${puzzle.id}`);
+    for (const evidenceId of puzzle.requiredEvidenceIds) {
+      assert.ok(EVIDENCE_CATALOGUE.some((clue) => clue.id === evidenceId), `Missing prerequisite ${evidenceId}`);
+    }
+  }
+});
 
 test('evidence inspection is recorded without collecting the item', () => {
   const state = inspectEvidence(createInitialInvestigationState(), 'clue-double-seal');
