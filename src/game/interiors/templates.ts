@@ -138,7 +138,10 @@ export function generateInteriorLayout(
       { id: 'h-sofa2', kind: 'sofa', x: hw - 2.8, z: 0.5, w: 1.2, d: 3.4, h: 0.85, color: 0x4b3f35, collidable: true },
       { id: 'h-p1', kind: 'pillar', x: -hw + 3.2, z: -hd + 5.8, w: 0.7, d: 0.7, h: ceilingHeight, color: 0x5c574e, collidable: true },
       { id: 'h-p2', kind: 'pillar', x: hw - 3.2, z: -hd + 5.8, w: 0.7, d: 0.7, h: ceilingHeight, color: 0x5c574e, collidable: true },
-      { id: 'h-elevator', kind: 'elevator', x: hw - 2.0, z: -hd + 5.1, w: 1.75, d: 0.48, h: 2.85, color: 0x34363a, collidable: true }
+      { id: 'h-elevator', kind: 'elevator', x: hw - 2.0, z: -hd + 5.1, w: 1.75, d: 0.48, h: 2.85, color: 0x34363a, collidable: true },
+      { id: 'h-suite-bed', kind: 'bed', x: 0, z: 1.55, w: 2.18, d: 2.75, h: 0.78, color: 0x77736b, collidable: true },
+      { id: 'h-suite-nightstand-left', kind: 'table', x: -1.62, z: 0.85, w: 0.62, d: 0.58, h: 0.56, color: 0x493625, collidable: true },
+      { id: 'h-suite-nightstand-right', kind: 'table', x: 1.62, z: 0.85, w: 0.62, d: 0.58, h: 0.56, color: 0x493625, collidable: true }
     );
     npcs.push({ id: `${building.id}-conc`, name: getCityNpcName(cityName, regionId, building.osmId + 3), role: 'Concierge', x: 0, z: -hd + 1.9, yaw: 0, pose: 'stand', greeting: 'Good evening. Messages for guests are held at the desk.' });
   } else if (templateId === 'underground') {
