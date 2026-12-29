@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { getCityIdentityProfile, getCityNpcName, getCityPedestrianRole } from '../../game/world/cityIdentity';
 import { fetchNearbyOsmChunk, fetchTerrainElevationGrid, NearbyOsmChunkError } from '../../../workers/api/worldOnDemand';
 import { buildTerrainForChunk } from '../../game/world/terrainGenerator';
+import { buildSectorCacheKey, readWorldSectorCache, writeWorldSectorCache, WORLD_SECTOR_CACHE_TTL_SECONDS } from '../../../workers/api/sectorCache';
 
 const edinburghElements = [
   {
@@ -251,4 +252,71 @@ test('terrain mesh uses DEM relief but flattens roadway and building zones for g
   assert.ok(hillHeight > 15, `undeveloped landscape should retain DEM elevation, got ${hillHeight}`);
   mesh.geometry.dispose();
   grass.dispose();
+});
+
+
+test('persistent world-sector cache uses bounded stable keys and a seven-day TTL', async () => {
+  const key = buildSectorCacheKey({
+    regionId: 'scotland',
+    lat: 55.9502,
+    lon: -3.1918,
+    radiusMeters: 900,
+    city: 'Édinburgh Old Town',
+  });
+  assert.equal(key, 'sector:v1:scotland:55.950:-3.192:420:edinburgh-old-town');
+  assert.ok(key.length < 512);
+  assert.equal(WORLD_SECTOR_CACHE_TTL_SECONDS, 604800);
+});
+
+test('persistent world-sector cache validates records and writes only valid bounded JSON', async () => {
+  const chunk = {
+    chunkId: 'live-scotland-cache-test',
+    regionId: 'scotland',
+    city: 'Edinburgh',
+    district: 'Old Town',
+    displayName: 'Edinburgh Old Town',
+    bounds: { south: 55.94, west: -3.20, north: 55.96, east: -3.18 },
+    origin: { lat: 55.95, lon: -3.19 },
+    metadata: {
+      source: 'OpenStreetMap',
+      attribution: '© OpenStreetMap contributors',
+      licence: 'ODbL 1.0',
+      licenceUrl: 'https://www.openstreetmap.org/copyright',
+      osmTimestamp: '2026-12-29T00:00:00Z',
+      fetchedAt: '2026-12-29T00:00:00Z',
+      datasetVersion: 'test',
+      status: 'VALIDATED',
+    },
+    counts: { buildings: 1, enterableBuildings: 0, roads: 0, railways: 0, greenAreas: 0, waterAreas: 0, pois: 0 },
+    buildings: [{ id: 'osm-way-1' }],
+    roads: [],
+    railways: [],
+    greenAreas: [],
+    waterAreas: [],
+    pois: [],
+  } as unknown as import('../../shared/types/atlas').WorldChunkData;
+
+  let storedKey = '';
+  let storedValue = '';
+  let storedTtl = 0;
+  const kv = {
+    async get(key: string) {
+      assert.equal(key, storedKey || 'sector:test');
+      return storedValue ? JSON.parse(storedValue) : null;
+    },
+    async put(key: string, value: string, options?: { expirationTtl?: number }) {
+      storedKey = key;
+      storedValue = value;
+      storedTtl = options?.expirationTtl ?? 0;
+    },
+  };
+
+  assert.equal(await writeWorldSectorCache(kv, 'sector:test', chunk), true);
+  assert.equal(storedTtl, WORLD_SECTOR_CACHE_TTL_SECONDS);
+  const restored = await readWorldSectorCache(kv, 'sector:test');
+  assert.equal(restored?.chunkId, chunk.chunkId);
+  assert.equal(restored?.city, 'Edinburgh');
+
+  storedValue = JSON.stringify({ chunkId: 'invalid', regionId: 'outside' });
+  assert.equal(await readWorldSectorCache(kv, 'sector:test'), null);
 });
