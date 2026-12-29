@@ -45,6 +45,14 @@ export interface InteriorLayout {
   disclaimer: string;
 }
 
+/**
+ * Underground concourses are fully enclosed: rendering an exterior feature
+ * window there would expose an impossible outdoor view through the platform wall.
+ */
+export function shouldRenderInteriorFeatureWindow(templateId: InteriorTemplateId): boolean {
+  return templateId !== 'underground';
+}
+
 /** Returns the nearest evidence-bearing prop within the interaction radius. */
 export function findNearbyInvestigationClue(
   layout: InteriorLayout,
