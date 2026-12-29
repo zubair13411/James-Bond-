@@ -253,7 +253,7 @@ export function buildStreetEnvironmentForChunk(
   const bollardPlacements: Array<{ x: number; z: number }> = [];
   const benchPlacements: Array<{ x: number; z: number; yaw: number }> = [];
   const treePlacements: Array<{ x: number; z: number; scale: number; tint: number; species: CityTreeSpecies }> = [];
-  const busStopPlacements: Array<{ x: number; z: number; yaw: number }> = [];
+  const busStopPlacements: Array<{ x: number; z: number; yaw: number; roadName: string | null }> = [];
   const trafficLightPlacements: Array<{ x: number; z: number; yaw: number }> = [];
   const streetSignPlacements: Array<{ x: number; z: number; yaw: number; name: string }> = [];
   const steamEmitterPositions: THREE.Vector3[] = [];
@@ -407,7 +407,7 @@ export function buildStreetEnvironmentForChunk(
             const sx = ax + dx * 0.38 + nx * side;
             const sz = az + dz * 0.38 + nz * side;
             if (!findCollidingBuilding(sx, sz, 1.8, buildings)) {
-              busStopPlacements.push({ x: sx, z: sz, yaw });
+              busStopPlacements.push({ x: sx, z: sz, yaw, roadName: road.name });
             }
           }
 
@@ -691,6 +691,8 @@ export function buildStreetEnvironmentForChunk(
   // Composite bus stop shelters along major roads
   for (const bs of busStopPlacements) {
     const shelter = new THREE.Group();
+    shelter.name = 'bus-stop-shelter';
+    shelter.userData.servedRoadName = bs.roadName;
     shelter.position.set(bs.x, 0, bs.z);
     shelter.rotation.y = bs.yaw;
 
