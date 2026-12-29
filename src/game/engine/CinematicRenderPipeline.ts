@@ -144,7 +144,6 @@ export class CinematicPostProcessing {
     this.dofPass.enabled = preset === 'ULTRA';
     if (preset === 'LOW') {
       uniforms.uSunShaftStrength.value = 0;
-    if (preset === 'LOW') {
       this.bloomPass.enabled = false;
       uniforms.uIntensity.value = 0.1;
       uniforms.uGrain.value = 0.0025;
