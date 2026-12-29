@@ -2463,14 +2463,17 @@ export class AtlasEngine {
     const time = interaction.elapsed;
 
     if (!interaction.entered) {
-      const doorOpen = THREE.MathUtils.clamp((time - 0.28) / 0.26, 0, 1);
+      // Reach and pull the handle while the door is still closed, then release
+      // the wrist as the door swings outward so the arm does not stretch away.
+      const doorOpen = THREE.MathUtils.clamp((time - 0.5) / 0.24, 0, 1);
       setDriverDoorOpen(rig, doorOpen);
       rig.root.updateMatrixWorld(true);
       const handleWorld = rig.driverDoorHandle.getWorldPosition(new THREE.Vector3());
-      const ikWeight = THREE.MathUtils.clamp((time - 0.08) / 0.3, 0, 1);
-      solveTwoBoneArmIK(this.playerRig, handleWorld, 'left', ikWeight);
+      const reachBlend = THREE.MathUtils.clamp((time - 0.08) / 0.25, 0, 1);
+      const releaseBlend = THREE.MathUtils.smoothstep(doorOpen, 0.08, 0.26);
+      solveTwoBoneArmIK(this.playerRig, handleWorld, 'left', reachBlend * (1 - releaseBlend));
 
-      if (time >= 0.72) {
+      if (time >= 0.95) {
         if (this.vehicleRegistry.enterVehicle(vehicle.id, 'player')) {
           interaction.entered = true;
           this.player.x = vehicle.x;
@@ -2487,9 +2490,9 @@ export class AtlasEngine {
         }
       }
     } else {
-      const closeAmount = THREE.MathUtils.clamp((time - 0.83) / 0.3, 0, 1);
+      const closeAmount = THREE.MathUtils.clamp((time - 1.06) / 0.3, 0, 1);
       setDriverDoorOpen(rig, 1 - closeAmount);
-      if (time >= 1.18) {
+      if (time >= 1.36) {
         setDriverDoorOpen(rig, 0);
         this.vehicleDoorInteraction = null;
         this.emitHudSnapshot();
