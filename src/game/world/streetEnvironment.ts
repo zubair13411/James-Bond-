@@ -657,6 +657,7 @@ export function buildStreetEnvironmentForChunk(
     puddle.position.set(placement.x, 0.064, placement.z);
     puddle.rotation.y = placement.yaw;
     puddle.renderOrder = 2;
+    puddle.visible = false;
     puddle.userData.streetPuddle = true;
     puddle.castShadow = false;
     puddle.receiveShadow = true;
