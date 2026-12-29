@@ -251,6 +251,13 @@ export interface MissionObjective {
   targetId?: string;
 }
 
+export interface MissionChoice {
+  id: string;
+  label: string;
+  description: string;
+  outcome: string;
+}
+
 export interface MissionRecord {
   id: string;
   title: string;
@@ -265,6 +272,8 @@ export interface MissionRecord {
   cinematicIntro: string;
   debrief: string;
   prerequisiteMissionId?: string;
+  choices?: MissionChoice[];
+  selectedChoiceId?: string;
   status: MissionStatus;
   objectives: MissionObjective[];
   updatedAt: string;
@@ -359,7 +368,7 @@ export interface SaveSlotPayload {
   gameTimeMinutes: number;
   weather: WeatherMode;
   discoveredBuildingIds: string[];
-  missions: Array<{ id: string; status: MissionStatus; objectives: MissionObjective[] }>;
+  missions: Array<{ id: string; status: MissionStatus; objectives: MissionObjective[]; selectedChoiceId?: string }>;
   journal: JournalEntry[];
   bookmarks: MapBookmark[];
   npcMemory: Record<string, { encounters: number; trustScore: number; notes: string[] }>;
