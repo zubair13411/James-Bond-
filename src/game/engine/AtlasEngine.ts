@@ -3204,6 +3204,15 @@ export class AtlasEngine {
   private updateAtmosphere(minutes: number, weather: WeatherMode): void {
     if (this.activeInterior) return;
     const atmo = computeAtmosphereState(minutes, weather);
+    if (this.irradianceVolume) {
+      // The district's SH coefficients remain baked for its loaded geometry,
+      // while the live probe contribution follows the day/night and weather cycle.
+      this.irradianceVolume.grid.intensity = THREE.MathUtils.clamp(
+        0.34 + atmo.dayFactor * 0.24 + atmo.wetness * 0.05 - atmo.cloudDarkness * 0.06,
+        0.28,
+        0.66
+      );
+    }
 
     this._bgColor.setHex(atmo.fogHex);
     this._sunColor.setHex(atmo.sunHex);
