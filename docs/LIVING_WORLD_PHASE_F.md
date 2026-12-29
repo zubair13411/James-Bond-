@@ -29,6 +29,7 @@ Procedural tree geometry now supports plane, conifer, birch and ornamental canop
 
 - City-specific facade, landscape, population and role identity.
 - Conversion of mocked Overpass records into validated OSM world chunks.
+- Live public Overpass smoke test on 2026-12-29 at Whitehall: 64 buildings, 293 roads, 4 railways, 28 green areas, 2 water areas and 56 POIs returned; converted WorldChunkData schema passed with zero errors.
 - Coordinate bounds rejection, Overpass rate-limit handling and oversized-response rejection.
 - 100-point DEM request size, projected sample points, DEM outage fallback, and dataset-specific source/accuracy metadata.
 - DEM mesh construction, relief interpolation and flattening of road corridors.
@@ -40,11 +41,11 @@ GitHub Actions remains the release gate: TypeScript validation, all unit tests a
 - Eight prepackaged real OSM districts remain the bundled playable set.
 - 260 settlement markers remain bundled from the 745-record directory; arbitrary map-click sectors remove the dependency on a marker for local loading.
 - Full-country England/Scotland PBF processing and PMTiles publication are not complete. R2 is not enabled on the Cloudflare account and cannot be created until the account owner enables R2 in the Cloudflare Dashboard.
-- Full-city and national areas are not fetched in one request; local sectors are deliberately bounded.
-- Interiors remain fictional procedural layouts, not surveyed real floor plans.
-- Buildings and street assets remain procedural, not photogrammetry.
-- The public Overpass and OpenTopoData services are external dependencies and may rate-limit or be unavailable.
-- Existing bundled chunks do not yet have baked terrain grids.
+- Full-city and national areas are not fetched in one request; local sectors are deliberately bounded. Validated sectors are persisted in Workers KV for seven days, but this is not a permanent country archive.
+- Interiors remain fictional procedural layouts, not surveyed real floor plans. The reviewed Inner London dwelling-plan dataset exposes metadata/documentation only; its underlying data is not publicly archived due legal, ethical or commercial constraints.
+- Buildings and street assets remain procedural, not photogrammetry. See docs/PHOTOGRAMMETRY_AND_INTERIOR_SOURCE_AUDIT.md for source/license findings.
+- The public Overpass and OpenTopoData services are external dependencies and may rate-limit or be unavailable. A live Overpass smoke test succeeded for one Whitehall sample sector on 2026-12-29; this does not guarantee every region or future request.
+- All eight bundled chunks now have baked 10×10 EU-DEM 25m terrain grids (800 live samples total), verified by the bake-and-verify GitHub Actions workflow and a successful production build.
 - A GPU/WebGL-capable manual gameplay session is still required to visually verify character/facade/terrain presentation; CI only proves type, logic and production build integrity.
 
 ## Source links
