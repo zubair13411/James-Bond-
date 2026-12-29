@@ -227,11 +227,13 @@ export class AtlasEngine {
   private highDetailHotelRoomTemplate: THREE.Object3D | null = null;
   private highDetailHotelLobbyTemplate: THREE.Object3D | null = null;
   private highDetailRestaurantDiningTemplate: THREE.Object3D | null = null;
+  private highDetailUndergroundStationTemplate: THREE.Object3D | null = null;
   private highDetailStreetLampTemplate: THREE.Object3D | null = null;
   private highDetailParkBenchTemplate: THREE.Object3D | null = null;
   private activeInteriorHotelVisual: THREE.Group | null = null;
   private activeInteriorHotelLobbyVisual: THREE.Group | null = null;
   private activeInteriorRestaurantVisual: THREE.Group | null = null;
+  private activeInteriorUndergroundVisual: THREE.Group | null = null;
   private streetVisualBatches: Array<{
     chunkGroup: THREE.Group;
     streetGroup: THREE.Group;
@@ -1165,6 +1167,7 @@ export class AtlasEngine {
     this.activeInteriorHotelVisual = null;
     this.activeInteriorHotelLobbyVisual = null;
     this.activeInteriorRestaurantVisual = null;
+    this.activeInteriorUndergroundVisual = null;
     this.activeChunk = chunk;
     this.worldOrigin = { lat: chunk.origin.lat, lon: chunk.origin.lon };
     this.londonEnvironment?.dispose();
@@ -2499,6 +2502,7 @@ export class AtlasEngine {
     this.attachPhotorealisticHotelRoom();
     this.attachPhotorealisticHotelLobby();
     this.attachPhotorealisticRestaurantDining();
+    this.attachPhotorealisticUndergroundStation();
     this.exteriorGroup.visible = false;
     this.vehicleLayerGroup.visible = false;
     if (this.irradianceVolume) this.irradianceVolume.grid.visible = false;
@@ -2846,6 +2850,7 @@ export class AtlasEngine {
       'interior-hotel-room',
       'interior-hotel-lobby',
       'interior-restaurant-dining',
+      'interior-underground-station',
       'street-victorian-lamp',
       'street-park-bench',
     ] as const;
@@ -2927,6 +2932,8 @@ export class AtlasEngine {
         this.highDetailHotelLobbyTemplate = result.object;
       } else if (result.id === 'interior-restaurant-dining' && result.source === 'gltf') {
         this.highDetailRestaurantDiningTemplate = result.object;
+      } else if (result.id === 'interior-underground-station' && result.source === 'gltf') {
+        this.highDetailUndergroundStationTemplate = result.object;
       } else if (result.id === 'street-victorian-lamp') {
         this.highDetailStreetLampTemplate = result.object;
       } else if (result.id === 'street-park-bench') {
@@ -2949,6 +2956,7 @@ export class AtlasEngine {
     this.attachPhotorealisticHotelRoom();
     this.attachPhotorealisticHotelLobby();
     this.attachPhotorealisticRestaurantDining();
+    this.attachPhotorealisticUndergroundStation();
     for (const vehicle of this.vehicleRegistry.getAllVehicles()) {
       this.ensureFarVehicleVisual(vehicle);
     }
@@ -3421,6 +3429,40 @@ export class AtlasEngine {
       }
     }
     this.activeInteriorRestaurantVisual = visual;
+    this.interiorGroup.add(visual);
+  }
+
+  private attachPhotorealisticUndergroundStation(): void {
+    if (!this.activeInterior || this.activeInterior.layout.templateId !== 'underground') return;
+    if (!this.highDetailUndergroundStationTemplate || this.activeInteriorUndergroundVisual) return;
+
+    const visual = this.createNormalizedAssetVisual(this.highDetailUndergroundStationTemplate, 8.4, true);
+    if (visual.children.length === 0) return;
+    visual.name = 'high-detail-london-underground-concourse-set';
+    visual.position.set(0, 0, 0);
+    visual.traverse((node) => {
+      const mesh = node as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      mesh.castShadow = !this.isSoftwareGl && this.settings.shadowQuality !== 'off';
+      mesh.receiveShadow = true;
+    });
+
+    // The elevator and structural pillars stay attached to the interactive
+    // room. Authored concourse furniture replaces only its generic props.
+    const replacedIds = new Set([
+      'u-ticket-hall-counter',
+      'u-information-desk',
+      'u-platform-bench-left',
+      'u-platform-bench-right',
+      'u-route-map',
+      'u-help-point',
+    ]);
+    for (const child of this.interiorGroup.children) {
+      if (replacedIds.has(child.name.replace('interior-prop-', ''))) {
+        child.visible = false;
+      }
+    }
+    this.activeInteriorUndergroundVisual = visual;
     this.interiorGroup.add(visual);
   }
 
