@@ -344,6 +344,7 @@ export class AtlasEngine {
   // Scratch vectors to avoid GC inside loop
   private readonly _vA = new THREE.Vector3();
   private readonly _vB = new THREE.Vector3();
+  private readonly _vC = new THREE.Vector3();
   private readonly _fwd = new THREE.Vector3();
   private readonly _right = new THREE.Vector3();
   private readonly _bgColor = new THREE.Color();
@@ -4044,8 +4045,28 @@ export class AtlasEngine {
     const dt = Math.min(Math.max(rawDt, 0.001), maxStepDt);
 
     this.updateSimulation(dt);
-    if (this.postProcessing) this.postProcessing.render(dt);
-    else this.renderer.render(this.scene, this.camera);
+    if (this.postProcessing) {
+      this._vC.copy(this.sunLight.position).project(this.camera);
+      const sunVisible =
+        this._vC.z >= -1 &&
+        this._vC.z <= 1 &&
+        this._vC.x >= -1.15 &&
+        this._vC.x <= 1.15 &&
+        this._vC.y >= -1.15 &&
+        this._vC.y <= 1.15;
+      const shaftStrength = sunVisible
+        ? Math.min(0.085, Math.max(0, this.sunLight.intensity * 0.038))
+        : 0;
+      this.postProcessing.setSunPosition(
+        this._vC.x * 0.5 + 0.5,
+        this._vC.y * 0.5 + 0.5,
+        shaftStrength
+      );
+      this.postProcessing.setLensFocus(this.camera.position.distanceTo(this.camLook));
+      this.postProcessing.render(dt);
+    } else {
+      this.renderer.render(this.scene, this.camera);
+    }
 
     this.hudAccum += dt;
     if (this.hudAccum >= 0.08) {
