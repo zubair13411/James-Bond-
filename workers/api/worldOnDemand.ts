@@ -28,6 +28,7 @@ const OVERPASS_ENDPOINTS = [
   'https://overpass-api.de/api/interpreter',
   'https://overpass.private.coffee/api/interpreter',
 ] as const;
+export const LIVE_WORLD_SECTOR_PROVIDER_VERSION = 'overpass-failover-v1';
 const OVERPASS_REQUEST_TIMEOUT_MS = 11_000;
 const MAX_OVERPASS_BYTES = 5_500_000;
 const MAX_OVERPASS_ELEMENTS = 5_500;
