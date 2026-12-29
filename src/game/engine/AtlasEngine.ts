@@ -226,10 +226,12 @@ export class AtlasEngine {
   private highDetailTowerBridgeTemplate: THREE.Object3D | null = null;
   private highDetailHotelRoomTemplate: THREE.Object3D | null = null;
   private highDetailHotelLobbyTemplate: THREE.Object3D | null = null;
+  private highDetailRestaurantDiningTemplate: THREE.Object3D | null = null;
   private highDetailStreetLampTemplate: THREE.Object3D | null = null;
   private highDetailParkBenchTemplate: THREE.Object3D | null = null;
   private activeInteriorHotelVisual: THREE.Group | null = null;
   private activeInteriorHotelLobbyVisual: THREE.Group | null = null;
+  private activeInteriorRestaurantVisual: THREE.Group | null = null;
   private streetVisualBatches: Array<{
     chunkGroup: THREE.Group;
     streetGroup: THREE.Group;
@@ -1162,6 +1164,7 @@ export class AtlasEngine {
     this.disposeGroupChildren(this.interiorGroup);
     this.activeInteriorHotelVisual = null;
     this.activeInteriorHotelLobbyVisual = null;
+    this.activeInteriorRestaurantVisual = null;
     this.activeChunk = chunk;
     this.worldOrigin = { lat: chunk.origin.lat, lon: chunk.origin.lon };
     this.londonEnvironment?.dispose();
@@ -2384,6 +2387,9 @@ export class AtlasEngine {
       if (layout.templateId === 'hotel' && prop.kind === 'reception') {
         visual.name = 'procedural-hotel-reception-placeholder';
       }
+      if (layout.templateId === 'restaurant' && prop.kind === 'table') {
+        visual.name = `procedural-restaurant-dining-placeholder-${prop.id}`;
+      }
       this.interiorGroup.add(visual);
     }
 
@@ -2492,6 +2498,7 @@ export class AtlasEngine {
     this.activeInterior = { building, layout, returnX, returnZ };
     this.attachPhotorealisticHotelRoom();
     this.attachPhotorealisticHotelLobby();
+    this.attachPhotorealisticRestaurantDining();
     this.exteriorGroup.visible = false;
     this.vehicleLayerGroup.visible = false;
     if (this.irradianceVolume) this.irradianceVolume.grid.visible = false;
@@ -2838,6 +2845,7 @@ export class AtlasEngine {
       'landmark-tower-bridge',
       'interior-hotel-room',
       'interior-hotel-lobby',
+      'interior-restaurant-dining',
       'street-victorian-lamp',
       'street-park-bench',
     ] as const;
@@ -2917,6 +2925,8 @@ export class AtlasEngine {
         this.highDetailHotelRoomTemplate = result.object;
       } else if (result.id === 'interior-hotel-lobby' && result.source === 'gltf') {
         this.highDetailHotelLobbyTemplate = result.object;
+      } else if (result.id === 'interior-restaurant-dining' && result.source === 'gltf') {
+        this.highDetailRestaurantDiningTemplate = result.object;
       } else if (result.id === 'street-victorian-lamp') {
         this.highDetailStreetLampTemplate = result.object;
       } else if (result.id === 'street-park-bench') {
@@ -2938,6 +2948,7 @@ export class AtlasEngine {
     this.attachPhotorealisticStreetAssets();
     this.attachPhotorealisticHotelRoom();
     this.attachPhotorealisticHotelLobby();
+    this.attachPhotorealisticRestaurantDining();
     for (const vehicle of this.vehicleRegistry.getAllVehicles()) {
       this.ensureFarVehicleVisual(vehicle);
     }
@@ -3368,6 +3379,32 @@ export class AtlasEngine {
     const placeholder = this.interiorGroup.getObjectByName('procedural-hotel-reception-placeholder');
     if (placeholder) placeholder.visible = false;
     this.activeInteriorHotelLobbyVisual = visual;
+    this.interiorGroup.add(visual);
+  }
+
+  private attachPhotorealisticRestaurantDining(): void {
+    if (!this.activeInterior || this.activeInterior.layout.templateId !== 'restaurant') return;
+    if (!this.highDetailRestaurantDiningTemplate || this.activeInteriorRestaurantVisual) return;
+
+    const visual = this.createNormalizedAssetVisual(this.highDetailRestaurantDiningTemplate, 7.9, true);
+    if (visual.children.length === 0) return;
+    visual.name = 'high-detail-london-restaurant-dining-set';
+    visual.position.set(0, 0, 0);
+    visual.traverse((node) => {
+      const mesh = node as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      mesh.castShadow = !this.isSoftwareGl && this.settings.shadowQuality !== 'off';
+      mesh.receiveShadow = true;
+    });
+
+    // Replace the four generic table clusters only when the authored PBR set
+    // has loaded. The host desk, back counter, room shell and NPCs remain intact.
+    for (const child of this.interiorGroup.children) {
+      if (child.name.startsWith('procedural-restaurant-dining-placeholder-')) {
+        child.visible = false;
+      }
+    }
+    this.activeInteriorRestaurantVisual = visual;
     this.interiorGroup.add(visual);
   }
 
