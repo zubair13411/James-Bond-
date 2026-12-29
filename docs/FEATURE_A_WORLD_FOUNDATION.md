@@ -52,9 +52,11 @@ Verification coverage added for explicit OSM material mapping, London street sig
 
 ## Self-hosted original architectural asset
 
-- Deterministic Node generators, `scripts/generate-world-assets.mjs` and `scripts/generate-hotel-bedroom-asset.mjs`, now create `public/models/london-luxury-hotel.glb` and `public/models/london-hotel-bedroom-set.glb` before development, tests and production builds.
+- Deterministic Node generators, `scripts/generate-world-assets.mjs`, `scripts/generate-hotel-bedroom-asset.mjs` and `scripts/generate-street-assets.mjs`, now create four same-origin models before development, tests and production builds: the London luxury hotel, bedroom furnishing set, Victorian street lamp and cast-iron/oak park bench.
 - The generated exterior GLB is self-contained: a London luxury-hotel scene with separate limestone, smoked-glass, bronze, red-brick and roof-slate mesh groups; embedded albedo, normal and metallic-roughness PNG maps; and source metadata identifying it as an original Project Atlas procedural asset.
 - The generated bedroom-set GLB contains a sculpted bed frame, mattress, layered bedding, headboard, pillows, walnut nightstands, brass pulls, bedside lamps, foot bench and rug, using separate walnut, woven fabric, linen, brass and iron PBR materials with embedded texture maps.
 - The exterior GLB is loaded from `/models/london-luxury-hotel.glb` instead of the previous third-party building-model CDN. The bedroom set is loaded from `/models/london-hotel-bedroom-set.glb` instead of the former remote hotel-room model. The high-detail exterior asset is restricted to compatible mapped hotel buildings; ordinary offices, retail buildings and other commercial assets retain their mapped-OSM facade geometry.
-- Both generators run automatically in sequence through `predev`, `prebuild` and `pretest`. Unit tests check both GLB 2.0 containers, scene hierarchy, mesh/material counts, embedded textures and PBR texture bindings.
+- All three generators run automatically in sequence through `predev`, `prebuild` and `pretest`. Unit tests check the GLB 2.0 containers, scene hierarchy, mesh/material counts, embedded textures and PBR texture bindings where present.
 - This is still a procedural authored game asset with PBR surface maps, not photogrammetry, a surveyed real hotel replica, or a substitute for the future high-resolution imported building/interior asset library.
+
+- Victorian lamp and park-bench LOD assets also use same-origin original GLBs, replacing their former remote Mint download URLs. The in-engine procedural furniture remains the compatible fallback for lower detail tiers.
