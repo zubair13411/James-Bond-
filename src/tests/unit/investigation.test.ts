@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createInitialInvestigationState, inspectEvidence, collectEvidence, connectEvidence, solveInvestigationPuzzle } from '../../game/investigation';
 import { generateInteriorLayout } from '../../game/interiors/templates';
-import { LONDON_CHUNK } from '../../geospatial/worldRegistry';
+import { LONDON_CHUNK, EDINBURGH_CHUNK } from '../../geospatial/worldRegistry';
 
 test('evidence inspection is recorded without collecting the item', () => {
   const state = inspectEvidence(createInitialInvestigationState(), 'clue-double-seal');
@@ -51,20 +51,23 @@ test('unknown clue and puzzle ids cannot mutate investigation state', () => {
   assert.equal(solveInvestigationPuzzle(state, 'not-a-puzzle', 'x').correct, false);
 });
 
-test('procedural interiors expose proximity-inspectable clues on existing props', () => {
-  const office = LONDON_CHUNK.buildings.find((building) => building.interiorTemplate === 'office');
-  const cafe = LONDON_CHUNK.buildings.find((building) => building.interiorTemplate === 'cafe');
-  const hotel = LONDON_CHUNK.buildings.find((building) => building.interiorTemplate === 'hotel');
-  const retail = LONDON_CHUNK.buildings.find((building) => building.interiorTemplate === 'retail');
-  assert.ok(office && cafe && hotel && retail);
-  const officeClues = generateInteriorLayout(office).props.map((prop) => prop.investigationClueId).filter(Boolean);
-  const cafeClues = generateInteriorLayout(cafe).props.map((prop) => prop.investigationClueId).filter(Boolean);
-  const hotelClues = generateInteriorLayout(hotel).props.map((prop) => prop.investigationClueId).filter(Boolean);
-  const retailClues = generateInteriorLayout(retail).props.map((prop) => prop.investigationClueId).filter(Boolean);
-  assert.ok(officeClues.includes('clue-double-seal'));
-  assert.ok(officeClues.includes('clue-glass-catalogue'));
-  assert.ok(cafeClues.includes('clue-witness-note'));
-  assert.ok(cafeClues.includes('clue-courier-slip'));
-  assert.ok(hotelClues.includes('clue-guest-ledger'));
-  assert.ok(retailClues.includes('clue-northern-annotation'));
+test('physical clue props are scoped to the authored campaign buildings and districts', () => {
+  const londonSealOffice = LONDON_CHUNK.buildings.find((building) => building.id === 'osm-way-139806330');
+  const londonArchiveOffice = LONDON_CHUNK.buildings.find((building) => building.id === 'osm-way-256497249');
+  const londonCafe = LONDON_CHUNK.buildings.find((building) => building.id === 'osm-way-1457455332');
+  const edinburghBookshop = EDINBURGH_CHUNK.buildings.find((building) => building.id === 'osm-way-42402002');
+  const edinburghHotel = EDINBURGH_CHUNK.buildings.find((building) => building.id === 'osm-way-616305960');
+  assert.ok(londonSealOffice && londonArchiveOffice && londonCafe && edinburghBookshop && edinburghHotel);
+
+  const ids = (building: typeof londonSealOffice, chunkId: string) =>
+    generateInteriorLayout(building!, chunkId).props.map((prop) => prop.investigationClueId).filter(Boolean);
+  assert.ok(ids(londonSealOffice, LONDON_CHUNK.chunkId).includes('clue-double-seal'));
+  assert.ok(ids(londonArchiveOffice, LONDON_CHUNK.chunkId).includes('clue-glass-catalogue'));
+  assert.ok(ids(londonCafe, LONDON_CHUNK.chunkId).includes('clue-witness-note'));
+  assert.ok(ids(londonCafe, LONDON_CHUNK.chunkId).includes('clue-courier-slip'));
+  assert.ok(ids(edinburghBookshop, EDINBURGH_CHUNK.chunkId).includes('clue-northern-annotation'));
+  assert.ok(ids(edinburghHotel, EDINBURGH_CHUNK.chunkId).includes('clue-guest-ledger'));
+
+  assert.equal(ids(londonSealOffice, EDINBURGH_CHUNK.chunkId).length, 0);
+  assert.equal(ids(edinburghHotel, LONDON_CHUNK.chunkId).length, 0);
 });
