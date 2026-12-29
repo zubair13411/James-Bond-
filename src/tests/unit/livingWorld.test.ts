@@ -72,10 +72,10 @@ test('UK city identity profiles provide distinct architecture, landscape and pop
 });
 
 test('live Overpass response is converted into a validated playable local OSM chunk', async () => {
-  let requestedUrl = '';
+  let overpassUrl = '';
   let requestedBody = '';
   const mockFetch: typeof fetch = async (input, init) => {
-    requestedUrl = String(input);
+    const requestedUrl = String(input);
     if (requestedUrl.startsWith('https://api.opentopodata.org/')) {
       const locations = new URL(requestedUrl).searchParams.get('locations')?.split('|') ?? [];
       return new Response(JSON.stringify({
@@ -83,6 +83,7 @@ test('live Overpass response is converted into a validated playable local OSM ch
         results: locations.map((_, index) => ({ elevation: 40 + Math.floor(index / 10) * 2 + (index % 10) })),
       }), { status: 200, headers: { 'Content-Type': 'application/json' } });
     }
+    overpassUrl = requestedUrl;
     requestedBody = String(init?.body ?? '');
     return new Response(JSON.stringify({ elements: edinburghElements }), {
       status: 200,
@@ -98,7 +99,7 @@ test('live Overpass response is converted into a validated playable local OSM ch
     radiusMeters: 320,
   }, mockFetch);
 
-  assert.equal(requestedUrl, 'https://overpass-api.de/api/interpreter');
+  assert.equal(overpassUrl, 'https://overpass-api.de/api/interpreter');
   assert.ok(requestedBody.includes('out%20body%20geom'));
   assert.equal(chunk.regionId, 'scotland');
   assert.equal(chunk.city, 'Edinburgh');
