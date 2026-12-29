@@ -48,3 +48,12 @@ A green build alone is not a 100% visual-completion sign-off. The preview remain
 - Hotel and underground-station interiors now include framed elevator portals with sliding metal door panels, call-button panels and lit floor indicators; the renderer uses separate PBR metal/wood/fabric/stucco material families.
 
 Verification coverage added for explicit OSM material mapping, London street signals/signage, weather-driven puddle visibility, and hotel/station elevator fixture placement.
+
+
+## Self-hosted original architectural asset
+
+- A deterministic Node generator, `scripts/generate-world-assets.mjs`, now creates `public/models/london-luxury-hotel.glb` before development, tests and production builds.
+- The generated GLB is self-contained: a single London luxury-hotel scene with separate limestone, smoked-glass, bronze, red-brick and roof-slate mesh groups; embedded albedo, normal and metallic-roughness PNG maps; and source metadata identifying it as an original Project Atlas procedural asset.
+- The GLB is loaded from the same-origin `/models/london-luxury-hotel.glb` URL instead of the previous third-party building-model CDN. The high-detail asset is restricted to compatible mapped hotel buildings; ordinary offices, retail buildings and other commercial assets retain their mapped-OSM facade geometry.
+- The generator is run automatically by `predev`, `prebuild` and `pretest`. A unit test checks the GLB 2.0 container, scene hierarchy, mesh/material count, embedded textures and PBR texture bindings.
+- This is still a procedural authored game asset with PBR surface maps, not photogrammetry, a surveyed real hotel replica, or a substitute for the future high-resolution imported building/interior asset library.
