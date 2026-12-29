@@ -16,6 +16,7 @@ import {
   completeMissionObjective,
   completeMissionTrigger,
   isMissionUnlocked,
+  selectMissionChoice,
   validateSavePayload,
 } from '../../game/state';
 import { INITIAL_MISSIONS } from '../../shared/constants/missions';
@@ -105,6 +106,19 @@ test('original campaign unlocks chapters in order and completes only matching ac
 
   const rejectedParallel = transitionMissionStatus(northernArrival, 'ms-glass-archive', 'active');
   assert.equal(rejectedParallel.find((mission) => mission.id === 'ms-glass-archive')?.status, 'incoming');
+});
+
+test('campaign finale accepts one valid narrative choice and keeps it persistent', () => {
+  const completed = INITIAL_MISSIONS.map((mission) =>
+    mission.id === 'ms-glass-meridian' ? { ...mission, status: 'completed' as const } : mission
+  );
+  const selected = selectMissionChoice(completed, 'ms-glass-meridian', 'independent-review');
+  const finale = selected.find((mission) => mission.id === 'ms-glass-meridian');
+  assert.equal(finale?.selectedChoiceId, 'independent-review');
+  assert.match(finale?.choices?.find((choice) => choice.id === finale.selectedChoiceId)?.outcome ?? '', /independent review/i);
+
+  const invalid = selectMissionChoice(completed, 'ms-glass-meridian', 'unknown-choice');
+  assert.equal(invalid.find((mission) => mission.id === 'ms-glass-meridian')?.selectedChoiceId, undefined);
 });
 
 test('save payload validator rejects corrupt records and accepts valid saves', () => {
