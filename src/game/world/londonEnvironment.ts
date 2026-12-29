@@ -25,6 +25,8 @@ type RouteSample = { x: number; z: number; yaw: number };
 export interface LondonEnvironmentController {
   group: THREE.Group;
   update(deltaSeconds: number): void;
+  /** Replace the procedural fallback bus while preserving its live road-route transform. */
+  replaceBusModel(template: THREE.Object3D): boolean;
   setWetness(wetness: number): void;
   dispose(): void;
 }
@@ -1193,6 +1195,45 @@ export function buildLondonEnvironment(options: {
   let busClock = 8;
   return {
     group,
+    replaceBusModel(template: THREE.Object3D): boolean {
+      if (!bus) return false;
+      const visual = template.clone(true);
+      visual.name = 'high-detail-london-double-decker-bus';
+      const initialBounds = new THREE.Box3().setFromObject(visual);
+      const initialSize = initialBounds.getSize(new THREE.Vector3());
+      if (
+        initialSize.x <= 0 ||
+        initialSize.y <= 0 ||
+        initialSize.z <= 0 ||
+        !Number.isFinite(initialSize.x + initialSize.y + initialSize.z)
+      ) return false;
+
+      visual.scale.set(
+        2.55 / initialSize.x,
+        4.3 / initialSize.y,
+        11.7 / initialSize.z
+      );
+      visual.updateMatrixWorld(true);
+      const bounds = new THREE.Box3().setFromObject(visual);
+      const center = bounds.getCenter(new THREE.Vector3());
+      visual.position.set(-center.x, -bounds.min.y, -center.z);
+      visual.traverse((node) => {
+        const mesh = node as THREE.Mesh;
+        if (!mesh.isMesh) return;
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
+      });
+
+      for (const child of [...bus.group.children]) {
+        bus.group.remove(child);
+        child.traverse((node) => {
+          const mesh = node as THREE.Mesh;
+          if (mesh.isMesh) mesh.geometry.dispose();
+        });
+      }
+      bus.group.add(visual);
+      return true;
+    },
     update(deltaSeconds: number) {
       const dt = Math.max(0, Math.min(deltaSeconds, 0.1));
       // Scroll the tiled Thames normal map at two different axes to avoid a
