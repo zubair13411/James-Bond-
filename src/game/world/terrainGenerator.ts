@@ -58,7 +58,18 @@ function isDevelopedSurface(
 
   for (const building of buildings) {
     if (pointInsideFootprint(x, z, building.footprint)) return true;
-    const radius = Math.max(7, Math.min(22, Math.max(building.width, building.depth) * 0.5 + 5));
+    if (building.footprint.length < 3) continue;
+    let minX = Number.POSITIVE_INFINITY;
+    let maxX = Number.NEGATIVE_INFINITY;
+    let minZ = Number.POSITIVE_INFINITY;
+    let maxZ = Number.NEGATIVE_INFINITY;
+    for (const [pointX, pointZ] of building.footprint) {
+      minX = Math.min(minX, pointX);
+      maxX = Math.max(maxX, pointX);
+      minZ = Math.min(minZ, pointZ);
+      maxZ = Math.max(maxZ, pointZ);
+    }
+    const radius = Math.max(7, Math.min(22, Math.max(maxX - minX, maxZ - minZ) * 0.5 + 5));
     if (Math.hypot(x - building.center[0], z - building.center[1]) <= radius) return true;
   }
   return false;
