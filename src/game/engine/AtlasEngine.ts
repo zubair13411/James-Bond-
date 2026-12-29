@@ -1789,6 +1789,104 @@ export class AtlasEngine {
       }
     }
 
+    // Physical, readable clue dressing: each evidence-bearing prop carries a
+    // bespoke paper, ledger or annotated volume instead of being an invisible trigger.
+    if (prop.investigationClueId) {
+      const clueId = prop.investigationClueId;
+      const shelfSurface = prop.kind === 'shelf' ? Math.min(1.35, prop.h * 0.68) : prop.h;
+      const surfaceY = shelfSurface + 0.055;
+      const paperMat = new THREE.MeshStandardMaterial({
+        color: clueId === 'clue-northern-annotation' ? 0xd9d0b8 : 0xe8e1d1,
+        roughness: 0.94,
+      });
+      const folderMat = new THREE.MeshPhysicalMaterial({
+        color: clueId === 'clue-guest-ledger' ? 0x283a36 : 0x4b3a2c,
+        roughness: 0.76,
+        sheen: 0.12,
+      });
+      const inkMat = new THREE.MeshStandardMaterial({ color: 0x343b40, roughness: 0.9 });
+      const waxMat = new THREE.MeshPhysicalMaterial({
+        color: 0x7a3029,
+        roughness: 0.42,
+        clearcoat: 0.35,
+      });
+      const bookLike = clueId === 'clue-guest-ledger' || clueId === 'clue-northern-annotation';
+      const itemWidth = Math.min(bookLike ? 0.72 : 0.58, Math.max(0.42, prop.w * 0.32));
+      const itemDepth = Math.min(bookLike ? 0.92 : 0.72, Math.max(0.36, prop.d * 0.7));
+      const item = new THREE.Group();
+      item.name = `physical-investigation-clue-${clueId}`;
+      item.position.set(
+        clueId === 'clue-double-seal' ? -prop.w * 0.22 : prop.w * 0.12,
+        surfaceY,
+        clueId === 'clue-courier-slip' ? prop.d * 0.12 : -prop.d * 0.08
+      );
+      item.rotation.y = clueId === 'clue-northern-annotation' ? -0.18 : 0.08;
+
+      const cover = new THREE.Mesh(
+        new THREE.BoxGeometry(itemWidth, 0.045, itemDepth),
+        bookLike ? folderMat : paperMat
+      );
+      cover.position.y = 0.035;
+      cover.castShadow = !this.isSoftwareGl;
+      item.add(cover);
+
+      if (bookLike) {
+        const pages = new THREE.Mesh(
+          new THREE.BoxGeometry(itemWidth * 0.94, 0.035, itemDepth * 0.94),
+          paperMat
+        );
+        pages.position.set(0, 0.075, 0);
+        item.add(pages);
+        const spine = new THREE.Mesh(
+          new THREE.BoxGeometry(0.055, 0.09, itemDepth),
+          trimMat
+        );
+        spine.position.set(-itemWidth * 0.48, 0.045, 0);
+        item.add(spine);
+      } else {
+        for (let line = 0; line < 4; line++) {
+          const rule = new THREE.Mesh(
+            new THREE.BoxGeometry(itemWidth * (line % 2 ? 0.72 : 0.84), 0.006, 0.012),
+            inkMat
+          );
+          rule.position.set(0, 0.061, -itemDepth * 0.3 + line * 0.105);
+          item.add(rule);
+        }
+      }
+
+      const seal = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.075, 0.082, 0.025, 18),
+        waxMat
+      );
+      seal.position.set(itemWidth * 0.25, 0.066, itemDepth * 0.23);
+      item.add(seal);
+
+      const clueTab = new THREE.Mesh(
+        new THREE.BoxGeometry(0.12, 0.025, 0.19),
+        trimMat
+      );
+      clueTab.position.set(itemWidth * 0.43, 0.078, -itemDepth * 0.28);
+      item.add(clueTab);
+      root.add(item);
+
+      // Restrained brass locator gives the player a fair visual cue without
+      // turning the interior into a field of glowing game markers.
+      const locator = new THREE.Mesh(
+        new THREE.TorusGeometry(0.16, 0.012, 6, 24),
+        new THREE.MeshStandardMaterial({
+          color: 0xc6a667,
+          emissive: 0x8b672b,
+          emissiveIntensity: 0.42,
+          metalness: 0.72,
+          roughness: 0.3,
+        })
+      );
+      locator.name = `clue-locator-${clueId}`;
+      locator.rotation.x = -Math.PI / 2;
+      locator.position.set(item.position.x, surfaceY + 0.14, item.position.z);
+      root.add(locator);
+    }
+
     return root;
   }
 
