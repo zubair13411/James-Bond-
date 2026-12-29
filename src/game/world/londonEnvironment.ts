@@ -25,6 +25,7 @@ type RouteSample = { x: number; z: number; yaw: number };
 export interface LondonEnvironmentController {
   group: THREE.Group;
   update(deltaSeconds: number): void;
+  setWetness(wetness: number): void;
   dispose(): void;
 }
 
@@ -379,6 +380,21 @@ function makeMaterials() {
       envMapIntensity: 0.9,
     }),
     road: new THREE.MeshPhysicalMaterial({ color: 0x292d31, roughness: 0.72, metalness: 0.08, clearcoat: 0.18, clearcoatRoughness: 0.28 }),
+    setWetness(wetness: number) {
+      const amount = THREE.MathUtils.clamp(Number.isFinite(wetness) ? wetness : 0, 0, 1);
+      stone.roughness = 0.88 - amount * 0.28;
+      (stone as THREE.MeshPhysicalMaterial).clearcoat = 0.04 + amount * 0.48;
+      paleStone.roughness = 0.84 - amount * 0.23;
+      paleStone.clearcoat = 0.03 + amount * 0.42;
+      stoneShadow.roughness = 0.91 - amount * 0.2;
+      stoneShadow.clearcoat = 0.02 + amount * 0.32;
+      brickMaterial.roughness = 0.86 - amount * 0.22;
+      brickMaterial.clearcoat = 0.02 + amount * 0.36;
+      const road = this.road;
+      road.roughness = 0.72 - amount * 0.36;
+      road.clearcoat = 0.18 + amount * 0.58;
+      road.clearcoatRoughness = 0.28 - amount * 0.16;
+    },
     disposeTextures() {
       limestone.dispose();
       brick.dispose();
@@ -1200,6 +1216,9 @@ export function buildLondonEnvironment(options: {
           bus.group.rotation.y = sample.yaw + (reverse ? Math.PI : 0);
         }
       }
+    },
+    setWetness(wetness: number) {
+      materials.setWetness(wetness);
     },
     dispose() {
       materials.disposeTextures();
