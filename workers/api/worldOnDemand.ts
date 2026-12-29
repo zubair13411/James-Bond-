@@ -125,8 +125,12 @@ export async function fetchTerrainElevationGrid(
   const datasetsUsed = [...new Set(
     (payload.results ?? []).map((result) => result.dataset).filter((dataset): dataset is string => Boolean(dataset))
   )];
+  const datasetLabels: Record<string, string> = {
+    eudem25m: 'EU-DEM 25m',
+    srtm30m: 'SRTM 30m',
+  };
   const source = datasetsUsed.length > 0
-    ? `${datasetsUsed.map((dataset) => dataset.toUpperCase()).join(' + ')} via OpenTopoData`
+    ? `${datasetsUsed.map((dataset) => datasetLabels[dataset] ?? dataset.toUpperCase()).join(' + ')} via OpenTopoData`
     : 'EU-DEM 25m with SRTM 30m fallback via OpenTopoData';
   const allSamplesUseEuDem = datasetsUsed.length === 1 && datasetsUsed[0] === 'eudem25m';
 
