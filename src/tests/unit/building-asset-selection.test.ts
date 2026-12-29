@@ -49,7 +49,7 @@ test('filters records with invalid coordinates without disturbing valid candidat
   const invalid = record(1, Number.NaN, 0);
   const valid = record(2, 3, 4);
   assert.deepEqual(
-    selectNearestBuildingVisualRecords([invalid, valid], 0, 0).map((item) => item.osmId),
+    selectNearestBuildingVisualRecords([invalid, valid], 0, 0, 6, 0).map((item) => item.osmId),
     [2]
   );
 });
