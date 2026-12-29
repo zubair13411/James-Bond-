@@ -79,6 +79,8 @@ test('mission state machine supports accept, decline, ignore, and objective comp
   let progressed = completeMissionObjective(accepted, 'obj-explore-whitehall');
   progressed = completeMissionObjective(progressed, 'obj-enter-building');
   progressed = completeMissionObjective(progressed, 'obj-speak-npc');
+  progressed = completeMissionTrigger(progressed, 'collect-evidence', 'clue-double-seal');
+  progressed = completeMissionTrigger(progressed, 'collect-evidence', 'clue-courier-slip');
   assert.equal(progressed.find((m) => m.id === 'ms-whitehall-ledger')?.status, 'completed');
 });
 
@@ -95,10 +97,12 @@ test('original campaign unlocks chapters in order and completes only matching ac
 
   const entered = completeMissionTrigger(arrived, 'enter-building');
   const spoke = completeMissionTrigger(entered, 'talk-npc', 'npc-clara-mercer');
-  assert.equal(spoke[0].status, 'completed');
-  assert.equal(isMissionUnlocked(spoke[1], spoke), true);
+  const firstEvidence = completeMissionTrigger(spoke, 'collect-evidence', 'clue-double-seal');
+  const spokeWithEvidence = completeMissionTrigger(firstEvidence, 'collect-evidence', 'clue-courier-slip');
+  assert.equal(spokeWithEvidence[0].status, 'completed');
+  assert.equal(isMissionUnlocked(spokeWithEvidence[1], spokeWithEvidence), true);
 
-  const acceptedSecond = transitionMissionStatus(spoke, 'ms-edinburgh-signal', 'active');
+  const acceptedSecond = transitionMissionStatus(spokeWithEvidence, 'ms-edinburgh-signal', 'active');
   const northernArrival = completeMissionTrigger(acceptedSecond, 'arrive-chunk', 'scotland-edinburgh-oldtown');
   assert.equal(northernArrival[1].objectives[0].completed, true);
   assert.equal(northernArrival[1].status, 'active');
