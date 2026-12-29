@@ -1,0 +1,39 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { existsSync, readFileSync } from 'node:fs';
+import path from 'node:path';
+
+test('original London hotel asset is a valid self-contained GLB 2.0 with PBR materials', () => {
+  const file = path.resolve(process.cwd(), 'public/models/london-luxury-hotel.glb');
+  assert.equal(existsSync(file), true, 'pretest should generate the London hotel GLB');
+  const bytes = readFileSync(file);
+  assert.ok(bytes.length > 100_000, 'hotel asset should contain geometry and embedded textures');
+  assert.equal(bytes.readUInt32LE(0), 0x46546c67, 'GLB magic');
+  assert.equal(bytes.readUInt32LE(4), 2, 'GLB version');
+  assert.equal(bytes.readUInt32LE(8), bytes.length, 'GLB declared length');
+
+  let offset = 12;
+  const jsonLength = bytes.readUInt32LE(offset);
+  assert.equal(bytes.readUInt32LE(offset + 4), 0x4e4f534a, 'JSON chunk type');
+  offset += 8;
+  const gltf = JSON.parse(bytes.subarray(offset, offset + jsonLength).toString('utf8').trim());
+  offset += jsonLength;
+  const binaryLength = bytes.readUInt32LE(offset);
+  assert.equal(bytes.readUInt32LE(offset + 4), 0x004e4942, 'BIN chunk type');
+  offset += 8;
+  assert.ok(offset + binaryLength <= bytes.length, 'binary chunk must fit in file');
+
+  assert.equal(gltf.asset.version, '2.0');
+  assert.ok(gltf.meshes.length >= 4);
+  assert.ok(gltf.materials.length >= 4);
+  assert.ok(gltf.nodes[0].children.length === gltf.meshes.length);
+  assert.ok(gltf.images.length >= gltf.materials.length * 3);
+  assert.ok(gltf.images.every((image) => Number.isInteger(image.bufferView) && image.mimeType === 'image/png'));
+  assert.ok(gltf.materials.every((material) =>
+    material.pbrMetallicRoughness?.baseColorTexture &&
+    material.pbrMetallicRoughness?.metallicRoughnessTexture &&
+    material.normalTexture
+  ));
+  assert.ok(gltf.meshes.every((mesh) => mesh.primitives.length > 0 && mesh.primitives[0].attributes.POSITION !== undefined));
+  assert.ok(gltf.buffers[0].byteLength <= binaryLength);
+});
