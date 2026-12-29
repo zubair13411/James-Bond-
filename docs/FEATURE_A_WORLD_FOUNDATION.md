@@ -1,0 +1,34 @@
+# Feature A — London Photorealistic World Foundation
+
+This feature branch extends the current Project Atlas rendering engine without replacing the newer Phase F global-illumination, screen-space reflection, motion-blur, volumetric and vehicle-door systems on `main`.
+
+## Added in this pass
+
+- A London-only scene layer positioned from geographic WGS84 anchors and projected into the active floating origin.
+- Central Westminster / Whitehall landmarks: Elizabeth Tower, Palace of Westminster, Westminster Abbey, London Eye, Nelson's Column and the National Gallery.
+- A Westminster Bridge scene with road deck, side walks, parapets, curved iron ribs, hangers, piers and lanterns.
+- Thames surface and animated passenger boats.
+- A red double-decker bus on a nearby eligible OSM drivable-road polyline.
+- Road selection now measures distance to each polyline segment, not only its vertices. This prevents a valid road crossing the target point from being rejected simply because its endpoints are far away.
+- Category-specific procedural fallback objects for lamps, trees, benches, bollards, sedans, generic building shells and hotel bedroom furnishings. Imported GLB load errors and fallback provenance are retained in object metadata instead of disappearing silently.
+- Regression tests for fallback geometry, simulated remote asset failure, London landmarks, bridge presence and moving transport.
+
+## Architectural constraints
+
+- The London showcase is still a central-London vertical slice, not complete Greater London coverage.
+- The architectural landmarks are authored Three.js geometry, not photogrammetry or surveyed scan assets.
+- The fallback models are procedural visual stand-ins. They are not presented as scanned, photorealistic or real-world imported models.
+- The current asset manifest still attempts its configured remote GLB sources. A network/CORS failure now mounts the authored fallback for supported categories. A verified, redistributable local asset pack is still required for true scan-quality building/interior detail.
+- Existing OSM chunks continue to provide mapped buildings, roads, water and parks; full national PBF processing / PMTiles coverage is not added by this London pass.
+- The procedural interior system remains the canonical interactive building interior. This pass improves the reusable fallback asset layer but does not claim a full bespoke hotel, casino, underground station or safehouse interior collection.
+
+## Verification gates
+
+The branch must pass:
+1. TypeScript `npm run lint`.
+2. The complete unit suite `npm test`.
+3. Production bundling `npm run build`.
+4. A successful Cloudflare Pages preview deployment.
+5. Real-browser WebGL checks for landmark alignment, normal/shadow behaviour, visible asset fallbacks, weather/night appearance, scene streaming and disposal/memory stability.
+
+A green build alone is not a 100% visual-completion sign-off. The preview remains separate from the production Worker until the branch is accepted and deployed deliberately.
