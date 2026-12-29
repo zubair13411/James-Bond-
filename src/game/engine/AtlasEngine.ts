@@ -228,12 +228,14 @@ export class AtlasEngine {
   private highDetailHotelLobbyTemplate: THREE.Object3D | null = null;
   private highDetailRestaurantDiningTemplate: THREE.Object3D | null = null;
   private highDetailUndergroundStationTemplate: THREE.Object3D | null = null;
+  private highDetailSafehouseControlWallTemplate: THREE.Object3D | null = null;
   private highDetailStreetLampTemplate: THREE.Object3D | null = null;
   private highDetailParkBenchTemplate: THREE.Object3D | null = null;
   private activeInteriorHotelVisual: THREE.Group | null = null;
   private activeInteriorHotelLobbyVisual: THREE.Group | null = null;
   private activeInteriorRestaurantVisual: THREE.Group | null = null;
   private activeInteriorUndergroundVisual: THREE.Group | null = null;
+  private activeInteriorSafehouseVisual: THREE.Group | null = null;
   private streetVisualBatches: Array<{
     chunkGroup: THREE.Group;
     streetGroup: THREE.Group;
@@ -1168,6 +1170,7 @@ export class AtlasEngine {
     this.activeInteriorHotelLobbyVisual = null;
     this.activeInteriorRestaurantVisual = null;
     this.activeInteriorUndergroundVisual = null;
+    this.activeInteriorSafehouseVisual = null;
     this.activeChunk = chunk;
     this.worldOrigin = { lat: chunk.origin.lat, lon: chunk.origin.lon };
     this.londonEnvironment?.dispose();
@@ -2503,6 +2506,7 @@ export class AtlasEngine {
     this.attachPhotorealisticHotelLobby();
     this.attachPhotorealisticRestaurantDining();
     this.attachPhotorealisticUndergroundStation();
+    this.attachPhotorealisticSafehouseControlWall();
     this.exteriorGroup.visible = false;
     this.vehicleLayerGroup.visible = false;
     if (this.irradianceVolume) this.irradianceVolume.grid.visible = false;
@@ -2851,6 +2855,7 @@ export class AtlasEngine {
       'interior-hotel-lobby',
       'interior-restaurant-dining',
       'interior-underground-station',
+      'interior-safehouse-control-wall',
       'street-victorian-lamp',
       'street-park-bench',
     ] as const;
@@ -2934,6 +2939,8 @@ export class AtlasEngine {
         this.highDetailRestaurantDiningTemplate = result.object;
       } else if (result.id === 'interior-underground-station' && result.source === 'gltf') {
         this.highDetailUndergroundStationTemplate = result.object;
+      } else if (result.id === 'interior-safehouse-control-wall' && result.source === 'gltf') {
+        this.highDetailSafehouseControlWallTemplate = result.object;
       } else if (result.id === 'street-victorian-lamp') {
         this.highDetailStreetLampTemplate = result.object;
       } else if (result.id === 'street-park-bench') {
@@ -2957,6 +2964,7 @@ export class AtlasEngine {
     this.attachPhotorealisticHotelLobby();
     this.attachPhotorealisticRestaurantDining();
     this.attachPhotorealisticUndergroundStation();
+    this.attachPhotorealisticSafehouseControlWall();
     for (const vehicle of this.vehicleRegistry.getAllVehicles()) {
       this.ensureFarVehicleVisual(vehicle);
     }
@@ -3463,6 +3471,33 @@ export class AtlasEngine {
       }
     }
     this.activeInteriorUndergroundVisual = visual;
+    this.interiorGroup.add(visual);
+  }
+
+  private attachPhotorealisticSafehouseControlWall(): void {
+    if (!this.activeInterior || this.activeInterior.layout.templateId !== 'safehouse') return;
+    if (!this.highDetailSafehouseControlWallTemplate || this.activeInteriorSafehouseVisual) return;
+
+    const layout = this.activeInterior.layout;
+    const storageWall = layout.props.find((prop) => prop.id === 'safe-storage-wall');
+    if (!storageWall) return;
+
+    const visual = this.createNormalizedAssetVisual(this.highDetailSafehouseControlWallTemplate, 8.5, true);
+    if (visual.children.length === 0) return;
+    visual.name = 'high-detail-safehouse-operations-control-wall';
+    visual.position.set(storageWall.x, 0, storageWall.z);
+    visual.rotation.y = 0;
+    visual.traverse((node) => {
+      const mesh = node as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      mesh.castShadow = !this.isSoftwareGl && this.settings.shadowQuality !== 'off';
+      mesh.receiveShadow = true;
+    });
+
+    // The central briefing table and its live investigation clues are kept.
+    const placeholder = this.interiorGroup.getObjectByName('interior-prop-safe-storage-wall');
+    if (placeholder) placeholder.visible = false;
+    this.activeInteriorSafehouseVisual = visual;
     this.interiorGroup.add(visual);
   }
 
