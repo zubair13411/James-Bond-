@@ -14,8 +14,13 @@ import {
 } from '../../game/world/graphicsConfig';
 import {
   computeBuildingArchitectureSpec,
+  computeFacadeModuleLayout,
   sanitizeFootprint,
 } from '../../game/world/buildingGenerator';
+import {
+  createStreetSteamSystem,
+  updateStreetSteam,
+} from '../../game/world/streetEnvironment';
 import {
   AssetPipeline,
   DEFAULT_ASSET_MANIFEST,
@@ -228,6 +233,40 @@ test('computeBuildingArchitectureSpec preserves OSM IDs and produces determinist
   );
   assert.equal(lowRise.hasBalconies, false);
   assert.equal(commercial.hasBalconies, false);
+});
+
+test('London facade module layout creates repeatable bay piers and floor string courses', () => {
+  const layout = computeFacadeModuleLayout(18, 4);
+  assert.equal(layout.bayCount, 5);
+  assert.equal(layout.pilasterFractions.length, 4);
+  assert.equal(layout.floorBandFractions.length, 3);
+  assert.ok(layout.pilasterFractions.every((value) => value > 0 && value < 1));
+  assert.ok(layout.floorBandFractions.every((value) => value > 0 && value < 1));
+  assert.deepEqual(layout, computeFacadeModuleLayout(18, 4));
+  assert.deepEqual(computeFacadeModuleLayout(4, 3), {
+    bayCount: 0,
+    pilasterFractions: [],
+    floorBandFractions: [],
+  });
+});
+
+test('street steam particles remain bounded, update alpha, and disable cleanly', () => {
+  const system = createStreetSteamSystem([
+    new THREE.Vector3(0, 0.08, 0),
+    new THREE.Vector3(25, 0.08, -8),
+  ]);
+  assert.ok(system);
+  assert.equal(system!.emitterPositions.length, 2);
+  assert.equal(system!.ages.length, 18);
+  assert.equal(system!.points.visible, false);
+  updateStreetSteam(system!, 1 / 60, 0.9);
+  assert.equal(system!.points.visible, true);
+  assert.ok(system!.alpha.some((value) => value > 0));
+  assert.ok(Array.from(system!.positions).every(Number.isFinite));
+  updateStreetSteam(system!, 1 / 60, 0);
+  assert.equal(system!.points.visible, false);
+  system!.points.geometry.dispose();
+  system!.points.material.dispose();
 });
 
 test('AssetPipeline validates manifest, deduplicates loads, retries failures, falls back, and disposes', async () => {
