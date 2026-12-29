@@ -10,6 +10,7 @@ export class ScreenSpaceRaymarchPass extends Pass {
   private readonly quad: FullScreenQuad;
   private width: number;
   private height: number;
+  private resolutionScale = 0.5;
 
   constructor(
     private readonly scene: THREE.Scene,
@@ -226,8 +227,11 @@ export class ScreenSpaceRaymarchPass extends Pass {
     this.material.uniforms.uSsrEnabled.value = enabled ? 1 : 0;
     this.material.uniforms.uMaxSteps.value = preset === 'ULTRA' ? 32 : preset === 'HIGH' ? 22 : 0;
     this.material.uniforms.uSsrStrength.value = preset === 'ULTRA' ? 0.44 : 0.30;
-    const scale = preset === 'ULTRA' ? 0.85 : preset === 'HIGH' ? 0.66 : 0.5;
-    this.normalTarget.setSize(Math.max(1, Math.round(this.width * scale)), Math.max(1, Math.round(this.height * scale)));
+    this.resolutionScale = preset === 'ULTRA' ? 0.85 : preset === 'HIGH' ? 0.66 : 0.5;
+    this.normalTarget.setSize(
+      Math.max(1, Math.round(this.width * this.resolutionScale)),
+      Math.max(1, Math.round(this.height * this.resolutionScale))
+    );
   }
 
   setAtmosphere(fogColor: number, density: number, smokeDensity = 0): void {
@@ -286,7 +290,10 @@ export class ScreenSpaceRaymarchPass extends Pass {
   setSize(width: number, height: number): void {
     this.width = Math.max(1, Math.round(width));
     this.height = Math.max(1, Math.round(height));
-    this.normalTarget.setSize(this.width, this.height);
+    this.normalTarget.setSize(
+      Math.max(1, Math.round(this.width * this.resolutionScale)),
+      Math.max(1, Math.round(this.height * this.resolutionScale))
+    );
   }
 
   dispose(): void {
@@ -315,6 +322,7 @@ export class VelocityBufferPass extends Pass {
     height: number
   ) {
     super();
+    this.needsSwap = false;
     this.velocityTarget = new THREE.WebGLRenderTarget(Math.max(1, width), Math.max(1, height), {
       format: THREE.RGBAFormat,
       type: THREE.HalfFloatType,
