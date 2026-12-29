@@ -107,14 +107,13 @@ export const DEFAULT_ASSET_MANIFEST: readonly AssetManifestEntry[] = [
   {
     id: 'vehicle-realistic-modern-sedan',
     category: 'vehicle',
-    url: 'https://cdn.mint.gg/owned-artifacts/a60a5a2cef62fb81063937cdadca51d8dce06bd6f2336c466f22bbfd9282a922',
+    url: '/models/project-atlas-modern-sedan.glb',
     fallbackKind: 'sedan',
     lodDistances: [32, 88, 150],
     provenance: {
-      source: 'Mint Free 3D Library — Realistic Modern Car',
-      author: 'Mint',
-      license: 'CC0-1.0',
-      licenseUrl: 'https://creativecommons.org/publicdomain/zero/1.0/',
+      source: 'Project Atlas original self-hosted PBR executive traffic sedan GLB',
+      author: 'Project Atlas Vehicle Asset Generator',
+      license: 'PROPRIETARY-ORIGINAL',
       verifiedOriginal: true,
     },
   },
