@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
+import * as THREE from 'three';
 import type { OsmRoad } from '../../shared/types/atlas';
 import { latLonToLocal } from '../../geospatial/transforms';
 import {
@@ -52,6 +53,25 @@ describe('London showcase environment', () => {
     assert.ok(environment.group.getObjectByName('thames-river'));
     assert.ok(environment.group.getObjectByName('thames-river-bus-west'));
     assert.ok(environment.group.getObjectByName('london-double-decker-bus'));
+
+    let pbrMappedMeshes = 0;
+    environment.group.traverse((node) => {
+      const mesh = node as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+      if (materials.some((material) => {
+        const physical = material as THREE.MeshPhysicalMaterial;
+        return (
+          physical.map instanceof THREE.DataTexture &&
+          physical.normalMap instanceof THREE.DataTexture &&
+          physical.roughnessMap instanceof THREE.DataTexture
+        );
+      })) {
+        pbrMappedMeshes++;
+      }
+    });
+    assert.ok(pbrMappedMeshes > 0, 'London landmark meshes should use procedural PBR maps');
+    environment.dispose();
   });
 
   it('animates the Ferris wheel, river traffic and road bus without recreating the scene', () => {
@@ -93,6 +113,7 @@ describe('London showcase environment', () => {
     assert.notEqual(wheel.rotation.z, wheelBefore);
     assert.ok(boat.position.distanceTo(boatBefore) > 0.1);
     assert.ok(bus.position.distanceTo(busBefore) > 0.1);
+    environment.dispose();
   });
 
   it('does not create London assets for a non-London chunk', () => {
