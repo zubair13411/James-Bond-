@@ -46,7 +46,7 @@ import { createSkyDome, type SkyDomeController } from '../world/skyAtmosphere';
 import { buildLondonEnvironment, type LondonEnvironmentController } from '../world/londonEnvironment';
 import { createCityIrradianceVolume, type CityIrradianceVolume } from './ProbeIrradianceVolume';
 import { buildBuildingsForChunk, type BuildingVisualRecord } from '../world/buildingGenerator';
-import { buildStreetEnvironmentForChunk, updateStreetSteam, updateStreetPuddles, type StreetSteamSystem } from '../world/streetEnvironment';
+import { buildStreetEnvironmentForChunk, updateStreetSteam, updateStreetPuddles, updateStreetTrafficSignals, type StreetSteamSystem } from '../world/streetEnvironment';
 import { buildTerrainForChunk } from '../world/terrainGenerator';
 import { advanceGameTimeMinutes, computeAtmosphereState, resolveEffectiveGraphics } from '../world/graphicsConfig';
 import { getCityNpcName } from '../world/cityIdentity';
@@ -3588,12 +3588,12 @@ export class AtlasEngine {
     const steamIntensity =
       !this.activeInterior && this.settings.weatherEffectsEnabled && coldStreetAtmosphere ? 0.9 : 0;
     for (const batch of this.streetVisualBatches) {
-      if (!batch.steam) continue;
       if (!batch.chunkGroup.parent) {
-        batch.steam.points.visible = false;
+        if (batch.steam) batch.steam.points.visible = false;
         continue;
       }
-      updateStreetSteam(batch.steam, dt, steamIntensity);
+      updateStreetTrafficSignals(batch.streetGroup, this.elapsedSec);
+      if (batch.steam) updateStreetSteam(batch.steam, dt, steamIntensity);
     }
 
     this.smokeSourceAccum += dt;
