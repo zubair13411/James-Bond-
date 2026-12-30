@@ -128,6 +128,8 @@ run_osmium_to_chunks() {
   local tmp_pbf="${job_dir}/tmp/${job_id}-filtered.osm.pbf"
   local seq_file="${job_dir}/tmp/${job_id}-canonical.geojsonseq"
   local time_log="${job_dir}/tmp/${job_id}-time.log"
+  local osm_timestamp
+  osm_timestamp="$(osmium fileinfo -g header.option.osmosis_replication_timestamp "$input_pbf" 2>/dev/null || true)"
   mkdir -p "${job_dir}/tmp" "${job_dir}/manifests"
 
   echo "=== Filtering OSM categories (${job_id}) ==="
@@ -152,6 +154,9 @@ run_osmium_to_chunks() {
     --version "$version"
     --max-open-files "$MAX_OPEN_FILES"
   )
+  if [[ -n "$osm_timestamp" ]]; then
+    chunk_args+=(--osm-timestamp "$osm_timestamp")
+  fi
   if [[ "$EMIT_CHUNKS" == "1" ]]; then
     chunk_args+=(--emit-chunks)
   fi
