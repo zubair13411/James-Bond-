@@ -157,6 +157,10 @@ test('stages only checksum-verified full-country chunks for Worker static assets
       assert.equal(regionManifest.coverageComplete, true);
       assert.equal(regionManifest.publicationState, 'PUBLISHED');
       assert.deepEqual(regionManifest.pmtilesAssets, []);
+      assert.equal(
+        regionManifest.chunks[0].apiUrl,
+        `/_world-data/${version}/${regionId}/chunks/${regionId}-fixture-cell.json`
+      );
       const chunkFile = path.join(
         output,
         version,
