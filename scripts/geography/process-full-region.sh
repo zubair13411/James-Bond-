@@ -3,8 +3,12 @@
 # Run inside docker/geography/Dockerfile with sufficient RAM/disk (recommended >=16GB RAM, >=40GB SSD).
 #
 # Usage:
-#   ./scripts/geography/process-full-region.sh england /data/in/england-261226.osm.pbf /data/out v1
-#   ./scripts/geography/process-full-region.sh scotland /data/in/scotland-261226.osm.pbf /data/out v1
+#   ./scripts/geography/process-full-region.sh england /data/in/england-latest.osm.pbf /data/out v1 https://download.geofabrik.de/europe/united-kingdom/england-latest.osm.pbf
+#   ./scripts/geography/process-full-region.sh scotland /data/in/scotland-latest.osm.pbf /data/out v1 https://download.geofabrik.de/europe/united-kingdom/scotland-latest.osm.pbf
+#
+# Country-level coverage is published only when the exact official Geofabrik URL
+# is supplied and its live .md5 file matches the input PBF. Without that proof,
+# runtime chunks may be built locally but coverageComplete remains false.
 
 set -euo pipefail
 
@@ -12,6 +16,7 @@ REGION="${1:?Region required: england | scotland}"
 INPUT_PBF="${2:?Input .osm.pbf path required}"
 OUT_ROOT="${3:-/data/out}"
 VERSION="${4:-v1}"
+SOURCE_URL="${5:-${GEOFABRIK_SOURCE_URL:-}}"
 EMIT_CHUNKS="${EMIT_CHUNKS:-0}"
 EMIT_RUNTIME_CHUNKS="${EMIT_RUNTIME_CHUNKS:-1}"
 MAX_OPEN_FILES="${MAX_OPEN_FILES:-64}"
@@ -51,8 +56,67 @@ node --version
 echo "=== [1/6] Validating PBF metadata & checksums ==="
 osmium fileinfo -e "$INPUT_PBF" > "${MANIFEST_DIR}/source_fileinfo.txt"
 OSM_TIMESTAMP="$(osmium fileinfo -g header.option.osmosis_replication_timestamp "$INPUT_PBF" 2>/dev/null || true)"
-md5sum "$INPUT_PBF" > "${MANIFEST_DIR}/source.md5"
-sha256sum "$INPUT_PBF" > "${MANIFEST_DIR}/source.sha256"
+ACTUAL_MD5="$(md5sum "$INPUT_PBF" | awk '{print $1}' | tr '[:upper:]' '[:lower:]')"
+SOURCE_SHA256="$(sha256sum "$INPUT_PBF" | awk '{print $1}')"
+INPUT_BYTES="$(stat -c%s "$INPUT_PBF")"
+printf '%s  %s\n' "$ACTUAL_MD5" "$INPUT_PBF" > "${MANIFEST_DIR}/source.md5"
+printf '%s  %s\n' "$SOURCE_SHA256" "$INPUT_PBF" > "${MANIFEST_DIR}/source.sha256"
+
+SOURCE_VERIFIED=0
+EXPECTED_MD5=""
+EXPECTED_SOURCE_URL=""
+case "$REGION" in
+  england)
+    EXPECTED_SOURCE_URL="https://download.geofabrik.de/europe/united-kingdom/england-latest.osm.pbf"
+    ;;
+  scotland)
+    EXPECTED_SOURCE_URL="https://download.geofabrik.de/europe/united-kingdom/scotland-latest.osm.pbf"
+    ;;
+esac
+
+if [[ -n "$SOURCE_URL" ]]; then
+  if [[ "$SOURCE_URL" != "$EXPECTED_SOURCE_URL" ]]; then
+    echo "ERROR: Refusing non-canonical Geofabrik source URL for $REGION: $SOURCE_URL" >&2
+    echo "Expected: $EXPECTED_SOURCE_URL" >&2
+    exit 1
+  fi
+  EXPECTED_MD5="$(curl -fsSL "${SOURCE_URL}.md5" | awk '{print $1}' | tr '[:upper:]' '[:lower:]')"
+  if [[ ! "$EXPECTED_MD5" =~ ^[a-f0-9]{32}$ ]]; then
+    echo "ERROR: Could not retrieve a valid Geofabrik MD5 checksum from ${SOURCE_URL}.md5" >&2
+    exit 1
+  fi
+  if [[ "$ACTUAL_MD5" != "$EXPECTED_MD5" ]]; then
+    echo "ERROR: PBF MD5 mismatch. Expected $EXPECTED_MD5, got $ACTUAL_MD5." >&2
+    exit 1
+  fi
+  SOURCE_VERIFIED=1
+else
+  echo "WARNING: No official Geofabrik source URL supplied; data may be processed locally but cannot be marked coverage-complete or staged for a country release."
+fi
+
+SOURCE_VERIFIED_JSON=false
+if [[ "$SOURCE_VERIFIED" == "1" ]]; then SOURCE_VERIFIED_JSON=true; fi
+OSM_TIMESTAMP_JSON=null
+if [[ -n "$OSM_TIMESTAMP" ]]; then
+  OSM_TIMESTAMP_JSON="\"$OSM_TIMESTAMP\""
+fi
+SOURCE_MD5_URL=""
+if [[ -n "$SOURCE_URL" ]]; then SOURCE_MD5_URL="${SOURCE_URL}.md5"; fi
+cat > "${MANIFEST_DIR}/source_verification.json" <<EOF
+{
+  "regionId": "$REGION",
+  "sourceUrl": "$SOURCE_URL",
+  "md5Url": "$SOURCE_MD5_URL",
+  "expectedMd5": "$EXPECTED_MD5",
+  "actualMd5": "$ACTUAL_MD5",
+  "sha256": "$SOURCE_SHA256",
+  "fileSizeBytes": $INPUT_BYTES,
+  "osmTimestamp": $OSM_TIMESTAMP_JSON,
+  "md5Verified": $SOURCE_VERIFIED_JSON,
+  "verified": $SOURCE_VERIFIED_JSON,
+  "verifiedAt": "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+}
+EOF
 
 echo "=== [2/6] Filtering canonical categories via streaming osmium ==="
 osmium tags-filter "$INPUT_PBF" \
@@ -105,7 +169,12 @@ if [[ "$EMIT_CHUNKS" == "1" ]]; then
   CHUNK_ARGS+=(--emit-chunks)
 fi
 if [[ "$EMIT_RUNTIME_CHUNKS" == "1" ]]; then
-  CHUNK_ARGS+=(--emit-runtime-chunks --coverage-complete)
+  CHUNK_ARGS+=(--emit-runtime-chunks)
+  if [[ "$SOURCE_VERIFIED" == "1" ]]; then
+    CHUNK_ARGS+=(--coverage-complete)
+  else
+    echo "Coverage state remains PARTIAL: official source checksum was not verified."
+  fi
 fi
 
 if command -v tsx >/dev/null 2>&1 && [[ -f "${SCRIPT_DIR}/build-gameplay-chunks.ts" ]]; then
