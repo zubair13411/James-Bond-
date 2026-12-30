@@ -38,3 +38,20 @@ This guide runs England and Scotland geographic processing **incrementally** on 
 - Raw PBFs, MBTiles, PMTiles, `.wrangler/`, chunks, checkpoints, and logs are excluded via `.gitignore`.
 - Geofabrik Shortbread archives (`england` ~1.4 GB, `scotland` ~429 MB) are **visual-only for MapLibre** — gameplay geometry chunks must come from the streaming OSM PBF pipeline.
 - **Current Processed Coverage**: `0 / 47` England extracts, `0 / 5` Scotland bands.
+
+## 4. R2-Free Static Chunk Release (after country processing is verified)
+
+When both complete country-level outputs exist in the consolidated layout:
+
+```powershell
+npm run world:stage-static -- --input ./data/out --out ./public/_world-data
+npm run lint
+npm test
+npm run build
+```
+
+The staging tool requires both `data/out/england/manifests/region_manifest.json` and `data/out/scotland/manifests/region_manifest.json`, with `coverageComplete: true`. It verifies every runtime chunk's SHA-256 and size, enforces an 18,000-file world-data budget (leaving room for the application assets), and writes the release manifest plus region manifests and JSON chunks under `public/_world-data`. Vite then copies those files into `dist` for the Worker Static Assets binding.
+
+**Important:** the current `resume-england-processing.ps1` and `resume-scotland-processing.ps1` jobs write independent per-county / per-bounding-box outputs under `data/out/processing/...`. They are not yet aggregated into the consolidated country release layout, and their individual manifests do not prove full-country boundary coverage. Do not point `world:stage-static` at those partial folders or change their coverage flags manually. The full-country release remains blocked until a verified aggregation / coverage step is in place.
+
+This static route contains JSON gameplay chunks only. PMTiles archives are intentionally omitted because the static asset binding does not provide HTTP byte-range responses; a separate range-capable storage path is still needed for a complete MapLibre vector-tile archive.
