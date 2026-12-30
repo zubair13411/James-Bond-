@@ -12,6 +12,15 @@ import {
 } from './AdvancedRendering';
 
 /**
+ * The custom full-screen shader passes remain opt-in until device-level
+ * WebGL2 acceptance succeeds. The default game path uses the stable renderer.
+ */
+export function shouldEnableCinematicPostProcessing(search: string, isSoftwareGl: boolean): boolean {
+  if (isSoftwareGl) return false;
+  return new URLSearchParams(search).get('cinematic') === '1';
+}
+
+/**
  * Cinematic WebGL post-processing chain.
  * Keeps SSR out of the WebGL path (it is not part of Three.js r188) and uses
  * supported environment probes for reflections instead.
