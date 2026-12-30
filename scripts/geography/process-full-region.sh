@@ -6,9 +6,10 @@
 #   ./scripts/geography/process-full-region.sh england /data/in/england-latest.osm.pbf /data/out v1 https://download.geofabrik.de/europe/united-kingdom/england-latest.osm.pbf
 #   ./scripts/geography/process-full-region.sh scotland /data/in/scotland-latest.osm.pbf /data/out v1 https://download.geofabrik.de/europe/united-kingdom/scotland-latest.osm.pbf
 #
-# Country-level coverage is published only when the exact official Geofabrik URL
-# is supplied and its live .md5 file matches the input PBF. Without that proof,
-# runtime chunks may be built locally but coverageComplete remains false.
+# The exact official Geofabrik URL and live .md5 match verify source identity only.
+# They do not prove complete geometric processing or feature retention. This script
+# therefore leaves coverageComplete false until a separate boundary/feature
+# reconciliation audit has been implemented and passed.
 
 set -euo pipefail
 
