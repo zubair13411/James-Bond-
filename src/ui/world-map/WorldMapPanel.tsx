@@ -534,7 +534,7 @@ export function WorldMapPanel({
         const foundLayerIds: string[] = [];
         for (const regionKey of ['england', 'scotland'] as const) {
           const entry = manifest.regions[regionKey];
-          if (!entry?.pmtilesUrl || !entry.pmtilesUrl.startsWith('/api/world/pmtiles/')) continue;
+          if (!entry?.pmtilesUrl || !/^\/api\/world\/pmtiles(?:-static)?\//.test(entry.pmtilesUrl)) continue;
           const absoluteUrl = `${window.location.origin}${entry.pmtilesUrl}`;
           const meta = await inspectPmtilesArchive(absoluteUrl);
           if (cancelled || !map || !meta || meta.vectorLayers.length === 0) continue;
