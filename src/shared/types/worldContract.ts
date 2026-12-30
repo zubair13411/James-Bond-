@@ -132,6 +132,10 @@ export interface WorldStatusResponse {
   sourceMode: WorldSourceMode;
   d1Bound: boolean;
   r2Bound: boolean;
+  /** True when release JSON chunks are bundled with the Worker static assets. */
+  staticWorldDataAvailable?: boolean;
+  /** Distinguishes R2, Worker static assets, and the bundled sample fallback. */
+  worldDataStorage?: 'r2' | 'static-assets' | 'sample';
   manifestAvailable: boolean;
   manifestVersion: string | null;
   regions: Array<{
