@@ -1,0 +1,74 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {
+  parseGeoJsonSeqLine,
+  processCanonicalGeoJsonSeq,
+} from '../../../scripts/geography/build-gameplay-chunks';
+
+test('polygon features are assigned using the same open-ring centroid as runtime ownership', () => {
+  const parsed = parseGeoJsonSeqLine(JSON.stringify({
+    properties: { '@id': 101, '@type': 'way', building: 'yes' },
+    geometry: {
+      type: 'Polygon',
+      coordinates: [[
+        [-0.1, 51.5],
+        [-0.099, 51.5],
+        [-0.099, 51.501],
+        [-0.1, 51.501],
+        [-0.1, 51.5],
+      ]],
+    },
+  }));
+  assert.ok(parsed);
+  assert.ok(Math.abs(parsed.lon - -0.0995) < 1e-9);
+  assert.ok(Math.abs(parsed.lat - 51.5005) < 1e-9);
+});
+
+test('runtime conversion emits every populated chunk with a bounded file-handle budget', async () => {
+  const root = mkdtempSync(path.join(os.tmpdir(), 'atlas-runtime-chunks-'));
+  try {
+    const input = path.join(root, 'england.geojsonseq');
+    const output = path.join(root, 'out');
+    const feature = (id: number, west: number, south: number) => ({
+      properties: { '@id': id, '@type': 'way', building: 'yes', name: `Building ${id}` },
+      geometry: {
+        type: 'Polygon',
+        coordinates: [[
+          [west, south],
+          [west + 0.001, south],
+          [west + 0.001, south + 0.001],
+          [west, south + 0.001],
+          [west, south],
+        ]],
+      },
+    });
+    writeFileSync(input, [
+      JSON.stringify(feature(101, -0.1, 51.5)),
+      JSON.stringify(feature(202, -2.24, 53.48)),
+    ].join('\n') + '\n');
+
+    const report = await processCanonicalGeoJsonSeq({
+      regionId: 'england',
+      inputPath: input,
+      outDir: output,
+      datasetVersion: 'test-v1',
+      emitRuntimeChunks: true,
+      maxChunks: 1,
+    });
+
+    const runtimeDir = path.join(output, 'runtime_chunks');
+    const files = readdirSync(runtimeDir).filter((name) => name.endsWith('.json'));
+    assert.equal(report.counts.chunkCount, 2);
+    assert.equal(report.emittedChunkFiles, 2);
+    assert.equal(files.length, 2);
+    const chunks = files.map((name) => JSON.parse(readFileSync(path.join(runtimeDir, name), 'utf8')));
+    assert.deepEqual(chunks.map((chunk) => chunk.buildings.length).sort(), [1, 1]);
+    assert.ok(chunks.every((chunk) => chunk.roads.length === 0));
+    assert.equal(readdirSync(output).includes('.runtime-source'), false);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
