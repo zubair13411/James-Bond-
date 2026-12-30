@@ -135,7 +135,13 @@ export function buildTerrainForChunk(
   const segments = Math.max(8, Math.min(64, Math.floor(subdivisions)));
   const positions: number[] = [];
   const uvs: number[] = [];
+  const colors: number[] = [];
   const indices: number[] = [];
+  const grassColor = new THREE.Color(0x567a4c);
+  const drySoilColor = new THREE.Color(0x80694f);
+  const exposedRockColor = new THREE.Color(0x858987);
+  const cellX = Math.max(1, (maxX - minX) / Math.max(1, terrain.columns - 1));
+  const cellZ = Math.max(1, (maxZ - minZ) / Math.max(1, terrain.rows - 1));
   let flatVertexCount = 0;
   let minHeightM = Number.POSITIVE_INFINITY;
   let maxHeightM = Number.NEGATIVE_INFINITY;
@@ -153,6 +159,21 @@ export function buildTerrainForChunk(
       maxHeightM = Math.max(maxHeightM, height);
       positions.push(x, height + 0.018, z);
       uvs.push((x - minX) / 12, (z - minZ) / 12);
+
+      // Height and local DEM gradient drive a natural grass/soil/rock blend.
+      // Developed surfaces retain the grass underlay because roads/buildings
+      // are rendered above it by their dedicated materials.
+      const west = sampleElevation(terrain, x - cellX, z, minX, maxX, minZ, maxZ) - reference;
+      const east = sampleElevation(terrain, x + cellX, z, minX, maxX, minZ, maxZ) - reference;
+      const south = sampleElevation(terrain, x, z - cellZ, minX, maxX, minZ, maxZ) - reference;
+      const north = sampleElevation(terrain, x, z + cellZ, minX, maxX, minZ, maxZ) - reference;
+      const riseX = (east - west) / (2 * cellX);
+      const riseZ = (north - south) / (2 * cellZ);
+      const slope = Math.atan(Math.hypot(riseX, riseZ));
+      const soilBlend = THREE.MathUtils.smoothstep(height, 85, 420) * 0.34;
+      const rockBlend = THREE.MathUtils.smoothstep(slope, 0.34, 0.82) * 0.82;
+      const vertexColor = grassColor.clone().lerp(drySoilColor, soilBlend).lerp(exposedRockColor, rockBlend);
+      colors.push(vertexColor.r, vertexColor.g, vertexColor.b);
     }
   }
 
@@ -171,11 +192,17 @@ export function buildTerrainForChunk(
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
   geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
   geometry.setIndex(indices);
   geometry.computeVertexNormals();
   geometry.computeBoundingSphere();
 
-  const mesh = new THREE.Mesh(geometry, material);
+  const terrainMaterial = material.clone();
+  if (terrainMaterial instanceof THREE.MeshStandardMaterial) {
+    terrainMaterial.vertexColors = true;
+    terrainMaterial.needsUpdate = true;
+  }
+  const mesh = new THREE.Mesh(geometry, terrainMaterial);
   mesh.name = 'real-dem-terrain';
   mesh.receiveShadow = true;
   mesh.castShadow = false;
