@@ -473,12 +473,21 @@ export async function processCanonicalGeoJsonSeq(opts: {
 
   if (opts.emitRuntimeChunks) {
     const chunkBounds = [...chunkMap.values()];
+    const rawBounds = chunkBounds.reduce(
+      (acc, entry) => ({
+        south: Math.min(acc.south, entry.gridY * CHUNK_GRID_DEG),
+        west: Math.min(acc.west, entry.gridX * CHUNK_GRID_DEG),
+        north: Math.max(acc.north, (entry.gridY + 1) * CHUNK_GRID_DEG),
+        east: Math.max(acc.east, (entry.gridX + 1) * CHUNK_GRID_DEG),
+      }),
+      { south: Number.POSITIVE_INFINITY, west: Number.POSITIVE_INFINITY, north: Number.NEGATIVE_INFINITY, east: Number.NEGATIVE_INFINITY }
+    );
     const bounds = chunkBounds.length > 0
       ? {
-          south: Number(Math.min(...chunkBounds.map((entry) => entry.gridY * CHUNK_GRID_DEG)).toFixed(6)),
-          west: Number(Math.min(...chunkBounds.map((entry) => entry.gridX * CHUNK_GRID_DEG)).toFixed(6)),
-          north: Number(Math.max(...chunkBounds.map((entry) => (entry.gridY + 1) * CHUNK_GRID_DEG)).toFixed(6)),
-          east: Number(Math.max(...chunkBounds.map((entry) => (entry.gridX + 1) * CHUNK_GRID_DEG)).toFixed(6)),
+          south: Number(rawBounds.south.toFixed(6)),
+          west: Number(rawBounds.west.toFixed(6)),
+          north: Number(rawBounds.north.toFixed(6)),
+          east: Number(rawBounds.east.toFixed(6)),
         }
       : { south: 0, west: 0, north: 0, east: 0 };
     const pmtilesAssets: PmtilesAssetEntry[] = pmtilesMeta
