@@ -13,7 +13,7 @@ ARG INSTALL_PMTILES_TOOLS=0
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
-      ca-certificates curl jq sqlite3 time osmium-tool gdal-bin \
+      bash ca-certificates curl jq sqlite3 time osmium-tool gdal-bin \
     && if [ "$INSTALL_PMTILES_TOOLS" = "1" ]; then \
       apt-get install -y --no-install-recommends build-essential git libsqlite3-dev zlib1g-dev; \
     fi \
@@ -60,5 +60,6 @@ COPY scripts/geography/validate-pmtiles.ts /pipeline/validate-pmtiles.ts
 COPY scripts/geography/upload-r2.ts /pipeline/upload-r2.ts
 
 RUN chmod +x /pipeline/process-full-region.sh /pipeline/process-region-sequential.sh
+RUN bash -n /pipeline/process-full-region.sh /pipeline/process-region-sequential.sh
 
 ENTRYPOINT ["/pipeline/process-full-region.sh"]
