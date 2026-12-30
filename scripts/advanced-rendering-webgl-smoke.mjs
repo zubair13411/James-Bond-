@@ -204,7 +204,7 @@ async function runCase(url, mode, forceSoftwareGpuAcceptance) {
   await page.close();
   return {
     httpStatus: response?.status() ?? null,
-    gameplayStarted: !/\\bNew Game\\b/.test(pageState.bodyText || ''),
+    gameplayStarted: !/\bNew Game\b/.test(pageState.bodyText || ''),
     bodyText: pageState.bodyText,
     ...frame,
     canvasScreenshot: undefined,
@@ -218,7 +218,7 @@ try {
   diagnostics.cinematicRender = await runCase(cinematicUrl, 'cinematic', true);
 
   const shaderOrRuntimeErrors = diagnostics.consoleErrors.filter(({ message }) =>
-    /shader error|glsl|webglrenderer.*error|three\\.webgl.*error|gl_invalid|invalid_operation|program not valid|context lost/i.test(message)
+    /shader error|glsl|webglrenderer.*error|three\.webgl.*error|gl_invalid|invalid_operation|program not valid|context lost/i.test(message)
   );
 
   const directPassed =
