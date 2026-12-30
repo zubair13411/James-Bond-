@@ -50,6 +50,7 @@ node --version
 
 echo "=== [1/6] Validating PBF metadata & checksums ==="
 osmium fileinfo -e "$INPUT_PBF" > "${MANIFEST_DIR}/source_fileinfo.txt"
+OSM_TIMESTAMP="$(osmium fileinfo -g header.option.osmosis_replication_timestamp "$INPUT_PBF" 2>/dev/null || true)"
 md5sum "$INPUT_PBF" > "${MANIFEST_DIR}/source.md5"
 sha256sum "$INPUT_PBF" > "${MANIFEST_DIR}/source.sha256"
 
@@ -97,6 +98,9 @@ CHUNK_ARGS=(
   --pmtiles "$PMTILES_OUT"
   --max-open-files "$MAX_OPEN_FILES"
 )
+if [[ -n "$OSM_TIMESTAMP" ]]; then
+  CHUNK_ARGS+=(--osm-timestamp "$OSM_TIMESTAMP")
+fi
 if [[ "$EMIT_CHUNKS" == "1" ]]; then
   CHUNK_ARGS+=(--emit-chunks)
 fi
