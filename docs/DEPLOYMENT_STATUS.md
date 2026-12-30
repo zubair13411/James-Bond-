@@ -104,3 +104,9 @@ The Feature A branch adds a no-R2 delivery path for **JSON gameplay chunks**:
 - **PMTiles are not included in the static JSON release.** MapLibre PMTiles access depends on byte-range delivery; static assets return the full file for a Range request. A range-capable store (currently the R2 path) is still required for large PMTiles archives.
 
 **Truthful status:** the route and staging code exist on the unmerged Feature A branch. No national release has been staged. Country processing remains `0/47` England extracts and `0/5` Scotland bands; the bundled eight OSM districts remain the prepackaged sample world. The static publishing command is not a substitute for processing and validating the source data.
+
+### 7.1 Source provenance and optional PMTiles
+
+The country-level processor accepts a fifth argument: the exact canonical Geofabrik PBF URL for the selected region. It fetches that URL's `.md5` sidecar and compares it with the local PBF before adding `--coverage-complete`. It writes `source_verification.json` together with `.md5` and `.sha256` sidecars. The static staging command requires these three files and checks their values before publication.
+
+The geography Dockerfile now has `INSTALL_PMTILES_TOOLS=0` by default; the full-region processor has `EMIT_PMTILES=0` by default. The default build therefore processes JSON gameplay chunks only. PMTiles can be enabled explicitly with `--build-arg INSTALL_PMTILES_TOOLS=1` and `EMIT_PMTILES=1`; this is a separate, heavier archive build.
