@@ -83,6 +83,26 @@ function mockAssets() {
   };
 }
 
+function mockStaticWorldAssets(files: Record<string, string>) {
+  return {
+    async fetch(request: Request) {
+      const pathname = new URL(request.url).pathname;
+      const body = files[pathname];
+      if (body === undefined) {
+        // Match a Workers SPA fallback to ensure the API rejects HTML as a world JSON file.
+        return new Response('<!doctype html><title>JAMES BOND</title>', {
+          status: 200,
+          headers: { 'Content-Type': 'text/html; charset=utf-8' },
+        });
+      }
+      return new Response(body, {
+        status: 200,
+        headers: { 'Content-Type': 'application/json; charset=utf-8' },
+      });
+    },
+  };
+}
+
 test('Brand config enforces JAMES BOND display title and closed licensing gate', () => {
   assert.equal(GAME_BRAND.displayName, 'JAMES BOND');
   assert.equal(GAME_BRAND.shortName, 'JAMES BOND');
@@ -202,6 +222,110 @@ test('Worker /api/world/status and /api/world/regions never fake PUBLISHED when 
   assert.equal(regionsRes.status, 200);
   const regionsBody = (await regionsRes.json()) as { regions: unknown[] };
   assert.equal(regionsBody.regions.length, 2);
+});
+
+test('Worker reads static world manifest and publishes region chunks without an R2 binding', async () => {
+  const version = 'v2026-12-30';
+  const chunkId = 'england-test-cell';
+  const chunkKey = `atlas/world/${version}/england/chunks/${chunkId}.json`;
+  const chunkApiPath = `/api/world/chunks/${version}/england/chunks/${chunkId}.json`;
+  const manifest = JSON.stringify({
+    schemaVersion: '2.3.0',
+    worldVersion: version,
+    version,
+    sourceMode: 'PUBLISHED_WORLD',
+    sourceLicence: 'ODbL 1.0',
+    attribution: '© OpenStreetMap contributors',
+    updatedAt: '2026-12-30T00:00:00Z',
+    regions: {
+      england: {
+        pmtilesUrl: '',
+        datasetVersion: version,
+        processingState: 'READY_LOCAL',
+        publicationState: 'PUBLISHED',
+        chunksCount: 1,
+        regionManifestUrl: '/api/world/regions/england/manifest',
+        assetKind: 'custom-osm',
+      },
+    },
+  });
+  const regionManifest = JSON.stringify({
+    manifestVersion: '2.3.0',
+    worldVersion: version,
+    regionId: 'england',
+    datasetVersion: version,
+    sourceTimestamp: '2026-12-29T00:00:00Z',
+    sourceLicence: 'ODbL 1.0',
+    attribution: '© OpenStreetMap contributors',
+    bounds: { south: 51.5, west: -0.2, north: 51.6, east: 0.0 },
+    processingState: 'READY_LOCAL',
+    publicationState: 'PUBLISHED',
+    coverageComplete: true,
+    featureCounts: { buildings: 1, roads: 0, railways: 0, greenAreas: 0, waterAreas: 0, pois: 0, total: 1 },
+    chunks: [{
+      chunkId,
+      regionId: 'england',
+      bounds: { south: 51.5, west: -0.2, north: 51.6, east: 0.0 },
+      r2Key: chunkKey,
+      apiUrl: chunkApiPath,
+      sha256: 'fixture-hash',
+      sizeBytes: 45,
+      counts: { buildings: 1, roads: 0, railways: 0, greenAreas: 0, waterAreas: 0, pois: 0, total: 1 },
+      processingState: 'READY_LOCAL',
+    }],
+    pmtilesAssets: [],
+    updatedAt: '2026-12-30T00:00:00Z',
+  });
+  const chunk = JSON.stringify({ chunkId, regionId: 'england', buildings: [], roads: [] });
+  const env = {
+    ASSETS: mockStaticWorldAssets({
+      '/_world-data/manifest.json': manifest,
+      '/_world-data/regions/england/manifest.json': regionManifest,
+      `/_world-data/${version}/england/chunks/${chunkId}.json`: chunk,
+    }),
+    ENVIRONMENT: 'preview',
+  };
+
+  const statusResponse = await handleWorkerRequest(new Request('https://preview.test/api/world/status'), env);
+  assert.equal(statusResponse.status, 200);
+  const status = (await statusResponse.json()) as {
+    sourceMode: string;
+    r2Bound: boolean;
+    staticWorldDataAvailable: boolean;
+    worldDataStorage: string;
+    manifestAvailable: boolean;
+    regions: Array<{ regionId: string; chunksCount: number; publicationState: string }>;
+  };
+  assert.equal(status.sourceMode, 'PUBLISHED_WORLD');
+  assert.equal(status.r2Bound, false);
+  assert.equal(status.staticWorldDataAvailable, true);
+  assert.equal(status.worldDataStorage, 'static-assets');
+  assert.equal(status.manifestAvailable, true);
+  assert.equal(status.regions.find((item) => item.regionId === 'england')?.chunksCount, 1);
+  assert.equal(status.regions.find((item) => item.regionId === 'england')?.publicationState, 'PUBLISHED');
+
+  const worldManifestResponse = await handleWorkerRequest(new Request('https://preview.test/api/world/manifest'), env);
+  assert.equal(worldManifestResponse.status, 200);
+  assert.equal(worldManifestResponse.headers.get('X-Atlas-World-Storage'), 'static-assets');
+  assert.equal((await worldManifestResponse.text()), manifest);
+
+  const regionResponse = await handleWorkerRequest(
+    new Request('https://preview.test/api/world/regions/england/manifest'),
+    env
+  );
+  assert.equal(regionResponse.status, 200);
+  assert.equal(await regionResponse.text(), regionManifest);
+
+  const chunkResponse = await handleWorkerRequest(new Request(`https://preview.test${chunkApiPath}`), env);
+  assert.equal(chunkResponse.status, 200);
+  assert.equal(chunkResponse.headers.get('Cache-Control'), 'public, max-age=86400, immutable');
+  assert.equal(await chunkResponse.text(), chunk);
+
+  const missingChunk = await handleWorkerRequest(
+    new Request('https://preview.test/api/world/chunks/${version}/england/chunks/missing.json'),
+    env
+  );
+  assert.equal(missingChunk.status, 404, 'SPA index.html must not be accepted as a JSON world chunk');
 });
 
 test('Worker /api/world/status returns 500 on corrupt manifest JSON', async () => {
@@ -354,6 +478,15 @@ test('createWorldDataProvider selects truthful mode and SampleWorldDataProvider 
   const cloudProvider = createWorldDataProvider({ reachable: true, r2Bound: true, environment: 'production' });
   assert.equal(cloudProvider.mode, 'PUBLISHED_WORLD');
   assert.equal(cloudProvider.label, 'PUBLISHED WORLD DATA');
+
+  const staticAssetProvider = createWorldDataProvider({
+    reachable: true,
+    r2Bound: false,
+    staticWorldDataAvailable: true,
+    environment: 'preview',
+  });
+  assert.equal(staticAssetProvider.mode, 'PUBLISHED_WORLD');
+  assert.equal(staticAssetProvider.label, 'PUBLISHED WORLD DATA');
 
   const direct = new SampleWorldDataProvider();
   assert.equal(await direct.getRegionManifest(), null);
