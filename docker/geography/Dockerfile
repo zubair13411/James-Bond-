@@ -58,6 +58,7 @@ COPY scripts/geography/checkpoint-ledger.ts /pipeline/checkpoint-ledger.ts
 COPY scripts/geography/shortbread-helper.ts /pipeline/shortbread-helper.ts
 COPY scripts/geography/build-gameplay-chunks.ts /pipeline/build-gameplay-chunks.ts
 COPY scripts/geography/build-world-release-manifest.ts /pipeline/build-world-release-manifest.ts
+COPY scripts/geography/stage-static-world-assets.ts /pipeline/stage-static-world-assets.ts
 COPY scripts/geography/validate-pmtiles.ts /pipeline/validate-pmtiles.ts
 COPY scripts/geography/upload-r2.ts /pipeline/upload-r2.ts
 
