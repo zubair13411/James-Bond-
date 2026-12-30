@@ -2,7 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 
-import { computeScreenVelocity } from '../../game/engine/AdvancedRendering';
+import {
+  computeScreenVelocity,
+  ScreenSpaceRaymarchPass,
+  VelocityBufferPass,
+  VelocityMotionBlurPass,
+} from '../../game/engine/AdvancedRendering';
 import { shouldEnableCinematicPostProcessing } from '../../game/engine/CinematicRenderPipeline';
 import {
   CITY_IRRADIANCE_PROBE_LAYOUT,
@@ -25,6 +30,35 @@ test('cinematic post-processing is opt-in so the default game render remains fai
   assert.equal(shouldEnableCinematicPostProcessing('?autostart=1', false), false);
   assert.equal(shouldEnableCinematicPostProcessing('?cinematic=1', false), true);
   assert.equal(shouldEnableCinematicPostProcessing('?cinematic=1', true), false);
+});
+
+test('custom post-processing passes use raw GLSL materials without duplicate Three.js attributes', () => {
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 100);
+  const colorTexture = new THREE.Texture();
+  const raymarch = new ScreenSpaceRaymarchPass(scene, camera, 32, 32);
+  const velocity = new VelocityBufferPass(scene, camera, 32, 32);
+  const motionBlur = new VelocityMotionBlurPass(velocity.velocityTarget.texture);
+
+  try {
+    const raymarchMaterial = (raymarch as unknown as { material: THREE.RawShaderMaterial }).material;
+    const velocityMaterial = (velocity as unknown as { material: THREE.RawShaderMaterial }).material;
+    const blurMaterial = (motionBlur as unknown as { material: THREE.RawShaderMaterial }).material;
+    for (const material of [raymarchMaterial, velocityMaterial, blurMaterial]) {
+      assert.equal(material.isRawShaderMaterial, true);
+      assert.match(material.vertexShader, /in vec3 position;/);
+    }
+    assert.match(raymarchMaterial.vertexShader, /in vec2 uv;/);
+    assert.match(blurMaterial.vertexShader, /in vec2 uv;/);
+    assert.match(velocityMaterial.vertexShader, /in vec4 skinIndex;/);
+    assert.match(velocityMaterial.vertexShader, /in vec4 skinWeight;/);
+    assert.match(velocityMaterial.vertexShader, /in mat4 instanceMatrix;/);
+  } finally {
+    colorTexture.dispose();
+    raymarch.dispose();
+    velocity.dispose();
+    motionBlur.dispose();
+  }
 });
 
 test('city irradiance volume is configured for exactly 45,000 spatial probes', () => {
