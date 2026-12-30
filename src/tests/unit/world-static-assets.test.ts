@@ -90,6 +90,33 @@ function writeFixture(
       path.join(manifestsDir, 'region_manifest.json'),
       JSON.stringify(regionManifest, null, 2)
     );
+
+    const fakePbf = Buffer.from(`fixture-source-${regionId}`, 'utf8');
+    const expectedMd5 = crypto.createHash('md5').update(fakePbf).digest('hex');
+    const sourceSha256 = crypto.createHash('sha256').update(fakePbf).digest('hex');
+    const sourceUrl = regionId === 'england'
+      ? 'https://download.geofabrik.de/europe/united-kingdom/england-latest.osm.pbf'
+      : 'https://download.geofabrik.de/europe/united-kingdom/scotland-latest.osm.pbf';
+    const sourceVerification = {
+      regionId,
+      sourceUrl,
+      md5Url: `${sourceUrl}.md5`,
+      expectedMd5,
+      actualMd5: expectedMd5,
+      sha256: sourceSha256,
+      fileSizeBytes: fakePbf.length,
+      osmTimestamp: '2026-12-29T00:00:00Z',
+      md5Verified: true,
+      verified: true,
+      verifiedAt: '2026-12-30T00:00:00Z',
+    };
+    fs.writeFileSync(
+      path.join(manifestsDir, 'source_verification.json'),
+      JSON.stringify(sourceVerification, null, 2)
+    );
+    fs.writeFileSync(path.join(manifestsDir, 'source.md5'), `${expectedMd5}  ${sourceUrl}\\n`);
+    fs.writeFileSync(path.join(manifestsDir, 'source.sha256'), `${sourceSha256}  ${sourceUrl}\\n`);
+
     manifestRegions[regionId] = {
       pmtilesUrl: `/api/world/pmtiles/${regionId}`,
       datasetVersion: version,
@@ -138,8 +165,8 @@ test('stages only checksum-verified full-country chunks for Worker static assets
     assert.equal(report.worldVersion, version);
     assert.deepEqual(report.regions, ['england', 'scotland']);
     assert.equal(report.chunkFiles, 2);
-    assert.equal(report.staticAssetFiles, 5);
-    assert.equal(report.pmtilesIncluded, false);
+    assert.equal(report.staticAssetFiles, 7);
+    assert.equal(report.pmtilesIncluded, false);\n    assert.equal(report.sourcePbfFilesVerified, 2);
     assert.ok(report.totalBytes > 0);
     assert.ok(report.largestChunkBytes <= WORKERS_STATIC_ASSET_MAX_FILE_BYTES);
 
@@ -157,6 +184,10 @@ test('stages only checksum-verified full-country chunks for Worker static assets
       assert.equal(regionManifest.coverageComplete, true);
       assert.equal(regionManifest.publicationState, 'PUBLISHED');
       assert.deepEqual(regionManifest.pmtilesAssets, []);
+      const sourceProof = JSON.parse(
+        fs.readFileSync(path.join(output, 'regions', regionId, 'source_verification.json'), 'utf8')
+      );
+      assert.equal(sourceProof.verified, true);
       assert.equal(
         regionManifest.chunks[0].apiUrl,
         `/_world-data/${version}/${regionId}/chunks/${regionId}-fixture-cell.json`
@@ -178,6 +209,21 @@ test('refuses to publish when either country is only partially processed', () =>
     assert.throws(
       () => stageStaticWorldAssets(input, output),
       /scotland coverage is partial/
+    );
+    assert.equal(fs.existsSync(output), false);
+  });
+});
+
+test('refuses country publication without a verified official source checksum', () => {
+  withFixture({}, (input, output) => {
+    const sourcePath = path.join(input, 'scotland', 'manifests', 'source_verification.json');
+    const source = JSON.parse(fs.readFileSync(sourcePath, 'utf8'));
+    source.verified = false;
+    source.md5Verified = false;
+    fs.writeFileSync(sourcePath, JSON.stringify(source, null, 2));
+    assert.throws(
+      () => stageStaticWorldAssets(input, output),
+      /verified official Geofabrik checksum record/
     );
     assert.equal(fs.existsSync(output), false);
   });
