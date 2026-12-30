@@ -34,6 +34,7 @@ import {
   createWorldDataProvider,
   SampleWorldDataProvider,
 } from '../../geospatial/worldDataProvider';
+import { fetchRemoteWorldChunk } from '../../backend/api/cloudSaveClient';
 import { handleWorkerRequest, type R2BucketLike } from '../../../workers/api/index';
 
 function createMemoryR2(objects: Record<string, { body: string | Uint8Array; contentType?: string }>): R2BucketLike {
@@ -461,6 +462,30 @@ test('buildDynamicPmtilesLayers creates layers strictly from discovered vector_l
   assert.equal(customSpecs.length, 1);
   assert.equal(customSpecs[0].category, 'generic');
   assert.equal(customSpecs[0].sourceLayer, 'rutland_custom_features');
+});
+
+test('fetchRemoteWorldChunk accepts only same-origin Worker and static-asset paths', async () => {
+  const originalFetch = globalThis.fetch;
+  const requested: string[] = [];
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+    requested.push(url);
+    return new Response(JSON.stringify({ chunkId: 'static-test', buildings: [], roads: [] }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json; charset=utf-8' },
+    });
+  }) as typeof fetch;
+
+  try {
+    const staticChunk = await fetchRemoteWorldChunk('/_world-data/v1/england/chunks/static-test.json');
+    assert.equal(staticChunk?.chunkId, 'static-test');
+    const apiChunk = await fetchRemoteWorldChunk('/api/world/chunks/v1/england/chunks/static-test.json');
+    assert.equal(apiChunk?.chunkId, 'static-test');
+    assert.equal(await fetchRemoteWorldChunk('https://external.example/world.json'), null);
+    assert.equal(requested.length, 2);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
 });
 
 test('createWorldDataProvider selects truthful mode and SampleWorldDataProvider exposes all 8 districts', async () => {
