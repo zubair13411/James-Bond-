@@ -92,3 +92,15 @@ npx wrangler deploy
 
 - Headless software WebGL (SwiftShader) frames were captured for functional and visual verification only.
 - **Hardware GPU FPS / Mobile thermal benchmarks**: `NOT RUN` (no physical GPU or mobile hardware available in this container).
+
+## 7. R2-Free World Chunk Publication — Feature A Draft
+
+The Feature A branch adds a no-R2 delivery path for **JSON gameplay chunks**:
+
+- `GET /api/world/manifest`, `GET /api/world/regions/:regionId/manifest`, and `GET /api/world/chunks/:key` prefer R2 when present and fall back to the Worker's `ASSETS` binding.
+- A complete static release is staged under `public/_world-data/`. The game manifest points each immutable chunk directly at `/_world-data/<version>/<region>/chunks/<file>.json`, so chunk downloads are served by Static Assets rather than invoking the Worker for each chunk.
+- `npm run world:stage-static -- --input ./data/out --out ./public/_world-data` requires both England and Scotland region manifests, `coverageComplete: true`, matching per-chunk SHA-256 checksums, and the configured file-count / per-file-size budget. It removes PMTiles references from this release deliberately.
+- Current limits: Workers Free permits 20,000 static files per Worker version and 25 MiB per individual file. The staging tool reserves headroom by defaulting the world-data budget to 18,000 files. Static asset requests are free and unlimited, and storing assets has no additional charge; requests routed through the Worker API still invoke the Worker.
+- **PMTiles are not included in the static JSON release.** MapLibre PMTiles access depends on byte-range delivery; static assets return the full file for a Range request. A range-capable store (currently the R2 path) is still required for large PMTiles archives.
+
+**Truthful status:** the route and staging code exist on the unmerged Feature A branch. No national release has been staged. Country processing remains `0/47` England extracts and `0/5` Scotland bands; the bundled eight OSM districts remain the prepackaged sample world. The static publishing command is not a substitute for processing and validating the source data.
