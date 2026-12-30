@@ -77,8 +77,8 @@ function verifyGeofabrikSource(
   const expectedSourceUrl = regionId === 'england'
     ? 'https://download.geofabrik.de/europe/united-kingdom/england-latest.osm.pbf'
     : 'https://download.geofabrik.de/europe/united-kingdom/scotland-latest.osm.pbf';
-  const md5Sidecar = fs.readFileSync(md5Path, 'utf8').trim().split(/\\s+/)[0]?.toLowerCase();
-  const shaSidecar = fs.readFileSync(sha256Path, 'utf8').trim().split(/\\s+/)[0]?.toLowerCase();
+  const md5Sidecar = fs.readFileSync(md5Path, 'utf8').trim().split(' ')[0]?.toLowerCase();
+  const shaSidecar = fs.readFileSync(sha256Path, 'utf8').trim().split(' ')[0]?.toLowerCase();
 
   if (
     verification.regionId !== regionId ||
