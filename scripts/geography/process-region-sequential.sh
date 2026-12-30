@@ -133,7 +133,7 @@ run_osmium_to_chunks() {
   echo "=== Filtering OSM categories (${job_id}) ==="
   osmium tags-filter "$input_pbf" \
     w/highway w/building w/railway n/railway \
-    w/waterway w/natural n/natural w/leisure \
+    w/waterway w/natural n/natural w/leisure w/landuse n/landuse \
     n/amenity w/amenity n/tourism w/tourism n/shop n/place \
     -o "$tmp_pbf" --overwrite
 
