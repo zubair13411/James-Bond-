@@ -58,7 +58,7 @@ test('runtime conversion emits every populated chunk with a bounded file-handle 
       outDir: output,
       datasetVersion: 'test-v1',
       emitRuntimeChunks: true,
-      maxChunks: 1,
+      maxOpenFiles: 1,
     });
 
     const runtimeDir = path.join(output, 'runtime_chunks');
@@ -102,7 +102,7 @@ test('road ways crossing cell boundaries are emitted into each intersected runti
       outDir: output,
       datasetVersion: 'test-road-v1',
       emitRuntimeChunks: true,
-      maxChunks: 1,
+      maxOpenFiles: 1,
     });
 
     const runtimeDir = path.join(output, 'runtime_chunks');
@@ -186,7 +186,7 @@ test('multipolygon building parts are emitted to the cells that own each polygon
       outDir: output,
       datasetVersion: 'test-multipolygon-v1',
       emitRuntimeChunks: true,
-      maxChunks: 1,
+      maxOpenFiles: 1,
     });
 
     const runtimeDir = path.join(output, 'runtime_chunks');
