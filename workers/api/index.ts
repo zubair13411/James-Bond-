@@ -106,6 +106,111 @@ function json(data: unknown, status = 200, extraHeaders?: Record<string, string>
   });
 }
 
+async function handleStaticWorldAsset(
+  request: Request,
+  env: Env,
+  assetPath: string,
+  corsHeaders: Record<string, string>,
+  cacheControl: string
+): Promise<Response> {
+  if (request.method !== 'GET' && request.method !== 'HEAD') {
+    return json(
+      { error: 'METHOD_NOT_ALLOWED', allowed: ['GET', 'HEAD', 'OPTIONS'] },
+      405,
+      { ...corsHeaders, Allow: 'GET, HEAD, OPTIONS' }
+    );
+  }
+
+  const assetUrl = new URL(request.url);
+  assetUrl.pathname = assetPath;
+  assetUrl.search = '';
+  const assetHeaders = new Headers(request.headers);
+  // Static JSON chunks are fetched whole; do not advertise R2 byte-range support.
+  assetHeaders.delete('Range');
+  assetHeaders.delete('If-Range');
+  const assetRequest = new Request(assetUrl.toString(), {
+    method: request.method,
+    headers: assetHeaders,
+  });
+  const assetResponse = await env.ASSETS.fetch(assetRequest);
+  const contentType = assetResponse.headers.get('Content-Type') ?? '';
+
+  // Workers configured for SPA fallback may return index.html with HTTP 200
+  // for a missing data file. Treat that as a missing world artifact, not JSON.
+  if (
+    !assetResponse.ok ||
+    (assetPath.endsWith('.json') && !contentType.toLowerCase().includes('application/json'))
+  ) {
+    return json({ error: 'OBJECT_NOT_FOUND', key: assetPath }, 404, corsHeaders);
+  }
+
+  const headers = new Headers(assetResponse.headers);
+  for (const [key, value] of Object.entries(corsHeaders)) headers.set(key, value);
+  headers.set('Cache-Control', cacheControl);
+  headers.set('X-Content-Type-Options', 'nosniff');
+  headers.set('X-Atlas-World-Storage', 'static-assets');
+  return new Response(request.method === 'HEAD' ? null : assetResponse.body, {
+    status: assetResponse.status,
+    statusText: assetResponse.statusText,
+    headers,
+  });
+}
+
+type WorldManifestStorage = 'r2' | 'static-assets' | null;
+
+async function readWorldReleaseManifest(
+  request: Request,
+  env: Env
+): Promise<{
+  manifest: WorldReleaseManifest | null;
+  storage: WorldManifestStorage;
+  error: 'INVALID_MANIFEST' | 'CORRUPT_MANIFEST' | null;
+}> {
+  if (env.ATLAS_WORLD_BUCKET) {
+    const object = await env.ATLAS_WORLD_BUCKET.get('atlas/world/manifest.json');
+    if (object) {
+      try {
+        const rawText =
+          typeof object.body === 'string'
+            ? object.body
+            : object.body instanceof ArrayBuffer
+              ? new TextDecoder().decode(object.body)
+              : object.body instanceof Uint8Array
+                ? new TextDecoder().decode(object.body)
+                : await new Response(object.body).text();
+        const parsed = JSON.parse(rawText) as unknown;
+        if (!isValidWorldReleaseManifest(parsed)) {
+          return { manifest: null, storage: 'r2', error: 'INVALID_MANIFEST' };
+        }
+        return { manifest: parsed, storage: 'r2', error: null };
+      } catch {
+        return { manifest: null, storage: 'r2', error: 'CORRUPT_MANIFEST' };
+      }
+    }
+  }
+
+  const assetUrl = new URL(request.url);
+  assetUrl.pathname = '/_world-data/manifest.json';
+  assetUrl.search = '';
+  const assetResponse = await env.ASSETS.fetch(
+    new Request(assetUrl.toString(), { method: 'GET', headers: { Accept: 'application/json' } })
+  );
+  const contentType = assetResponse.headers.get('Content-Type') ?? '';
+  if (!assetResponse.ok || !contentType.toLowerCase().includes('application/json')) {
+    return { manifest: null, storage: null, error: null };
+  }
+
+  try {
+    const parsed = await assetResponse.json() as unknown;
+    if (!isValidWorldReleaseManifest(parsed)) {
+      return { manifest: null, storage: 'static-assets', error: 'INVALID_MANIFEST' };
+    }
+    return { manifest: parsed, storage: 'static-assets', error: null };
+  } catch {
+    return { manifest: null, storage: 'static-assets', error: 'CORRUPT_MANIFEST' };
+  }
+}
+
 function isR2BodyStream(body: R2ObjectBodyLike['body']): BodyInit {
   if (typeof body === 'string' || body instanceof ArrayBuffer || body instanceof ReadableStream) {
     return body;
@@ -298,14 +403,23 @@ export async function handleWorkerRequest(request: Request, env: Env): Promise<R
       );
     }
 
-    // 2. World manifest (active release manifest from R2)
+    // 2. World manifest. Prefer R2, then the versioned Worker static-asset bundle.
     if (pathname === '/api/world/manifest') {
-      return handleR2RangeObject(
+      const cacheControl = env.ENVIRONMENT === 'local' ? 'no-store' : 'public, max-age=300';
+      const fromR2 = await handleR2RangeObject(
         request,
         env.ATLAS_WORLD_BUCKET,
         'atlas/world/manifest.json',
         corsHeaders,
-        env.ENVIRONMENT === 'local' ? 'no-store' : 'public, max-age=300'
+        cacheControl
+      );
+      if (fromR2.status !== 503 && fromR2.status !== 404) return fromR2;
+      return handleStaticWorldAsset(
+        request,
+        env,
+        '/_world-data/manifest.json',
+        corsHeaders,
+        cacheControl
       );
     }
 
@@ -315,48 +429,34 @@ export async function handleWorkerRequest(request: Request, env: Env): Promise<R
         return json({ error: 'METHOD_NOT_ALLOWED' }, 405, { ...corsHeaders, Allow: 'GET, HEAD, OPTIONS' });
       }
       const envName = env.ENVIRONMENT ?? 'development';
-      let manifest: WorldReleaseManifest | null = null;
-      let manifestError: string | null = null;
-
-      if (env.ATLAS_WORLD_BUCKET) {
-        const obj = await env.ATLAS_WORLD_BUCKET.get('atlas/world/manifest.json');
-        if (obj) {
-          try {
-            const rawText =
-              typeof obj.body === 'string'
-                ? obj.body
-                : obj.body instanceof ArrayBuffer
-                  ? new TextDecoder().decode(obj.body)
-                  : obj.body instanceof Uint8Array
-                    ? new TextDecoder().decode(obj.body)
-                    : await new Response(obj.body).text();
-            const parsed = JSON.parse(rawText) as unknown;
-            if (isValidWorldReleaseManifest(parsed)) {
-              manifest = parsed;
-            } else {
-              manifestError = 'INVALID_MANIFEST';
-            }
-          } catch {
-            manifestError = 'CORRUPT_MANIFEST';
-          }
-        }
-      }
-
-      if (manifestError) {
+      const manifestRead = await readWorldReleaseManifest(request, env);
+      const manifest = manifestRead.manifest;
+      if (manifestRead.error) {
         return json(
-          { error: manifestError, message: 'Stored world manifest failed schema validation.' },
+          { error: manifestRead.error, message: 'Stored world manifest failed schema validation.' },
           500,
           corsHeaders
         );
       }
 
+      const worldDataStorage = manifestRead.storage ?? 'sample';
+      const staticWorldDataAvailable = manifestRead.storage === 'static-assets';
+      const worldDataAvailable = Boolean(manifest);
+      const sourceMode = staticWorldDataAvailable ? 'PUBLISHED_WORLD' : (manifest?.sourceMode ?? 'SAMPLE_OSM');
       const regionsSummary = (['england', 'scotland'] as const).map((regionId) => {
         const entry = manifest?.regions?.[regionId];
         const fallbackState: WorldLifecycleStatus = 'NOT_STARTED';
+        const hasChunkData = (entry?.chunksCount ?? 0) > 0;
         return {
           regionId,
-          processingState: entry?.processingState ?? (entry?.pmtilesUrl ? 'READY_LOCAL' : fallbackState),
-          publicationState: entry?.publicationState ?? (entry?.pmtilesUrl ? (envName === 'local' ? 'READY_LOCAL' : 'PUBLISHED') : fallbackState),
+          processingState: entry?.processingState ?? (entry?.pmtilesUrl || hasChunkData ? 'READY_LOCAL' : fallbackState),
+          publicationState:
+            entry?.publicationState ??
+            (staticWorldDataAvailable && hasChunkData
+              ? 'PUBLISHED'
+              : entry?.pmtilesUrl
+                ? (envName === 'local' ? 'READY_LOCAL' : 'PUBLISHED')
+                : fallbackState),
           pmtilesAvailable: Boolean(entry?.pmtilesUrl),
           pmtilesUrl: entry?.pmtilesUrl ?? null,
           datasetVersion: entry?.datasetVersion ?? manifest?.version ?? null,
@@ -372,8 +472,10 @@ export async function handleWorkerRequest(request: Request, env: Env): Promise<R
         return json(
           {
             environment: envName,
-            sourceMode: manifest?.sourceMode ?? 'SAMPLE_OSM',
-            manifestAvailable: Boolean(manifest),
+            sourceMode,
+            manifestAvailable: worldDataAvailable,
+            staticWorldDataAvailable,
+            worldDataStorage,
             version: manifest?.version ?? null,
             regions: regionsSummary,
             attribution: env.OSM_ATTRIBUTION ?? '© OpenStreetMap contributors',
@@ -386,12 +488,12 @@ export async function handleWorkerRequest(request: Request, env: Env): Promise<R
       return json(
         {
           environment: envName,
-          sourceMode: manifest?.sourceMode ?? 'SAMPLE_OSM',
+          sourceMode,
           d1Bound: Boolean(env.ATLAS_DB),
           r2Bound: Boolean(env.ATLAS_WORLD_BUCKET),
-          kvBound: Boolean(env.ATLAS_WORLD_SECTORS),
-          persistentSectorStorage: env.ATLAS_WORLD_SECTORS ? 'workers-kv' : 'memory-only',
-          manifestAvailable: Boolean(manifest),
+          staticWorldDataAvailable,
+          worldDataStorage,
+          manifestAvailable: worldDataAvailable,
           manifestVersion: manifest?.version ?? null,
           regions: regionsSummary,
           attribution: env.OSM_ATTRIBUTION ?? '© OpenStreetMap contributors',
@@ -486,12 +588,21 @@ export async function handleWorkerRequest(request: Request, env: Env): Promise<R
           corsHeaders
         );
       }
-      return handleR2RangeObject(
+      const cacheControl = env.ENVIRONMENT === 'local' ? 'no-store' : 'public, max-age=300';
+      const fromR2 = await handleR2RangeObject(
         request,
         env.ATLAS_WORLD_BUCKET,
         `atlas/world/regions/${regionId}/manifest.json`,
         corsHeaders,
-        env.ENVIRONMENT === 'local' ? 'no-store' : 'public, max-age=300'
+        cacheControl
+      );
+      if (fromR2.status !== 503 && fromR2.status !== 404) return fromR2;
+      return handleStaticWorldAsset(
+        request,
+        env,
+        `/_world-data/regions/${regionId}/manifest.json`,
+        corsHeaders,
+        cacheControl
       );
     }
 
@@ -556,12 +667,21 @@ export async function handleWorkerRequest(request: Request, env: Env): Promise<R
       if (!safeKey) {
         return json({ error: 'INVALID_CHUNK_KEY', message: 'Chunk key failed validation or extension check.' }, 400, corsHeaders);
       }
-      return handleR2RangeObject(
+      const cacheControl = env.ENVIRONMENT === 'local' ? 'no-store' : 'public, max-age=86400, immutable';
+      const fromR2 = await handleR2RangeObject(
         request,
         env.ATLAS_WORLD_BUCKET,
         `atlas/world/${safeKey}`,
         corsHeaders,
-        env.ENVIRONMENT === 'local' ? 'no-store' : 'public, max-age=3600'
+        cacheControl
+      );
+      if (fromR2.status !== 503 && fromR2.status !== 404) return fromR2;
+      return handleStaticWorldAsset(
+        request,
+        env,
+        `/_world-data/${safeKey}`,
+        corsHeaders,
+        cacheControl
       );
     }
 
