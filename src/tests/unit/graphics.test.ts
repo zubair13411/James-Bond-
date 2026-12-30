@@ -15,6 +15,7 @@ import {
 import {
   computeBuildingArchitectureSpec,
   computeFacadeModuleLayout,
+  mapOsmMaterialToStyle,
   sanitizeFootprint,
 } from '../../game/world/buildingGenerator';
 import {
@@ -233,6 +234,40 @@ test('computeBuildingArchitectureSpec preserves OSM IDs and produces determinist
   );
   assert.equal(lowRise.hasBalconies, false);
   assert.equal(commercial.hasBalconies, false);
+});
+
+test('OSM building material tags override procedural facade variation when explicit', () => {
+  assert.equal(mapOsmMaterialToStyle('red_brick', 'england'), 'victorian-brick');
+  assert.equal(mapOsmMaterialToStyle('Portland limestone', 'england'), 'portland-stone');
+  assert.equal(mapOsmMaterialToStyle('Bath stone', 'england'), 'bath-stone');
+  assert.equal(mapOsmMaterialToStyle('local sandstone', 'scotland'), 'edinburgh-sandstone');
+  assert.equal(mapOsmMaterialToStyle('reinforced_concrete', 'england'), 'concrete');
+  assert.equal(mapOsmMaterialToStyle('timber cladding', 'england'), 'timber-clad');
+  assert.equal(mapOsmMaterialToStyle('curtain wall glass', 'england'), 'modern-glass');
+  assert.equal(mapOsmMaterialToStyle('rendered stucco', 'england'), 'stucco-plaster');
+  assert.equal(mapOsmMaterialToStyle('stone', 'england'), null);
+  assert.equal(mapOsmMaterialToStyle('not-a-real-material', 'england'), null);
+
+  const explicit = computeBuildingArchitectureSpec(
+    makeBuilding({ material: 'reinforced concrete', category: 'office' }),
+    'england',
+    'London'
+  );
+  assert.equal(explicit.materialStyle, 'concrete');
+
+  const brick = computeBuildingArchitectureSpec(
+    makeBuilding({ material: 'red brick', category: 'residential' }),
+    'england',
+    'London'
+  );
+  assert.equal(brick.materialStyle, 'victorian-brick');
+
+  const unknown = computeBuildingArchitectureSpec(
+    makeBuilding({ material: 'stone', category: 'office' }),
+    'england',
+    'London'
+  );
+  assert.ok(['portland-stone', 'bath-stone', 'edinburgh-sandstone', 'victorian-brick', 'stucco-plaster', 'modern-glass'].includes(unknown.materialStyle));
 });
 
 test('London facade module layout creates repeatable bay piers and floor string courses', () => {

@@ -98,7 +98,20 @@ function normalizeBuildingCategory(tag: string, props: Record<string, unknown>):
   return 'commercial';
 }
 
-function mapInteriorTemplate(category: BuildingCategory): InteriorTemplateId | null {
+function mapInteriorTemplate(
+  category: BuildingCategory,
+  tags: Record<string, unknown> = {}
+): InteriorTemplateId | null {
+  // Optional game-specific tags allow the authored world-release data to
+  // assign fictional interiors without altering real OpenStreetMap source tags.
+  const requestedTemplate = String(
+    tags['game:interior'] ?? tags['game:interior_template'] ?? tags['interior_template'] ?? ''
+  ).trim().toLowerCase().replace(/_/g, '-');
+  if (requestedTemplate === 'safehouse') return 'safehouse';
+  if (requestedTemplate === 'private-lounge' || requestedTemplate === 'vip-lounge') return 'private-lounge';
+  if (requestedTemplate === 'casino' || requestedTemplate === 'casino-lounge' || requestedTemplate === 'private-casino-lounge' || requestedTemplate === 'casino-style-lounge') return 'casino-lounge';
+  if (requestedTemplate === 'underground' || requestedTemplate === 'underground-station') return 'underground';
+
   switch (category) {
     case 'cafe':
       return 'cafe';
@@ -106,6 +119,8 @@ function mapInteriorTemplate(category: BuildingCategory): InteriorTemplateId | n
       return 'restaurant';
     case 'hotel':
       return 'hotel';
+    case 'station':
+      return 'underground';
     case 'office':
     case 'government':
     case 'civic':
@@ -416,7 +431,7 @@ export function convertFeaturesToWorldChunk(opts: {
       const levels = explicitLevels !== null ? Math.max(1, Math.round(explicitLevels)) : explicitHeight !== null ? Math.max(1, Math.round(explicitHeight / 3.4)) : 3;
       const heightEstimated = explicitHeight === null;
       const height = explicitHeight !== null ? Math.max(3, explicitHeight) : Number((levels * 3.5).toFixed(1));
-      const template = mapInteriorTemplate(category);
+      const template = mapInteriorTemplate(category, props);
 
       polygons.forEach((rings, partIdx) => {
         const outer = sanitizeLonLatRing(rings[0]);

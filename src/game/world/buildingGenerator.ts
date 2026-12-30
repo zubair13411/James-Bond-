@@ -9,7 +9,9 @@ export type BuildingMaterialStyle =
   | 'victorian-brick'
   | 'edinburgh-sandstone'
   | 'stucco-plaster'
-  | 'modern-glass';
+  | 'modern-glass'
+  | 'concrete'
+  | 'timber-clad';
 
 export type RoofVariation = 'flat-parapet' | 'mansard-slate' | 'terracotta-cap' | 'zinc-crown';
 
@@ -41,6 +43,7 @@ export interface BuildingArchitectureSpec {
 
 export interface BuildingVisualRecord {
   osmId: number;
+  category: OsmBuilding['category'];
   center: [number, number];
   width: number;
   depth: number;
@@ -99,6 +102,34 @@ export function sanitizeFootprint(footprint: Array<[number, number]>): Array<[nu
   return cleaned;
 }
 
+/**
+ * Resolve explicit OpenStreetMap building:material values before applying
+ * city-style variation. Unknown or generic values deliberately return null.
+ */
+export function mapOsmMaterialToStyle(
+  materialTag: string | null | undefined,
+  regionId: RegionId
+): BuildingMaterialStyle | null {
+  const value = String(materialTag ?? '').trim().toLowerCase().replace(/[_-]+/g, ' ');
+  if (!value || ['yes', 'building', 'unknown', 'stone'].includes(value)) return null;
+
+  if (/brick|terracotta|clay masonry/.test(value)) return 'victorian-brick';
+  if (/portland limestone|portland stone|limestone|ashlar/.test(value)) return 'portland-stone';
+  if (/bath stone|oolitic/.test(value)) return 'bath-stone';
+  if (/sandstone|granite|whinstone|slate masonry/.test(value)) return 'edinburgh-sandstone';
+  if (/concrete|reinforced concrete|precast|brutalist/.test(value)) return 'concrete';
+  if (/timber|wood|cedar|shingle|larch|oak cladding/.test(value)) return 'timber-clad';
+  if (/glass|curtain wall|glazed/.test(value)) return 'modern-glass';
+  if (/plaster|stucco|render|roughcast/.test(value)) return 'stucco-plaster';
+  if (/aluminium|aluminum|metal|steel|zinc/.test(value)) return 'modern-glass';
+
+  // Generic regional stone tags keep the local architectural palette.
+  if (/masonry|stonework/.test(value)) {
+    return regionId === 'scotland' ? 'edinburgh-sandstone' : 'portland-stone';
+  }
+  return null;
+}
+
 export function computeBuildingArchitectureSpec(
   building: OsmBuilding,
   regionId: RegionId,
@@ -142,7 +173,10 @@ export function computeBuildingArchitectureSpec(
 
   const cityProfile = getCityIdentityProfile(cityName ?? '', regionId);
   let materialStyle: BuildingMaterialStyle;
-  if (cityName) {
+  const explicitMaterialStyle = mapOsmMaterialToStyle(building.material, regionId);
+  if (explicitMaterialStyle) {
+    materialStyle = explicitMaterialStyle;
+  } else if (cityName) {
     const materials = cityProfile.facadeMaterials;
     if (building.category === 'office' && seed % 3 !== 0 && materials.includes('modern-glass')) {
       materialStyle = 'modern-glass';
@@ -244,6 +278,74 @@ export function computeBuildingArchitectureSpec(
     roofVariation,
     entranceEdge,
   };
+}
+
+export interface BuildingAssetFit {
+  compatible: boolean;
+  widthFit: number;
+  depthFit: number;
+  heightFit: number;
+}
+
+/** Pure category-aware footprint fit for the original local high-detail GLB set. */
+export function evaluateBuildingAssetFit(
+  category: OsmBuilding['category'],
+  width: number,
+  depth: number,
+  height: number,
+  rectangularity: number
+): BuildingAssetFit {
+  const isRetailFrontage = category === 'retail' || category === 'commercial';
+  let predictedWidth: number;
+  let predictedDepth: number;
+  let predictedHeight: number;
+
+  if (category === 'hotel') {
+    predictedWidth = height * (22.6 / 25.3);
+    predictedDepth = height * (16.4 / 25.3);
+    predictedHeight = height;
+  } else if (category === 'residential') {
+    predictedWidth = height * (11.7 / 20.0);
+    predictedDepth = height * (9.6 / 20.0);
+    predictedHeight = height;
+  } else if (category === 'office') {
+    predictedWidth = height * (19.2 / 37.6);
+    predictedDepth = height * (16.8 / 37.6);
+    predictedHeight = height;
+  } else if (isRetailFrontage) {
+    predictedWidth = width;
+    predictedDepth = width * (9.0 / 12.9);
+    predictedHeight = width * (7.6 / 12.9);
+  } else {
+    predictedWidth = height * (1.29 / 1.88);
+    predictedDepth = height * (1.15 / 1.88);
+    predictedHeight = height;
+  }
+
+  const widthFit = width / Math.max(0.01, predictedWidth);
+  const depthFit = depth / Math.max(0.01, predictedDepth);
+  const heightFit = height / Math.max(0.01, predictedHeight);
+  const minimumHeight = isRetailFrontage ? 5.5 : 9.5;
+  const compatible =
+    Number.isFinite(width) &&
+    Number.isFinite(depth) &&
+    Number.isFinite(height) &&
+    Number.isFinite(rectangularity) &&
+    rectangularity >= 0.82 &&
+    height >= minimumHeight &&
+    height <= 38 &&
+    width >= 7 &&
+    width <= 24 &&
+    depth >= 6 &&
+    depth <= 19 &&
+    widthFit >= 0.72 &&
+    widthFit <= 1.35 &&
+    depthFit >= 0.72 &&
+    depthFit <= 1.35 &&
+    heightFit >= 0.72 &&
+    heightFit <= 1.35;
+
+  return { compatible, widthFit, depthFit, heightFit };
 }
 
 export interface FacadeModuleLayout {
@@ -604,6 +706,50 @@ function computeOrientedFootprintBounds(footprint: Array<[number, number]>): Ori
   };
 }
 
+/**
+ * Select the closest LOD-eligible OSM buildings for the authored GLB tier.
+ * Near-field procedural geometry remains canonical; the imported replacement
+ * is mounted only beyond the engine's 90m transition threshold.
+ */
+export function selectNearestBuildingVisualRecords(
+  records: readonly BuildingVisualRecord[],
+  playerX: number,
+  playerZ: number,
+  limit = 6,
+  minimumDistance = 90
+): BuildingVisualRecord[] {
+  if (
+    !Number.isFinite(playerX) ||
+    !Number.isFinite(playerZ) ||
+    !Number.isFinite(limit) ||
+    limit <= 0 ||
+    !Number.isFinite(minimumDistance) ||
+    minimumDistance < 0
+  ) {
+    return [];
+  }
+  const maxRecords = Math.floor(limit);
+  const minimumDistanceSquared = minimumDistance * minimumDistance;
+  return records
+    .filter((record) =>
+      Number.isFinite(record.center[0]) &&
+      Number.isFinite(record.center[1]) &&
+      Number.isFinite(record.osmId)
+    )
+    .map((record) => {
+      const dx = record.center[0] - playerX;
+      const dz = record.center[1] - playerZ;
+      return { record, distanceSquared: dx * dx + dz * dz };
+    })
+    .filter(({ distanceSquared }) => distanceSquared >= minimumDistanceSquared)
+    .sort((a, b) =>
+      a.distanceSquared - b.distanceSquared ||
+      a.record.osmId - b.record.osmId
+    )
+    .slice(0, maxRecords)
+    .map(({ record }) => record);
+}
+
 export function buildBuildingsForChunk(
   buildings: OsmBuilding[],
   regionId: RegionId,
@@ -626,6 +772,8 @@ export function buildBuildingsForChunk(
     'edinburgh-sandstone': materials.edinburghSandstone,
     'stucco-plaster': materials.stuccoPlaster,
     'modern-glass': materials.modernGlass,
+    concrete: materials.concrete,
+    'timber-clad': materials.wood,
   };
   const roofMap: Record<RoofVariation, THREE.MeshStandardMaterial> = {
     'flat-parapet': materials.roofSlate,
@@ -782,26 +930,17 @@ export function buildBuildingsForChunk(
     // A realistic four-storey CC0 city asset is used only for clean, compatible office/commercial footprints.
     // OSM geometry remains the source of truth for ground-level collision, entrances, and world placement.
     if (!spec.hasRooftopUnits &&
-        (b.category === 'office' || b.category === 'commercial' || b.category === 'retail' || b.category === 'hotel')) {
+        (b.category === 'office' || b.category === 'commercial' || b.category === 'retail' || b.category === 'hotel' || b.category === 'residential')) {
       const bounds = computeOrientedFootprintBounds(spec.footprint);
       if (bounds) {
-        const predictedScale = spec.height / 1.88;
-        const predictedWidth = 1.29 * predictedScale;
-        const predictedDepth = 1.15 * predictedScale;
-        const widthFit = bounds.width / predictedWidth;
-        const depthFit = bounds.depth / predictedDepth;
-        const compatible =
-          bounds.rectangularity >= 0.82 &&
-          spec.height >= 9.5 &&
-          spec.height <= 34 &&
-          bounds.width >= 7 &&
-          bounds.width <= 22 &&
-          bounds.depth >= 6 &&
-          bounds.depth <= 19 &&
-          widthFit >= 0.72 &&
-          widthFit <= 1.35 &&
-          depthFit >= 0.72 &&
-          depthFit <= 1.35;
+        const fit = evaluateBuildingAssetFit(
+          b.category,
+          bounds.width,
+          bounds.depth,
+          spec.height,
+          bounds.rectangularity
+        );
+        const compatible = fit.compatible;
 
         if (compatible) {
           replacementSourceObjects.forEach((obj) => {
@@ -809,6 +948,7 @@ export function buildBuildingsForChunk(
           });
           visualRecords.push({
             osmId: spec.osmId,
+            category: b.category,
             center: bounds.center,
             width: bounds.width,
             depth: bounds.depth,

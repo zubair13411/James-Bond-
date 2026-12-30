@@ -40,12 +40,14 @@ import {
   ChunkStreamManager,
   getPlatformStreamingBudget,
 } from '../../geospatial/chunkStreamManager';
-import { findNearbyInvestigationClue, generateInteriorLayout, type InteriorLayout, type InteriorProp } from '../interiors/templates';
+import { findNearbyInvestigationClue, generateInteriorLayout, shouldRenderInteriorFeatureWindow, type InteriorLayout, type InteriorProp } from '../interiors/templates';
+import { findNearestInteriorElevator, interactWithNearestInteriorElevator, updateInteriorElevators } from '../interiors/elevatorController';
 import { createWorldMaterialLibrary, type WorldMaterialLibrary } from '../world/materials';
 import { createSkyDome, type SkyDomeController } from '../world/skyAtmosphere';
+import { buildLondonEnvironment, type LondonEnvironmentController } from '../world/londonEnvironment';
 import { createCityIrradianceVolume, type CityIrradianceVolume } from './ProbeIrradianceVolume';
-import { buildBuildingsForChunk, type BuildingVisualRecord } from '../world/buildingGenerator';
-import { buildStreetEnvironmentForChunk, updateStreetSteam, type StreetSteamSystem } from '../world/streetEnvironment';
+import { buildBuildingsForChunk, selectNearestBuildingVisualRecords, type BuildingVisualRecord } from '../world/buildingGenerator';
+import { buildStreetEnvironmentForChunk, updateStreetSteam, updateStreetPuddles, updateStreetTrafficSignals, type StreetSteamSystem } from '../world/streetEnvironment';
 import { buildTerrainForChunk } from '../world/terrainGenerator';
 import { advanceGameTimeMinutes, computeAtmosphereState, resolveEffectiveGraphics } from '../world/graphicsConfig';
 import { getCityNpcName } from '../world/cityIdentity';
@@ -209,11 +211,36 @@ export class AtlasEngine {
     activeAction: THREE.AnimationAction | null;
   }>();
   private highDetailVehicleTemplate: THREE.Object3D | null = null;
+  private highDetailLondonBusTemplate: THREE.Object3D | null = null;
   private highDetailBuildingTemplate: THREE.Object3D | null = null;
+  private highDetailResidentialTemplate: THREE.Object3D | null = null;
+  private highDetailOfficeTemplate: THREE.Object3D | null = null;
+  private highDetailRetailTemplate: THREE.Object3D | null = null;
+  private highDetailLondonLandmarkTemplate: THREE.Object3D | null = null;
+  private highDetailLondonEyeTemplate: THREE.Object3D | null = null;
+  private highDetailBuckinghamTemplate: THREE.Object3D | null = null;
+  private highDetailVauxhallTemplate: THREE.Object3D | null = null;
+  private highDetailThamesBoatTemplate: THREE.Object3D | null = null;
+  private highDetailWestminsterTemplate: THREE.Object3D | null = null;
+  private highDetailWestminsterAbbeyTemplate: THREE.Object3D | null = null;
+  private highDetailNationalGalleryTemplate: THREE.Object3D | null = null;
+  private highDetailTowerBridgeTemplate: THREE.Object3D | null = null;
   private highDetailHotelRoomTemplate: THREE.Object3D | null = null;
+  private highDetailHotelLobbyTemplate: THREE.Object3D | null = null;
+  private highDetailRestaurantDiningTemplate: THREE.Object3D | null = null;
+  private highDetailUndergroundStationTemplate: THREE.Object3D | null = null;
+  private highDetailSafehouseControlWallTemplate: THREE.Object3D | null = null;
+  private highDetailOfficeInteriorTemplate: THREE.Object3D | null = null;
+  private highDetailPrivateLoungeTemplate: THREE.Object3D | null = null;
   private highDetailStreetLampTemplate: THREE.Object3D | null = null;
   private highDetailParkBenchTemplate: THREE.Object3D | null = null;
   private activeInteriorHotelVisual: THREE.Group | null = null;
+  private activeInteriorHotelLobbyVisual: THREE.Group | null = null;
+  private activeInteriorRestaurantVisual: THREE.Group | null = null;
+  private activeInteriorUndergroundVisual: THREE.Group | null = null;
+  private activeInteriorSafehouseVisual: THREE.Group | null = null;
+  private activeInteriorOfficeVisual: THREE.Group | null = null;
+  private activeInteriorPrivateLoungeVisual: THREE.Group | null = null;
   private streetVisualBatches: Array<{
     chunkGroup: THREE.Group;
     streetGroup: THREE.Group;
@@ -230,6 +257,7 @@ export class AtlasEngine {
   private buildingLodAccum = 0;
   private farVehicleVisuals = new Map<string, THREE.Group>();
   private skyDome: SkyDomeController;
+  private londonEnvironment: LondonEnvironmentController | null = null;
   private assetPipeline: AssetPipeline;
   private audio: AtlasAudioManager;
   private input: UnifiedInputManager;
@@ -1088,6 +1116,7 @@ export class AtlasEngine {
       regionId,
     });
     targetGroup.add(streets.group);
+    updateStreetPuddles(streets.group, this.currentWetness);
     this.streetVisualBatches.push({
       chunkGroup: targetGroup,
       streetGroup: streets.group,
@@ -1127,7 +1156,7 @@ export class AtlasEngine {
     if (built.visualRecords.length > 0) {
       this.buildingVisualBatches.push({
         chunkGroup: targetGroup,
-        entries: built.visualRecords.slice(0, 6).map((record) => ({ record, visual: null })),
+        entries: built.visualRecords.map((record) => ({ record, visual: null })),
       });
       this.attachPhotorealisticBuildingAssets();
     }
@@ -1143,8 +1172,14 @@ export class AtlasEngine {
     this.clearCharacterAnimationRuntimes();
     this.disposeGroupChildren(this.interiorGroup);
     this.activeInteriorHotelVisual = null;
+    this.activeInteriorHotelLobbyVisual = null;
+    this.activeInteriorRestaurantVisual = null;
+    this.activeInteriorUndergroundVisual = null;
+    this.activeInteriorSafehouseVisual = null;
     this.activeChunk = chunk;
     this.worldOrigin = { lat: chunk.origin.lat, lon: chunk.origin.lon };
+    this.londonEnvironment?.dispose();
+    this.londonEnvironment = null;
     this.disposeGroupChildren(this.exteriorGroup);
     this.streetVisualBatches = [];
     this.buildingVisualBatches = [];
@@ -1194,6 +1229,31 @@ export class AtlasEngine {
     ridge.material.side = THREE.BackSide;
     ridge.position.y = chunk.regionId === 'scotland' ? 22 : 8;
     this.exteriorGroup.add(ridge);
+
+    // Named London landmarks and transport dressing use WGS84 anchors projected
+    // into the active floating origin. The layer is scoped to London chunks.
+    this.londonEnvironment = buildLondonEnvironment({
+      cityName: chunk.city,
+      chunkId: chunk.chunkId,
+      regionId: chunk.regionId,
+      originLat: this.worldOrigin.lat,
+      originLon: this.worldOrigin.lon,
+      roads: chunk.roads,
+    });
+    if (this.londonEnvironment) {
+      this.exteriorGroup.add(this.londonEnvironment.group);
+      if (this.highDetailLondonBusTemplate) {
+        this.londonEnvironment.replaceBusModel(this.highDetailLondonBusTemplate);
+      }
+      this.attachPhotorealisticLondonLandmark();
+      this.attachPhotorealisticThamesBoats();
+      this.attachPhotorealisticBuckinghamPalace();
+      this.attachPhotorealisticWestminsterPalace();
+      this.attachPhotorealisticWestminsterAbbey();
+      this.attachPhotorealisticVauxhallHeadquarters();
+      this.attachPhotorealisticLondonEye();
+      this.attachPhotorealisticTowerBridge();
+    }
 
     // Populate primary chunk geometry via deduplicated streaming pipeline
     const bDedup = deduplicateByOsmId(chunk.buildings);
@@ -1618,27 +1678,42 @@ export class AtlasEngine {
     root.name = `interior-prop-${prop.id}`;
     root.position.set(prop.x, 0, prop.z);
     root.rotation.y = prop.rotY ?? 0;
+    if (prop.kind === 'elevator') {
+      root.userData.interiorElevator = true;
+      root.userData.elevatorDoorSlideMeters = Math.min(0.9, Math.max(0.55, prop.w * 0.46));
+    }
 
     const isUpholstered = prop.kind === 'sofa' || prop.kind === 'chair' || prop.kind === 'bed';
-    const mainMat = new THREE.MeshPhysicalMaterial({
-      color: prop.color,
-      roughness: isUpholstered ? 0.88 : 0.58,
-      metalness: prop.kind === 'pillar' ? 0.16 : 0.035,
-      sheen: isUpholstered ? 0.18 : 0.04,
-      sheenRoughness: 0.9,
-      clearcoat: prop.kind === 'counter' || prop.kind === 'reception' ? 0.22 : 0.04,
-    });
-    const trimMat = new THREE.MeshPhysicalMaterial({
-      color: accentColor,
-      metalness: 0.68,
-      roughness: 0.32,
-      clearcoat: 0.28,
-    });
-    const darkMat = new THREE.MeshStandardMaterial({ color: 0x17191d, roughness: 0.84 });
-    const softMat = new THREE.MeshStandardMaterial({
-      color: prop.kind === 'bed' ? 0xd5d0c5 : 0x68635b,
-      roughness: 0.92,
-    });
+    const isTimber = ['table', 'desk', 'counter', 'reception', 'shelf'].includes(prop.kind);
+    const isMetalwork = prop.kind === 'elevator';
+    const mainSource = isUpholstered
+      ? this.materials.fabric
+      : isTimber
+        ? this.materials.wood
+        : isMetalwork
+          ? this.materials.ironMetal
+          : prop.kind === 'pillar'
+            ? this.materials.portlandStone
+            : this.materials.bathStone;
+    const mainMat = mainSource.clone();
+    mainMat.color.setHex(prop.color);
+    mainMat.roughness = isUpholstered ? 0.92 : isTimber ? 0.72 : isMetalwork ? 0.3 : 0.86;
+    mainMat.metalness = prop.kind === 'pillar' ? 0.035 : isMetalwork ? 0.68 : 0.025;
+    if (mainMat instanceof THREE.MeshPhysicalMaterial) {
+      mainMat.sheen = isUpholstered ? 0.26 : 0.035;
+      mainMat.sheenRoughness = 0.96;
+      mainMat.clearcoat = prop.kind === 'counter' || prop.kind === 'reception' ? 0.2 : 0.025;
+    }
+
+    const trimMat = this.materials.brassAccent.clone();
+    trimMat.color.setHex(accentColor);
+    trimMat.roughness = 0.32;
+    const darkMat = this.materials.ironMetal.clone();
+    darkMat.color.setHex(0x17191d);
+    darkMat.roughness = 0.72;
+    const softMat = this.materials.fabric.clone();
+    softMat.color.setHex(prop.kind === 'bed' ? 0xd5d0c5 : 0x68635b);
+    softMat.roughness = 0.94;
 
     const addBox = (
       name: string,
@@ -1669,6 +1744,51 @@ export class AtlasEngine {
     };
 
     switch (prop.kind) {
+      case 'elevator': {
+        // Double sliding lift doors inside a framed metal portal, with a
+        // call-button panel and a small floor indicator above the header.
+        const w = Math.max(1.35, prop.w);
+        const h = Math.max(2.4, prop.h);
+        const d = Math.max(0.34, prop.d);
+        const frameWidth = 0.11;
+        const doorWidth = (w - frameWidth * 2.7) * 0.5;
+        const darkDoor = new THREE.MeshPhysicalMaterial({
+          color: 0x252a2e,
+          metalness: 0.72,
+          roughness: 0.26,
+          clearcoat: 0.7,
+          clearcoatRoughness: 0.18,
+        });
+        const satinDoor = new THREE.MeshPhysicalMaterial({
+          color: prop.color,
+          metalness: 0.78,
+          roughness: 0.24,
+          clearcoat: 0.8,
+          clearcoatRoughness: 0.14,
+        });
+        const indicatorMat = new THREE.MeshStandardMaterial({
+          color: 0x18374c,
+          emissive: 0x2b91be,
+          emissiveIntensity: 0.8,
+          roughness: 0.22,
+          metalness: 0.24,
+        });
+        addBox('elevator-portal-left', frameWidth, h, d, -w * 0.5 + frameWidth * 0.5, h * 0.5, 0, trimMat);
+        addBox('elevator-portal-right', frameWidth, h, d, w * 0.5 - frameWidth * 0.5, h * 0.5, 0, trimMat);
+        addBox('elevator-portal-header', w, 0.16, d, 0, h - 0.08, 0, trimMat);
+        addBox('elevator-door-left', doorWidth, h * 0.87, 0.075, -doorWidth * 0.5 - 0.025, h * 0.46, 0.045, satinDoor);
+        addBox('elevator-door-right', doorWidth, h * 0.87, 0.075, doorWidth * 0.5 + 0.025, h * 0.46, 0.045, darkDoor);
+        addBox('elevator-door-seam', 0.018, h * 0.82, 0.02, 0, h * 0.46, 0.09, trimMat);
+        addBox('elevator-floor-indicator', 0.34, 0.23, 0.045, 0, h + 0.22, 0.055, darkMat);
+        addBox('elevator-indicator-screen', 0.25, 0.13, 0.016, 0, h + 0.22, 0.083, indicatorMat);
+        addBox('elevator-call-panel', 0.19, 0.55, 0.075, w * 0.5 + 0.16, 1.22, 0.03, darkMat);
+        const callButton = new THREE.Mesh(new THREE.CylinderGeometry(0.046, 0.046, 0.035, 12), trimMat);
+        callButton.rotation.x = Math.PI / 2;
+        callButton.position.set(w * 0.5 + 0.16, 1.32, 0.09);
+        root.add(callButton);
+        addBox('elevator-threshold', w * 0.94, 0.055, d + 0.18, 0, 0.035, 0, trimMat);
+        break;
+      }
       case 'chair': {
         const seatY = Math.min(0.52, prop.h);
         addLegs(prop.w, prop.d, Math.max(0.34, seatY - 0.07), 0.065, darkMat);
@@ -1954,26 +2074,34 @@ export class AtlasEngine {
     this.disposeGroupChildren(this.interiorGroup);
     this.interiorNpcs = [];
     this.activeInteriorHotelVisual = null;
+    this.activeInteriorHotelLobbyVisual = null;
+    this.activeInteriorRestaurantVisual = null;
+    this.activeInteriorUndergroundVisual = null;
+    this.activeInteriorSafehouseVisual = null;
+    this.activeInteriorOfficeVisual = null;
+    this.activeInteriorPrivateLoungeVisual = null;
 
     const hw = layout.width * 0.5;
     const hd = layout.depth * 0.5;
     const h = layout.ceilingHeight;
 
-    const floorMat = new THREE.MeshStandardMaterial({
-      map: this.materials.wood.map,
-      normalMap: this.materials.wood.normalMap,
-      color: layout.floorColor,
-      roughness: 0.62,
-      metalness: 0.08,
-    });
-    const wallMat = new THREE.MeshStandardMaterial({
-      color: layout.wallColor,
-      roughness: 0.88,
-      metalness: 0.04,
-      normalMap: this.materials.rock.normalMap,
-      normalScale: new THREE.Vector2(0.25, 0.25),
-    });
-    const ceilMat = new THREE.MeshStandardMaterial({ color: 0x1a1b1e, roughness: 0.94 });
+    const isUndergroundStation = layout.templateId === 'underground';
+    const floorSource = isUndergroundStation ? this.materials.rock : this.materials.wood;
+    const floorMat = floorSource.clone();
+    floorMat.color.setHex(layout.floorColor);
+    floorMat.roughness = isUndergroundStation ? 0.9 : 0.68;
+    floorMat.metalness = isUndergroundStation ? 0.015 : 0.035;
+
+    const wallMat = this.materials.stuccoPlaster.clone();
+    wallMat.color.setHex(layout.wallColor);
+    wallMat.roughness = 0.9;
+    wallMat.metalness = 0.025;
+    wallMat.normalScale.set(0.3, 0.3);
+
+    const ceilMat = this.materials.stuccoPlaster.clone();
+    ceilMat.color.setHex(0x1a1b1e);
+    ceilMat.roughness = 0.96;
+    ceilMat.metalness = 0.01;
 
     const floor = new THREE.Mesh(new THREE.PlaneGeometry(layout.width, layout.depth), floorMat);
     floor.rotation.x = -Math.PI / 2;
@@ -2014,41 +2142,102 @@ export class AtlasEngine {
       this.interiorGroup.add(mesh);
     });
 
-    const featureWindowWidth = Math.min(4.2, layout.width * 0.42);
+    const showFeatureWindow = shouldRenderInteriorFeatureWindow(layout.templateId);
+    const featureWindowWidth = showFeatureWindow ? Math.min(4.2, layout.width * 0.42) : 0;
     const featureWindowHeight = Math.min(1.65, h * 0.46);
     const featureWindowY = Math.max(1.6, h * 0.58);
     const featureWindowZ = -hd + 0.205;
-    const featureWindow = new THREE.Mesh(
-      new THREE.BoxGeometry(featureWindowWidth, featureWindowHeight, 0.045),
-      this.materials.modernGlass
-    );
-    featureWindow.position.set(0, featureWindowY, featureWindowZ);
-    featureWindow.receiveShadow = true;
-    const windowFrameParts = [
-      { w: 0.12, h: featureWindowHeight + 0.2, d: 0.1, x: -featureWindowWidth * 0.5, y: featureWindowY, z: featureWindowZ + 0.04 },
-      { w: 0.12, h: featureWindowHeight + 0.2, d: 0.1, x: featureWindowWidth * 0.5, y: featureWindowY, z: featureWindowZ + 0.04 },
-      { w: featureWindowWidth + 0.24, h: 0.12, d: 0.1, x: 0, y: featureWindowY - featureWindowHeight * 0.5 - 0.04, z: featureWindowZ + 0.04 },
-      { w: featureWindowWidth + 0.24, h: 0.12, d: 0.1, x: 0, y: featureWindowY + featureWindowHeight * 0.5 + 0.04, z: featureWindowZ + 0.04 },
-      { w: 0.065, h: featureWindowHeight, d: 0.08, x: 0, y: featureWindowY, z: featureWindowZ + 0.075 },
-      { w: featureWindowWidth, h: 0.055, d: 0.08, x: 0, y: featureWindowY, z: featureWindowZ + 0.075 },
-    ];
-    const featureWindowFrames = windowFrameParts.map((part) => {
-      const frame = new THREE.Mesh(
-        new THREE.BoxGeometry(part.w, part.h, part.d),
-        this.materials.corniceTrim
+
+    if (showFeatureWindow) {
+      const featureWindow = new THREE.Mesh(
+        new THREE.BoxGeometry(featureWindowWidth, featureWindowHeight, 0.045),
+        this.materials.modernGlass
       );
-      frame.position.set(part.x, part.y, part.z);
-      frame.castShadow = true;
-      return frame;
-    });
-    this.interiorGroup.add(featureWindow, ...featureWindowFrames);
+      featureWindow.name = 'interior-feature-window';
+      featureWindow.position.set(0, featureWindowY, featureWindowZ);
+      featureWindow.receiveShadow = true;
+      const windowFrameParts = [
+        { w: 0.12, h: featureWindowHeight + 0.2, d: 0.1, x: -featureWindowWidth * 0.5, y: featureWindowY, z: featureWindowZ + 0.04 },
+        { w: 0.12, h: featureWindowHeight + 0.2, d: 0.1, x: featureWindowWidth * 0.5, y: featureWindowY, z: featureWindowZ + 0.04 },
+        { w: featureWindowWidth + 0.24, h: 0.12, d: 0.1, x: 0, y: featureWindowY - featureWindowHeight * 0.5 - 0.04, z: featureWindowZ + 0.04 },
+        { w: featureWindowWidth + 0.24, h: 0.12, d: 0.1, x: 0, y: featureWindowY + featureWindowHeight * 0.5 + 0.04, z: featureWindowZ + 0.04 },
+        { w: 0.065, h: featureWindowHeight, d: 0.08, x: 0, y: featureWindowY, z: featureWindowZ + 0.075 },
+        { w: featureWindowWidth, h: 0.055, d: 0.08, x: 0, y: featureWindowY, z: featureWindowZ + 0.075 },
+      ];
+      const featureWindowFrames = windowFrameParts.map((part) => {
+        const frame = new THREE.Mesh(
+          new THREE.BoxGeometry(part.w, part.h, part.d),
+          this.materials.corniceTrim
+        );
+        frame.position.set(part.x, part.y, part.z);
+        frame.castShadow = true;
+        return frame;
+      });
+      this.interiorGroup.add(featureWindow, ...featureWindowFrames);
+    } else {
+      // An underground concourse has a full tiled wall and an illuminated
+      // route diagram instead of an impossible window to the outside world.
+      const routeBoard = new THREE.Group();
+      routeBoard.name = 'underground-route-board';
+      routeBoard.position.set(0, h * 0.64, -hd + 0.19);
+
+      const boardFrame = new THREE.Mesh(
+        new THREE.BoxGeometry(5.5, 2.55, 0.2),
+        this.materials.ironMetal
+      );
+      boardFrame.name = 'underground-route-board-frame';
+      routeBoard.add(boardFrame);
+
+      const boardFace = new THREE.Mesh(
+        new THREE.PlaneGeometry(5.2, 2.25),
+        new THREE.MeshBasicMaterial({ color: 0x111b24 })
+      );
+      boardFace.name = 'underground-route-board-face';
+      boardFace.position.z = 0.112;
+      routeBoard.add(boardFace);
+
+      const routeLines: Array<{ color: number; points: Array<[number, number]> }> = [
+        { color: 0xd94a42, points: [[-2.1, -0.55], [-1.4, 0.18], [-0.65, -0.18], [0.15, 0.62], [1.1, 0.15], [2.05, 0.62]] },
+        { color: 0x3e86b8, points: [[-2.1, 0.58], [-1.15, 0.58], [-0.35, -0.45], [0.8, -0.45], [2.05, 0.2]] },
+        { color: 0x69a875, points: [[-2.0, -0.02], [-0.95, -0.02], [-0.1, 0.42], [0.85, 0.42], [1.95, -0.42]] },
+      ];
+      for (const [index, route] of routeLines.entries()) {
+        const points = route.points.map(([x, y]) => new THREE.Vector3(x, y, 0.135 + index * 0.002));
+        const geometry = new THREE.BufferGeometry().setFromPoints(points);
+        const material = new THREE.LineBasicMaterial({ color: route.color });
+        const line = new THREE.Line(geometry, material);
+        line.name = `underground-route-line-${index + 1}`;
+        routeBoard.add(line);
+
+        for (const [stationIndex, point] of points.entries()) {
+          const station = new THREE.Mesh(
+            new THREE.CircleGeometry(0.075, 12),
+            new THREE.MeshBasicMaterial({ color: 0xe8e4da })
+          );
+          station.name = `underground-route-station-${index + 1}-${stationIndex + 1}`;
+          station.position.copy(point);
+          station.position.z += 0.004;
+          routeBoard.add(station);
+        }
+      }
+      this.interiorGroup.add(routeBoard);
+
+      const departuresHeader = new THREE.Mesh(
+        new THREE.BoxGeometry(4.4, 0.54, 0.12),
+        new THREE.MeshStandardMaterial({ color: 0x172d37, emissive: 0x102b36, emissiveIntensity: 0.45, roughness: 0.52 })
+      );
+      departuresHeader.name = 'underground-departures-header';
+      departuresHeader.position.set(0, h - 0.86, -hd + 0.22);
+      this.interiorGroup.add(departuresHeader);
+    }
 
     // Tailored curtains use a folded subdivided cloth surface rather than flat placeholder panels.
     if (
       layout.templateId === 'cafe' ||
       layout.templateId === 'restaurant' ||
       layout.templateId === 'hotel' ||
-      layout.templateId === 'residential'
+      layout.templateId === 'residential' ||
+      layout.templateId === 'casino-lounge'
     ) {
       const curtainWidth = Math.min(0.82, featureWindowWidth * 0.22);
       const curtainHeight = featureWindowHeight + 0.16;
@@ -2162,24 +2351,32 @@ export class AtlasEngine {
     }
 
     // Four walls; the rear wall is segmented around the feature window for a real opening.
-    const openingBottom = featureWindowY - featureWindowHeight * 0.5;
-    const openingTop = featureWindowY + featureWindowHeight * 0.5;
-    const wallSideWidth = (layout.width - featureWindowWidth) * 0.5;
-    const wallNLeft = new THREE.Mesh(new THREE.BoxGeometry(wallSideWidth, h, 0.35), wallMat);
-    wallNLeft.position.set(-hw + wallSideWidth * 0.5, h * 0.5, -hd);
-    const wallNRight = new THREE.Mesh(new THREE.BoxGeometry(wallSideWidth, h, 0.35), wallMat);
-    wallNRight.position.set(hw - wallSideWidth * 0.5, h * 0.5, -hd);
-    const wallNBottom = new THREE.Mesh(new THREE.BoxGeometry(featureWindowWidth, openingBottom, 0.35), wallMat);
-    wallNBottom.position.set(0, openingBottom * 0.5, -hd);
-    const wallNTop = new THREE.Mesh(new THREE.BoxGeometry(featureWindowWidth, h - openingTop, 0.35), wallMat);
-    wallNTop.position.set(0, openingTop + (h - openingTop) * 0.5, -hd);
     const wallS = new THREE.Mesh(new THREE.BoxGeometry(layout.width, h, 0.35), wallMat);
     wallS.position.set(0, h / 2, hd);
     const wallW = new THREE.Mesh(new THREE.BoxGeometry(0.35, h, layout.depth), wallMat);
     wallW.position.set(-hw, h / 2, 0);
     const wallE = new THREE.Mesh(new THREE.BoxGeometry(0.35, h, layout.depth), wallMat);
     wallE.position.set(hw, h / 2, 0);
-    this.interiorGroup.add(wallNLeft, wallNRight, wallNBottom, wallNTop, wallS, wallW, wallE);
+    if (showFeatureWindow) {
+      const openingBottom = featureWindowY - featureWindowHeight * 0.5;
+      const openingTop = featureWindowY + featureWindowHeight * 0.5;
+      const wallSideWidth = (layout.width - featureWindowWidth) * 0.5;
+      const wallNLeft = new THREE.Mesh(new THREE.BoxGeometry(wallSideWidth, h, 0.35), wallMat);
+      wallNLeft.position.set(-hw + wallSideWidth * 0.5, h * 0.5, -hd);
+      const wallNRight = new THREE.Mesh(new THREE.BoxGeometry(wallSideWidth, h, 0.35), wallMat);
+      wallNRight.position.set(hw - wallSideWidth * 0.5, h * 0.5, -hd);
+      const wallNBottom = new THREE.Mesh(new THREE.BoxGeometry(featureWindowWidth, openingBottom, 0.35), wallMat);
+      wallNBottom.position.set(0, openingBottom * 0.5, -hd);
+      const wallNTop = new THREE.Mesh(new THREE.BoxGeometry(featureWindowWidth, h - openingTop, 0.35), wallMat);
+      wallNTop.position.set(0, openingTop + (h - openingTop) * 0.5, -hd);
+      this.interiorGroup.add(wallNLeft, wallNRight, wallNBottom, wallNTop);
+    } else {
+      const enclosedNorthWall = new THREE.Mesh(new THREE.BoxGeometry(layout.width, h, 0.35), wallMat);
+      enclosedNorthWall.name = 'underground-enclosed-north-wall';
+      enclosedNorthWall.position.set(0, h * 0.5, -hd);
+      this.interiorGroup.add(enclosedNorthWall);
+    }
+    this.interiorGroup.add(wallS, wallW, wallE);
 
     // Framed exit doorway with brass trim
     const doorMat = new THREE.MeshStandardMaterial({ color: 0x261d17, roughness: 0.6 });
@@ -2204,10 +2401,93 @@ export class AtlasEngine {
     // lamps, shelving and plants are built as reusable visual assemblies instead of boxes.
     for (const prop of layout.props) {
       const visual = this.createInteriorPropVisual(prop, layout.accentColor);
-      if (layout.templateId === 'residential' && prop.kind === 'bed') {
-        visual.name = 'procedural-residential-bed-placeholder';
+      if ((layout.templateId === 'residential' || layout.templateId === 'hotel') && prop.kind === 'bed') {
+        visual.name = 'procedural-hotel-bed-placeholder';
+      }
+      if (layout.templateId === 'hotel' && prop.kind === 'reception') {
+        visual.name = 'procedural-hotel-reception-placeholder';
+      }
+      if (layout.templateId === 'restaurant' && prop.kind === 'table') {
+        visual.name = `procedural-restaurant-dining-placeholder-${prop.id}`;
+      }
+      if (layout.templateId === 'office' && ['o-rec', 'o-d1', 'o-d2', 'o-d3'].includes(prop.id)) {
+        visual.name = `procedural-office-furniture-placeholder-${prop.id}`;
+      }
+      if ((layout.templateId === 'private-lounge' || layout.templateId === 'casino-lounge') &&
+          (prop.kind === 'reception' || prop.kind === 'sofa' || prop.kind === 'table' ||
+           prop.kind === 'chair' || prop.kind === 'shelf' || prop.kind === 'plinth' ||
+           prop.kind === 'pillar' || prop.kind === 'lamp')) {
+        visual.name = `procedural-private-lounge-placeholder-${prop.id}`;
       }
       this.interiorGroup.add(visual);
+    }
+
+    // Warm practical lighting follows bedroom lamps. These compact,
+    // non-shadow-casting point sources sit beside each bed and are removed
+    // with the streamed interior group when the player exits.
+    const bedroomProps = layout.props.filter((prop) => prop.kind === 'bed');
+    for (const bed of bedroomProps) {
+      for (const side of [-1, 1]) {
+        const bedsideLight = new THREE.PointLight(0xffd6a1, 5.5, 7.0, 1.8);
+        bedsideLight.name = `bedside-practical-light-${bed.id}-${side < 0 ? 'left' : 'right'}`;
+        bedsideLight.position.set(bed.x + side * Math.max(1.25, bed.w * 0.78), 1.62, bed.z - 0.72);
+        bedsideLight.castShadow = false;
+        this.interiorGroup.add(bedsideLight);
+      }
+    }
+    if (layout.templateId === 'hotel') {
+      const suiteCoveLight = new THREE.PointLight(0xffe3c2, 7.5, 13, 1.55);
+      suiteCoveLight.name = 'hotel-suite-cove-light';
+      suiteCoveLight.position.set(0, h - 0.35, 0.25);
+      suiteCoveLight.castShadow = false;
+      this.interiorGroup.add(suiteCoveLight);
+    }
+    if (layout.templateId === 'casino-lounge') {
+      const chandelierRing = new THREE.Mesh(
+        new THREE.TorusGeometry(1.08, 0.055, 8, 40),
+        this.materials.brassAccent
+      );
+      chandelierRing.name = 'casino-lounge-chandelier-ring';
+      chandelierRing.rotation.x = Math.PI / 2;
+      chandelierRing.position.set(0, h - 0.72, 0);
+      this.interiorGroup.add(chandelierRing);
+
+      const chandelierInnerRing = new THREE.Mesh(
+        new THREE.TorusGeometry(0.55, 0.035, 8, 32),
+        this.materials.brassAccent
+      );
+      chandelierInnerRing.name = 'casino-lounge-chandelier-inner-ring';
+      chandelierInnerRing.rotation.x = Math.PI / 2;
+      chandelierInnerRing.position.set(0, h - 0.91, 0);
+      this.interiorGroup.add(chandelierInnerRing);
+
+      const bulbMaterial = new THREE.MeshStandardMaterial({
+        color: 0xffe6c2,
+        emissive: 0xffb15c,
+        emissiveIntensity: 2.2,
+        roughness: 0.22,
+      });
+      for (let index = 0; index < 8; index++) {
+        const angle = (index / 8) * Math.PI * 2;
+        const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.115, 12, 10), bulbMaterial);
+        bulb.name = `casino-lounge-chandelier-bulb-${index + 1}`;
+        bulb.position.set(Math.cos(angle) * 1.08, h - 0.83, Math.sin(angle) * 1.08);
+        this.interiorGroup.add(bulb);
+      }
+
+      const chandelierLight = new THREE.PointLight(0xffd7a4, 8.5, 15, 1.65);
+      chandelierLight.name = 'casino-lounge-chandelier-light';
+      chandelierLight.position.set(0, h - 1.05, 0);
+      chandelierLight.castShadow = false;
+      this.interiorGroup.add(chandelierLight);
+
+      for (const side of [-1, 1]) {
+        const wallLight = new THREE.PointLight(0xffc98e, 2.2, 7.5, 1.8);
+        wallLight.name = `casino-lounge-wall-light-${side}`;
+        wallLight.position.set(side * (hw - 1.05), 2.45, 0);
+        wallLight.castShadow = false;
+        this.interiorGroup.add(wallLight);
+      }
     }
 
     // Interior NPCs
@@ -2246,6 +2526,12 @@ export class AtlasEngine {
 
     this.activeInterior = { building, layout, returnX, returnZ };
     this.attachPhotorealisticHotelRoom();
+    this.attachPhotorealisticHotelLobby();
+    this.attachPhotorealisticRestaurantDining();
+    this.attachPhotorealisticUndergroundStation();
+    this.attachPhotorealisticSafehouseControlWall();
+    this.attachPhotorealisticOfficeInterior();
+    this.attachPhotorealisticPrivateLounge();
     this.exteriorGroup.visible = false;
     this.vehicleLayerGroup.visible = false;
     if (this.irradianceVolume) this.irradianceVolume.grid.visible = false;
@@ -2280,6 +2566,12 @@ export class AtlasEngine {
     const safe = resolveBuildingExitPoint(building, returnX, returnZ, this.allStreamedBuildings);
     this.activeInterior = null;
     this.activeInteriorHotelVisual = null;
+    this.activeInteriorHotelLobbyVisual = null;
+    this.activeInteriorRestaurantVisual = null;
+    this.activeInteriorUndergroundVisual = null;
+    this.activeInteriorSafehouseVisual = null;
+    this.activeInteriorOfficeVisual = null;
+    this.activeInteriorPrivateLoungeVisual = null;
     this.interiorGroup.visible = false;
     this.exteriorGroup.visible = true;
     this.vehicleLayerGroup.visible = true;
@@ -2511,6 +2803,12 @@ export class AtlasEngine {
       if (b) this.enterBuilding(b);
     } else if (act.type === 'building-exit') {
       this.exitBuilding();
+    } else if (act.type === 'elevator') {
+      if (this.activeInterior && interactWithNearestInteriorElevator(this.interiorGroup, this.player.x, this.player.z)) {
+        this.audio.playUiTick();
+        this.detectInteraction();
+        this.emitHudSnapshot();
+      }
     } else if (act.type === 'npc' && act.npcId) {
       const pool = this.activeInterior ? this.interiorNpcs : this.exteriorNpcs;
       const npc = pool.find((n) => n.id === act.npcId);
@@ -2571,8 +2869,27 @@ export class AtlasEngine {
     // Keep the same complete, tested procedural humanoid rig visible at every distance.
     const assetIds = [
       'vehicle-realistic-modern-sedan',
+      'vehicle-london-double-decker',
       'building-realistic-city',
+      'building-victorian-townhouse',
+      'building-modern-office',
+      'building-retail-storefront',
+      'landmark-elizabeth-tower',
+      'transport-thames-passenger-boat',
+      'landmark-buckingham-palace',
+      'landmark-palace-of-westminster',
+      'landmark-westminster-abbey',
+      'landmark-national-gallery',
+      'landmark-vauxhall-headquarters',
+      'landmark-london-eye',
+      'landmark-tower-bridge',
       'interior-hotel-room',
+      'interior-hotel-lobby',
+      'interior-restaurant-dining',
+      'interior-underground-station',
+      'interior-safehouse-control-wall',
+      'interior-modern-office',
+      'interior-private-lounge',
       'street-victorian-lamp',
       'street-park-bench',
     ] as const;
@@ -2590,7 +2907,20 @@ export class AtlasEngine {
     if (this.disposed) return;
 
     for (const result of results) {
-      if (!result || result.source !== 'gltf') continue;
+      if (!result) continue;
+
+      // Preserve source and failure diagnostics on each mounted visual.
+      // The London hotel LOD is generated locally during dev/build and served
+      // same-origin, avoiding a runtime dependency on a third-party model CDN.
+      result.object.userData.assetId = result.id;
+      result.object.userData.assetSource = result.source;
+      result.object.userData.visualFidelity =
+        result.source === 'gltf' ? 'imported-gltf' : 'procedural-fallback';
+      if (result.error) result.object.userData.assetLoadError = result.error;
+
+      // Keep the procedural OSM facade renderer canonical until a real city
+      // building GLB has passed runtime and visual verification.
+      if (result.id === 'building-realistic-city' && result.source !== 'gltf') continue;
 
       result.object.traverse((node) => {
         const mesh = node as THREE.Mesh;
@@ -2609,10 +2939,48 @@ export class AtlasEngine {
         this.highDetailCharacterAnimationClips.push(result.animations ?? []);
       } else if (result.id === 'vehicle-realistic-modern-sedan') {
         this.highDetailVehicleTemplate = result.object;
+      } else if (result.id === 'vehicle-london-double-decker' && result.source === 'gltf') {
+        this.highDetailLondonBusTemplate = result.object;
       } else if (result.id === 'building-realistic-city') {
         this.highDetailBuildingTemplate = result.object;
+      } else if (result.id === 'building-victorian-townhouse' && result.source === 'gltf') {
+        this.highDetailResidentialTemplate = result.object;
+      } else if (result.id === 'building-modern-office' && result.source === 'gltf') {
+        this.highDetailOfficeTemplate = result.object;
+      } else if (result.id === 'building-retail-storefront' && result.source === 'gltf') {
+        this.highDetailRetailTemplate = result.object;
+      } else if (result.id === 'landmark-elizabeth-tower' && result.source === 'gltf') {
+        this.highDetailLondonLandmarkTemplate = result.object;
+      } else if (result.id === 'transport-thames-passenger-boat' && result.source === 'gltf') {
+        this.highDetailThamesBoatTemplate = result.object;
+      } else if (result.id === 'landmark-buckingham-palace' && result.source === 'gltf') {
+        this.highDetailBuckinghamTemplate = result.object;
+      } else if (result.id === 'landmark-vauxhall-headquarters' && result.source === 'gltf') {
+        this.highDetailVauxhallTemplate = result.object;
+      } else if (result.id === 'landmark-palace-of-westminster' && result.source === 'gltf') {
+        this.highDetailWestminsterTemplate = result.object;
+      } else if (result.id === 'landmark-westminster-abbey' && result.source === 'gltf') {
+        this.highDetailWestminsterAbbeyTemplate = result.object;
+      } else if (result.id === 'landmark-national-gallery' && result.source === 'gltf') {
+        this.highDetailNationalGalleryTemplate = result.object;
+      } else if (result.id === 'landmark-london-eye' && result.source === 'gltf') {
+        this.highDetailLondonEyeTemplate = result.object;
+      } else if (result.id === 'landmark-tower-bridge' && result.source === 'gltf') {
+        this.highDetailTowerBridgeTemplate = result.object;
       } else if (result.id === 'interior-hotel-room') {
         this.highDetailHotelRoomTemplate = result.object;
+      } else if (result.id === 'interior-hotel-lobby' && result.source === 'gltf') {
+        this.highDetailHotelLobbyTemplate = result.object;
+      } else if (result.id === 'interior-restaurant-dining' && result.source === 'gltf') {
+        this.highDetailRestaurantDiningTemplate = result.object;
+      } else if (result.id === 'interior-underground-station' && result.source === 'gltf') {
+        this.highDetailUndergroundStationTemplate = result.object;
+      } else if (result.id === 'interior-safehouse-control-wall' && result.source === 'gltf') {
+        this.highDetailSafehouseControlWallTemplate = result.object;
+      } else if (result.id === 'interior-modern-office' && result.source === 'gltf') {
+        this.highDetailOfficeInteriorTemplate = result.object;
+      } else if (result.id === 'interior-private-lounge' && result.source === 'gltf') {
+        this.highDetailPrivateLoungeTemplate = result.object;
       } else if (result.id === 'street-victorian-lamp') {
         this.highDetailStreetLampTemplate = result.object;
       } else if (result.id === 'street-park-bench') {
@@ -2622,8 +2990,26 @@ export class AtlasEngine {
 
     this.attachPhotorealisticNpcVisuals();
     this.attachPhotorealisticBuildingAssets();
+    this.attachPhotorealisticLondonLandmark();
+    this.attachPhotorealisticThamesBoats();
+    this.attachPhotorealisticBuckinghamPalace();
+    this.attachPhotorealisticWestminsterPalace();
+    this.attachPhotorealisticWestminsterAbbey();
+    this.attachPhotorealisticNationalGallery();
+    this.attachPhotorealisticVauxhallHeadquarters();
+    this.attachPhotorealisticLondonEye();
+    this.attachPhotorealisticTowerBridge();
     this.attachPhotorealisticStreetAssets();
     this.attachPhotorealisticHotelRoom();
+    this.attachPhotorealisticHotelLobby();
+    this.attachPhotorealisticRestaurantDining();
+    this.attachPhotorealisticUndergroundStation();
+    this.attachPhotorealisticSafehouseControlWall();
+    this.attachPhotorealisticOfficeInterior();
+    this.attachPhotorealisticPrivateLounge();
+    if (this.highDetailLondonBusTemplate) {
+      this.londonEnvironment?.replaceBusModel(this.highDetailLondonBusTemplate);
+    }
     for (const vehicle of this.vehicleRegistry.getAllVehicles()) {
       this.ensureFarVehicleVisual(vehicle);
     }
@@ -2708,55 +3094,254 @@ export class AtlasEngine {
     rig.mixer.update(Math.max(0, Math.min(deltaSeconds, 0.1)));
   }
 
-  private attachPhotorealisticBuildingAssets(): void {
-    if (!this.highDetailBuildingTemplate) return;
+  private attachPhotorealisticLondonLandmark(): void {
+    if (!this.londonEnvironment || !this.highDetailLondonLandmarkTemplate) return;
+    const placeholder = this.londonEnvironment.group.getObjectByName('elizabeth-tower') as THREE.Group | undefined;
+    if (!placeholder || placeholder.userData.highDetailAssetMounted) return;
 
-    for (const batch of this.buildingVisualBatches) {
-      for (const entry of batch.entries) {
-        if (entry.visual) continue;
+    const visual = this.createNormalizedAssetVisual(this.highDetailLondonLandmarkTemplate, 99);
+    if (visual.children.length === 0) return;
+    visual.name = 'high-detail-elizabeth-tower';
+    visual.position.copy(placeholder.position);
+    visual.rotation.copy(placeholder.rotation);
+    visual.userData.assetId = 'landmark-elizabeth-tower';
+    visual.userData.assetSource = 'generated-original-glb';
+    visual.userData.visualFidelity = 'imported-pbr-glb';
+    placeholder.userData.highDetailAssetMounted = true;
+    placeholder.visible = false;
+    this.londonEnvironment.group.add(visual);
+  }
 
-        const visual = this.createNormalizedAssetVisual(this.highDetailBuildingTemplate, entry.record.height);
-        if (visual.children.length === 0) continue;
-
-        visual.name = `building-high-detail-lod-${entry.record.osmId}`;
-        visual.visible = false;
-        visual.position.set(entry.record.center[0], 0, entry.record.center[1]);
-        visual.rotation.y = entry.record.yaw;
-        visual.traverse((node) => {
-          const mesh = node as THREE.Mesh;
-          if (!mesh.isMesh) return;
-          mesh.castShadow = !this.isSoftwareGl && this.settings.shadowQuality !== 'off';
-          mesh.receiveShadow = true;
-        });
-
-        entry.record.sourceObjects.forEach((source) => {
-          source.userData.photorealisticLodLinked = true;
-        });
-        entry.visual = visual;
-        batch.chunkGroup.add(visual);
-      }
+  private attachPhotorealisticThamesBoats(): void {
+    if (!this.londonEnvironment || !this.highDetailThamesBoatTemplate) return;
+    for (const name of ['thames-river-bus-west', 'thames-river-bus-east']) {
+      const boatGroup = this.londonEnvironment.group.getObjectByName(name) as THREE.Group | undefined;
+      if (!boatGroup || boatGroup.userData.highDetailAssetMounted) continue;
+      const visual = this.createNormalizedAssetVisual(this.highDetailThamesBoatTemplate, 13.2, true);
+      if (visual.children.length === 0) continue;
+      visual.name = 'high-detail-thames-passenger-boat';
+      visual.userData.assetId = 'transport-thames-passenger-boat';
+      visual.userData.assetSource = 'generated-original-glb';
+      visual.userData.visualFidelity = 'imported-pbr-glb';
+      boatGroup.children.slice().forEach((child) => {
+        child.visible = false;
+      });
+      boatGroup.add(visual);
+      boatGroup.userData.highDetailAssetMounted = true;
     }
+  }
 
+  private attachPhotorealisticBuckinghamPalace(): void {
+    if (!this.londonEnvironment || !this.highDetailBuckinghamTemplate) return;
+    const placeholder = this.londonEnvironment.group.getObjectByName('buckingham-palace') as THREE.Group | undefined;
+    if (!placeholder || placeholder.userData.highDetailAssetMounted) return;
+    const visual = this.createNormalizedAssetVisual(this.highDetailBuckinghamTemplate, 39.5);
+    if (visual.children.length === 0) return;
+    visual.name = 'high-detail-buckingham-palace';
+    visual.position.copy(placeholder.position);
+    visual.rotation.copy(placeholder.rotation);
+    visual.userData.assetId = 'landmark-buckingham-palace';
+    visual.userData.assetSource = 'generated-original-glb';
+    visual.userData.visualFidelity = 'imported-pbr-glb';
+    placeholder.userData.highDetailAssetMounted = true;
+    placeholder.visible = false;
+    this.londonEnvironment.group.add(visual);
+  }
+
+  private attachPhotorealisticWestminsterPalace(): void {
+    if (!this.londonEnvironment || !this.highDetailWestminsterTemplate) return;
+    const placeholder = this.londonEnvironment.group.getObjectByName('palace-of-westminster') as THREE.Group | undefined;
+    if (!placeholder || placeholder.userData.highDetailAssetMounted) return;
+    const visual = this.createNormalizedAssetVisual(this.highDetailWestminsterTemplate, 57.6);
+    if (visual.children.length === 0) return;
+    visual.name = 'high-detail-palace-of-westminster';
+    visual.position.copy(placeholder.position);
+    visual.rotation.copy(placeholder.rotation);
+    visual.userData.assetId = 'landmark-palace-of-westminster';
+    visual.userData.assetSource = 'generated-original-glb';
+    visual.userData.visualFidelity = 'imported-pbr-glb';
+    placeholder.userData.highDetailAssetMounted = true;
+    placeholder.visible = false;
+    this.londonEnvironment.group.add(visual);
+  }
+
+  private attachPhotorealisticNationalGallery(): void {
+    if (!this.londonEnvironment || !this.highDetailNationalGalleryTemplate) return;
+    const placeholder = this.londonEnvironment.group.getObjectByName('national-gallery') as THREE.Group | undefined;
+    if (!placeholder || placeholder.userData.highDetailAssetMounted) return;
+    const visual = this.createNormalizedAssetVisual(this.highDetailNationalGalleryTemplate, 31.2);
+    if (visual.children.length === 0) return;
+    visual.name = 'high-detail-national-gallery';
+    visual.position.copy(placeholder.position);
+    visual.rotation.copy(placeholder.rotation);
+    visual.userData.assetId = 'landmark-national-gallery';
+    visual.userData.assetSource = 'generated-original-glb';
+    visual.userData.visualFidelity = 'imported-pbr-glb';
+    placeholder.userData.highDetailAssetMounted = true;
+    placeholder.visible = false;
+    this.londonEnvironment.group.add(visual);
+  }
+
+  private attachPhotorealisticWestminsterAbbey(): void {
+    if (!this.londonEnvironment || !this.highDetailWestminsterAbbeyTemplate) return;
+    const placeholder = this.londonEnvironment.group.getObjectByName('westminster-abbey') as THREE.Group | undefined;
+    if (!placeholder || placeholder.userData.highDetailAssetMounted) return;
+    const visual = this.createNormalizedAssetVisual(this.highDetailWestminsterAbbeyTemplate, 59.5);
+    if (visual.children.length === 0) return;
+    visual.name = 'high-detail-westminster-abbey';
+    visual.position.copy(placeholder.position);
+    visual.rotation.copy(placeholder.rotation);
+    visual.userData.assetId = 'landmark-westminster-abbey';
+    visual.userData.assetSource = 'generated-original-glb';
+    visual.userData.visualFidelity = 'imported-pbr-glb';
+    placeholder.userData.highDetailAssetMounted = true;
+    placeholder.visible = false;
+    this.londonEnvironment.group.add(visual);
+  }
+
+  private attachPhotorealisticVauxhallHeadquarters(): void {
+    if (!this.londonEnvironment || !this.highDetailVauxhallTemplate) return;
+    const placeholder = this.londonEnvironment.group.getObjectByName('mi6-headquarters') as THREE.Group | undefined;
+    if (!placeholder || placeholder.userData.highDetailAssetMounted) return;
+    const visual = this.createNormalizedAssetVisual(this.highDetailVauxhallTemplate, 53.5);
+    if (visual.children.length === 0) return;
+    visual.name = 'high-detail-vauxhall-headquarters';
+    visual.position.copy(placeholder.position);
+    visual.rotation.copy(placeholder.rotation);
+    visual.userData.assetId = 'landmark-vauxhall-headquarters';
+    visual.userData.assetSource = 'generated-original-glb';
+    visual.userData.visualFidelity = 'imported-pbr-glb';
+    placeholder.userData.highDetailAssetMounted = true;
+    placeholder.visible = false;
+    this.londonEnvironment.group.add(visual);
+  }
+
+  private attachPhotorealisticLondonEye(): void {
+    if (!this.londonEnvironment || !this.highDetailLondonEyeTemplate) return;
+    const rotor = this.londonEnvironment.group.getObjectByName('london-eye-rotor') as THREE.Group | undefined;
+    if (!rotor || rotor.userData.highDetailAssetMounted) return;
+
+    // Keep the original rotor pivot and update loop. The imported GLB contains
+    // only the wheel/spokes/capsules, so it rotates with the existing motor
+    // while the procedural support legs and boarding platform remain static.
+    const visual = cloneSkinnedScene(this.highDetailLondonEyeTemplate) as THREE.Group;
+    visual.name = 'high-detail-london-eye-wheel';
+    visual.position.set(0, 0, 0);
+    visual.rotation.set(0, 0, 0);
+    visual.scale.set(1, 1, 1);
+    visual.userData.assetId = 'landmark-london-eye';
+    visual.userData.assetSource = 'generated-original-glb';
+    visual.userData.visualFidelity = 'imported-pbr-glb';
+    rotor.children.slice().forEach((child) => {
+      child.visible = false;
+    });
+    rotor.add(visual);
+    rotor.userData.highDetailAssetMounted = true;
+  }
+
+  private attachPhotorealisticTowerBridge(): void {
+    if (!this.londonEnvironment || !this.highDetailTowerBridgeTemplate) return;
+    const placeholder = this.londonEnvironment.group.getObjectByName('tower-bridge') as THREE.Group | undefined;
+    if (!placeholder || placeholder.userData.highDetailAssetMounted) return;
+
+    // Measure the longest horizontal axis so the asset follows the source
+    // OSM/anchor span without changing the centre or bridge heading.
+    const visual = this.createNormalizedAssetVisual(this.highDetailTowerBridgeTemplate, 244, true);
+    if (visual.children.length === 0) return;
+    visual.name = 'high-detail-tower-bridge';
+    visual.position.copy(placeholder.position);
+    visual.rotation.copy(placeholder.rotation);
+    visual.userData.assetId = 'landmark-tower-bridge';
+    visual.userData.assetSource = 'generated-original-glb';
+    visual.userData.visualFidelity = 'imported-pbr-glb';
+    placeholder.userData.highDetailAssetMounted = true;
+    placeholder.visible = false;
+    this.londonEnvironment.group.add(visual);
+  }
+
+  private attachPhotorealisticBuildingAssets(): void {
     this.updatePhotorealisticBuildingLod();
+  }
+
+  private getPhotorealisticBuildingTemplate(record: BuildingVisualRecord): THREE.Object3D | null {
+    if (record.category === 'hotel') return this.highDetailBuildingTemplate;
+    if (record.category === 'residential') return this.highDetailResidentialTemplate;
+    if (record.category === 'office') return this.highDetailOfficeTemplate;
+    if (record.category === 'retail' || record.category === 'commercial') return this.highDetailRetailTemplate;
+    return null;
   }
 
   private updatePhotorealisticBuildingLod(): void {
     const showDetails = this.settings.environmentDetail !== 'low';
+    const allowImportedLod = !this.activeInterior && showDetails;
+    // Select across every loaded chunk, not six per chunk. This is a global
+    // near-player budget so streaming more districts cannot multiply GLB draw calls.
+    const eligibleRecords = allowImportedLod
+      ? this.buildingVisualBatches.flatMap((batch) =>
+          batch.entries
+            .filter((entry) => this.getPhotorealisticBuildingTemplate(entry.record) !== null)
+            .map((entry) => entry.record)
+        )
+      : [];
+    const selectedRecords = selectNearestBuildingVisualRecords(
+      eligibleRecords,
+      this.player.x,
+      this.player.z,
+      6,
+      90
+    );
+    const selectedIds = new Set(selectedRecords.map((record) => record.osmId));
 
     for (const batch of this.buildingVisualBatches) {
       for (const entry of batch.entries) {
-        const visual = entry.visual;
-        if (!visual) continue;
-
+        const selected = selectedIds.has(entry.record.osmId);
         const distance = Math.hypot(
           entry.record.center[0] - this.player.x,
           entry.record.center[1] - this.player.z
         );
-        const useHighDetailVisual = !this.activeInterior && showDetails && distance > 90;
-        visual.visible = useHighDetailVisual;
+        let visual = entry.visual;
+
+        if (selected && !visual) {
+          const template = this.getPhotorealisticBuildingTemplate(entry.record);
+          if (template) {
+            const isRetailFrontage =
+              entry.record.category === 'retail' || entry.record.category === 'commercial';
+            const created = isRetailFrontage
+              ? this.createNormalizedAssetVisual(template, entry.record.width, true)
+              : this.createNormalizedAssetVisual(template, entry.record.height);
+            if (created.children.length > 0) {
+              created.name = `building-high-detail-lod-${entry.record.osmId}`;
+              created.visible = false;
+              created.position.set(entry.record.center[0], 0, entry.record.center[1]);
+              created.rotation.y = entry.record.yaw;
+              created.traverse((node) => {
+                const mesh = node as THREE.Mesh;
+                if (!mesh.isMesh) return;
+                mesh.castShadow = !this.isSoftwareGl && this.settings.shadowQuality !== 'off';
+                mesh.receiveShadow = true;
+              });
+              entry.record.sourceObjects.forEach((source) => {
+                source.userData.photorealisticLodLinked = true;
+              });
+              entry.visual = created;
+              batch.chunkGroup.add(created);
+              visual = created;
+            }
+          }
+        }
+
+        if (!selected && visual) {
+          batch.chunkGroup.remove(visual);
+          entry.visual = null;
+          visual = null;
+        }
+
+        const useHighDetailVisual = selected && Boolean(visual) && distance >= 90;
+        if (visual) visual.visible = useHighDetailVisual;
 
         for (const source of entry.record.sourceObjects) {
           const decorative = Boolean(source.userData.photorealisticDetailObject);
+          source.userData.photorealisticLodLinked = Boolean(selected && visual);
           source.visible = !useHighDetailVisual && (!decorative || showDetails);
         }
       }
@@ -2828,7 +3413,7 @@ export class AtlasEngine {
   }
 
   private attachPhotorealisticHotelRoom(): void {
-    if (!this.activeInterior || this.activeInterior.layout.templateId !== 'residential') return;
+    if (!this.activeInterior || !['hotel', 'residential'].includes(this.activeInterior.layout.templateId)) return;
     if (!this.highDetailHotelRoomTemplate || this.activeInteriorHotelVisual) return;
 
     const bed = this.activeInterior.layout.props.find((prop) => prop.kind === 'bed');
@@ -2845,9 +3430,185 @@ export class AtlasEngine {
       mesh.receiveShadow = true;
     });
 
-    const placeholder = this.interiorGroup.getObjectByName('procedural-residential-bed-placeholder');
+    const placeholder = this.interiorGroup.getObjectByName('procedural-hotel-bed-placeholder');
     if (placeholder) placeholder.visible = false;
     this.activeInteriorHotelVisual = visual;
+    this.interiorGroup.add(visual);
+  }
+
+  private attachPhotorealisticHotelLobby(): void {
+    if (!this.activeInterior || this.activeInterior.layout.templateId !== 'hotel') return;
+    if (!this.highDetailHotelLobbyTemplate || this.activeInteriorHotelLobbyVisual) return;
+
+    const layout = this.activeInterior.layout;
+    if (!layout.props.some((prop) => prop.kind === 'reception')) return;
+
+    // The authored lobby set occupies the front public zone. The existing
+    // procedural guest bedroom remains separate at the rear of this room.
+    const visual = this.createNormalizedAssetVisual(this.highDetailHotelLobbyTemplate, 3.45);
+    if (visual.children.length === 0) return;
+    visual.name = 'high-detail-london-hotel-lobby-set';
+    visual.position.set(-0.45, 0, -layout.depth * 0.5 + 3.2);
+    visual.traverse((node) => {
+      const mesh = node as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      mesh.castShadow = !this.isSoftwareGl && this.settings.shadowQuality !== 'off';
+      mesh.receiveShadow = true;
+    });
+
+    const receptionProp = layout.props.find((prop) => prop.kind === 'reception');
+    const placeholder = this.interiorGroup.getObjectByName('procedural-hotel-reception-placeholder');
+    // Keep the authored prop and its physical evidence visible when a mission
+    // clue is attached to the hotel ledger/reception surface.
+    if (placeholder && !receptionProp?.investigationClueId) placeholder.visible = false;
+    this.activeInteriorHotelLobbyVisual = visual;
+    this.interiorGroup.add(visual);
+  }
+
+  private attachPhotorealisticRestaurantDining(): void {
+    if (!this.activeInterior || this.activeInterior.layout.templateId !== 'restaurant') return;
+    if (!this.highDetailRestaurantDiningTemplate || this.activeInteriorRestaurantVisual) return;
+
+    const visual = this.createNormalizedAssetVisual(this.highDetailRestaurantDiningTemplate, 7.9, true);
+    if (visual.children.length === 0) return;
+    visual.name = 'high-detail-london-restaurant-dining-set';
+    visual.position.set(0, 0, 0);
+    visual.traverse((node) => {
+      const mesh = node as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      mesh.castShadow = !this.isSoftwareGl && this.settings.shadowQuality !== 'off';
+      mesh.receiveShadow = true;
+    });
+
+    // Replace the four generic table clusters only when the authored PBR set
+    // has loaded. The host desk, back counter, room shell and NPCs remain intact.
+    for (const child of this.interiorGroup.children) {
+      if (child.name.startsWith('procedural-restaurant-dining-placeholder-')) {
+        child.visible = false;
+      }
+    }
+    this.activeInteriorRestaurantVisual = visual;
+    this.interiorGroup.add(visual);
+  }
+
+  private attachPhotorealisticUndergroundStation(): void {
+    if (!this.activeInterior || this.activeInterior.layout.templateId !== 'underground') return;
+    if (!this.highDetailUndergroundStationTemplate || this.activeInteriorUndergroundVisual) return;
+
+    const visual = this.createNormalizedAssetVisual(this.highDetailUndergroundStationTemplate, 8.4, true);
+    if (visual.children.length === 0) return;
+    visual.name = 'high-detail-london-underground-concourse-set';
+    visual.position.set(0, 0, 0);
+    visual.traverse((node) => {
+      const mesh = node as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      mesh.castShadow = !this.isSoftwareGl && this.settings.shadowQuality !== 'off';
+      mesh.receiveShadow = true;
+    });
+
+    // The elevator and structural pillars stay attached to the interactive
+    // room. Authored concourse furniture replaces only its generic props.
+    const replacedIds = new Set([
+      'u-ticket-hall-counter',
+      'u-information-desk',
+      'u-platform-bench-left',
+      'u-platform-bench-right',
+      'u-route-map',
+      'u-help-point',
+    ]);
+    for (const child of this.interiorGroup.children) {
+      if (replacedIds.has(child.name.replace('interior-prop-', ''))) {
+        child.visible = false;
+      }
+    }
+    this.activeInteriorUndergroundVisual = visual;
+    this.interiorGroup.add(visual);
+  }
+
+  private attachPhotorealisticSafehouseControlWall(): void {
+    if (!this.activeInterior || this.activeInterior.layout.templateId !== 'safehouse') return;
+    if (!this.highDetailSafehouseControlWallTemplate || this.activeInteriorSafehouseVisual) return;
+
+    const layout = this.activeInterior.layout;
+    const storageWall = layout.props.find((prop) => prop.id === 'safe-storage-wall');
+    if (!storageWall) return;
+
+    const visual = this.createNormalizedAssetVisual(this.highDetailSafehouseControlWallTemplate, 8.5, true);
+    if (visual.children.length === 0) return;
+    visual.name = 'high-detail-safehouse-operations-control-wall';
+    visual.position.set(storageWall.x, 0, storageWall.z);
+    visual.rotation.y = 0;
+    visual.traverse((node) => {
+      const mesh = node as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      mesh.castShadow = !this.isSoftwareGl && this.settings.shadowQuality !== 'off';
+      mesh.receiveShadow = true;
+    });
+
+    // The central briefing table and its live investigation clues are kept.
+    const placeholder = this.interiorGroup.getObjectByName('interior-prop-safe-storage-wall');
+    if (placeholder) placeholder.visible = false;
+    this.activeInteriorSafehouseVisual = visual;
+    this.interiorGroup.add(visual);
+  }
+
+  private attachPhotorealisticOfficeInterior(): void {
+    if (!this.activeInterior || this.activeInterior.layout.templateId !== 'office') return;
+    if (!this.highDetailOfficeInteriorTemplate || this.activeInteriorOfficeVisual) return;
+
+    const visual = this.createNormalizedAssetVisual(this.highDetailOfficeInteriorTemplate, 7.85, true);
+    if (visual.children.length === 0) return;
+    visual.name = 'high-detail-london-executive-office-interior';
+    visual.position.set(0, 0, -0.4);
+    visual.traverse((node) => {
+      const mesh = node as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      mesh.castShadow = !this.isSoftwareGl && this.settings.shadowQuality !== 'off';
+      mesh.receiveShadow = true;
+    });
+
+    // Keep the room shell, NPCs and clue-bearing campaign desks intact if
+    // the asset cannot load. Hide only their generic furniture duplicates.
+    const cluePropIds = new Set(
+      this.activeInterior.layout.props
+        .filter((prop) => Boolean(prop.investigationClueId))
+        .map((prop) => prop.id)
+    );
+    for (const child of this.interiorGroup.children) {
+      if (!child.name.startsWith('procedural-office-furniture-placeholder-')) continue;
+      const propId = child.name.replace('procedural-office-furniture-placeholder-', '');
+      // Campaign evidence props keep their physical clue dressing; ordinary
+      // duplicate furniture is replaced by the authored office GLB.
+      if (!cluePropIds.has(propId)) child.visible = false;
+    }
+    this.activeInteriorOfficeVisual = visual;
+    this.interiorGroup.add(visual);
+  }
+
+  private attachPhotorealisticPrivateLounge(): void {
+    if (!this.activeInterior || !['private-lounge', 'casino-lounge'].includes(this.activeInterior.layout.templateId)) return;
+    if (!this.highDetailPrivateLoungeTemplate || this.activeInteriorPrivateLoungeVisual) return;
+
+    const visual = this.createNormalizedAssetVisual(this.highDetailPrivateLoungeTemplate, 8.0, true);
+    if (visual.children.length === 0) return;
+    visual.name = 'high-detail-london-private-members-salon';
+    visual.position.set(0, 0, -0.1);
+    visual.traverse((node) => {
+      const mesh = node as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      mesh.castShadow = !this.isSoftwareGl && this.settings.shadowQuality !== 'off';
+      mesh.receiveShadow = true;
+    });
+
+    // Decorative architectural salon furniture only; no wagering or betting
+    // equipment is created. NPCs and the room's interactive exit remain intact.
+    for (const child of this.interiorGroup.children) {
+      if (child.name.startsWith('procedural-private-lounge-placeholder-') ||
+          child.name.startsWith('casino-lounge-chandelier-')) {
+        child.visible = false;
+      }
+    }
+    this.activeInteriorPrivateLoungeVisual = visual;
     this.interiorGroup.add(visual);
   }
 
@@ -3252,6 +4013,7 @@ export class AtlasEngine {
     this.renderer.toneMappingExposure = atmo.exposure;
 
     this.currentWetness = atmo.wetness;
+    updateStreetPuddles(this.exteriorGroup, this.currentWetness);
     this.currentLampLightIntensity =
       this.settings.lightingQuality === 'low' ? atmo.lampLightIntensity * 0.45 : atmo.lampLightIntensity;
 
@@ -3423,6 +4185,7 @@ export class AtlasEngine {
     // The six-face capture runs only on HIGH/ULTRA and genuinely wet exteriors.
     if (!this.activeInterior) {
       this.materials.updateWater(this.elapsedSec);
+      this.londonEnvironment?.update(dt);
       const atmo = computeAtmosphereState(this.settings.gameTimeMinutes, this.settings.weather);
       this.skyDome.update(atmo, this.elapsedSec, this.camera.position);
       if (this.reflectionProbe && this.reflectionsEnabled && atmo.wetness >= 0.55) {
@@ -3484,6 +4247,8 @@ export class AtlasEngine {
       this.weatherPoints.position.set(this.player.x, 0, this.player.z);
     }
 
+    if (this.activeInterior) updateInteriorElevators(this.interiorGroup, dt);
+
     // Steam vents become visible in damp/cold conditions; each streamed street
     // batch owns its own bounded particle pool and naturally pauses when unloaded.
     const hourForSteam = ((this.settings.gameTimeMinutes % 1440) + 1440) % 1440;
@@ -3496,12 +4261,12 @@ export class AtlasEngine {
     const steamIntensity =
       !this.activeInterior && this.settings.weatherEffectsEnabled && coldStreetAtmosphere ? 0.9 : 0;
     for (const batch of this.streetVisualBatches) {
-      if (!batch.steam) continue;
       if (!batch.chunkGroup.parent) {
-        batch.steam.points.visible = false;
+        if (batch.steam) batch.steam.points.visible = false;
         continue;
       }
-      updateStreetSteam(batch.steam, dt, steamIntensity);
+      updateStreetTrafficSignals(batch.streetGroup, this.elapsedSec);
+      if (batch.steam) updateStreetSteam(batch.steam, dt, steamIntensity);
     }
 
     this.smokeSourceAccum += dt;
@@ -4018,30 +4783,41 @@ export class AtlasEngine {
           detail: 'Return to street',
         };
       } else {
-        const clueProp = findNearbyInvestigationClue(
-          this.activeInterior.layout,
-          this.player.x,
-          this.player.z
-        );
-        if (clueProp?.investigationClueId) {
+        const nearbyElevator = findNearestInteriorElevator(this.interiorGroup, this.player.x, this.player.z);
+        if (nearbyElevator) {
+          const open = Boolean(nearbyElevator.userData.elevatorOpen);
           found = {
-            id: clueProp.id,
-            type: 'prop',
-            clueId: clueProp.investigationClueId,
-            label: clueProp.investigationClueLabel ?? 'Inspect evidence',
-            detail: 'Examine the object and record its clue',
+            id: `elevator-${nearbyElevator.uuid}`,
+            type: 'elevator',
+            label: open ? 'Close elevator doors' : 'Open elevator doors',
+            detail: 'Use the lift call panel · single-floor interior',
           };
         } else {
-          for (const npc of this.interiorNpcs) {
-            if (Math.hypot(this.player.x - npc.x, this.player.z - npc.z) < 3.2) {
-              found = {
-                id: npc.id,
-                type: 'npc',
-                npcId: npc.id,
-                label: `Speak with ${npc.name}`,
-                detail: npc.role,
-              };
-              break;
+          const clueProp = findNearbyInvestigationClue(
+            this.activeInterior.layout,
+            this.player.x,
+            this.player.z
+          );
+          if (clueProp?.investigationClueId) {
+            found = {
+              id: clueProp.id,
+              type: 'prop',
+              clueId: clueProp.investigationClueId,
+              label: clueProp.investigationClueLabel ?? 'Inspect evidence',
+              detail: 'Examine the object and record its clue',
+            };
+          } else {
+            for (const npc of this.interiorNpcs) {
+              if (Math.hypot(this.player.x - npc.x, this.player.z - npc.z) < 3.2) {
+                found = {
+                  id: npc.id,
+                  type: 'npc',
+                  npcId: npc.id,
+                  label: `Speak with ${npc.name}`,
+                  detail: npc.role,
+                };
+                break;
+              }
             }
           }
         }
@@ -4247,6 +5023,8 @@ export class AtlasEngine {
     canvas.removeEventListener('webglcontextrestored', this.handleContextRestored);
     this.clearCharacterAnimationRuntimes();
     disposeHumanRig(this.playerRig);
+    this.londonEnvironment?.dispose();
+    this.londonEnvironment = null;
     this.disposeGroupChildren(this.exteriorGroup);
     this.clearAllVehicleRigs();
     this.vehicleRegistry.clear();

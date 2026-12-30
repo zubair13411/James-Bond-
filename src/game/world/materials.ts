@@ -35,7 +35,9 @@ export interface WorldMaterialLibrary {
   grass: THREE.MeshStandardMaterial;
   soil: THREE.MeshStandardMaterial;
   rock: THREE.MeshStandardMaterial;
+  concrete: THREE.MeshStandardMaterial;
   wood: THREE.MeshStandardMaterial;
+  fabric: THREE.MeshPhysicalMaterial;
   water: THREE.MeshPhysicalMaterial;
   // Vegetation & street furniture
   bark: THREE.MeshStandardMaterial;
@@ -689,6 +691,35 @@ function buildSimpleNoiseSet(
   };
 }
 
+function buildFabricSet(size: number, anisotropy: number) {
+  const [albedoC, aCtx] = makeCanvas(size);
+  const image = aCtx.createImageData(size, size);
+  const height = new Float32Array(size * size);
+  const rand = mulberry32(0xF4B1C);
+
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const warp = Math.sin((x / size) * Math.PI * 2 * 42);
+      const weft = Math.sin((y / size) * Math.PI * 2 * 38);
+      const crossing = Math.abs(warp * weft);
+      const lint = (rand() - 0.5) * 8;
+      const thread = (warp + weft) * 2.6 + crossing * 4.4 + lint;
+      const p = (y * size + x) * 4;
+      const base = [91, 89, 84];
+      image.data[p] = Math.max(0, Math.min(255, Math.round(base[0] + thread)));
+      image.data[p + 1] = Math.max(0, Math.min(255, Math.round(base[1] + thread * 0.96)));
+      image.data[p + 2] = Math.max(0, Math.min(255, Math.round(base[2] + thread * 0.9)));
+      image.data[p + 3] = 255;
+      height[y * size + x] = 0.5 + (thread / 160);
+    }
+  }
+  aCtx.putImageData(image, 0, 0);
+  return {
+    albedo: finalizeColorTexture(albedoC, anisotropy, 6, 6),
+    normal: createNormalTextureFromHeight(height, size, 1.65, 6, 6),
+  };
+}
+
 function buildWaterNormalTexture(size: number): THREE.DataTexture {
   const height = new Float32Array(size * size);
   for (let y = 0; y < size; y++) {
@@ -795,6 +826,7 @@ export function createWorldMaterialLibrary(
   const soilTex = buildSimpleNoiseSet(detailTextureSize, [74, 60, 48], 22, 709, maxAniso, 8);
   const rockTex = buildSimpleNoiseSet(detailTextureSize, [92, 92, 90], 28, 719, maxAniso, 5);
   const woodTex = buildSimpleNoiseSet(detailTextureSize, [88, 66, 46], 20, 727, maxAniso, 4);
+  const fabricTex = buildFabricSet(detailTextureSize, maxAniso);
   const slateTex = buildSimpleNoiseSet(detailTextureSize, [52, 56, 62], 18, 733, maxAniso, 4);
   const waterNormal = buildWaterNormalTexture(detailTextureSize);
   const contactShadow = buildContactShadowTexture();
@@ -968,7 +1000,26 @@ export function createWorldMaterialLibrary(
   });
   const soil = new THREE.MeshStandardMaterial({ map: soilTex.albedo, normalMap: soilTex.normal, roughness: 0.96 });
   const rock = new THREE.MeshStandardMaterial({ map: rockTex.albedo, normalMap: rockTex.normal, roughness: 0.92 });
+  const concrete = new THREE.MeshStandardMaterial({
+    map: rockTex.albedo,
+    normalMap: rockTex.normal,
+    normalScale: new THREE.Vector2(0.58, 0.58),
+    roughness: 0.93,
+    metalness: 0.015,
+    color: 0xb4b5b1,
+  });
   const wood = new THREE.MeshStandardMaterial({ map: woodTex.albedo, normalMap: woodTex.normal, roughness: 0.76 });
+  const fabric = new THREE.MeshPhysicalMaterial({
+    map: fabricTex.albedo,
+    normalMap: fabricTex.normal,
+    normalScale: new THREE.Vector2(0.32, 0.32),
+    color: 0xc0b9ae,
+    roughness: 0.92,
+    metalness: 0,
+    sheen: 0.26,
+    sheenRoughness: 0.96,
+    clearcoat: 0.015,
+  });
   const bark = new THREE.MeshStandardMaterial({ color: 0x3b2f26, roughness: 0.94, metalness: 0.0 });
   const foliageDark = new THREE.MeshStandardMaterial({ color: 0x263a2a, roughness: 0.88, metalness: 0.0 });
   const foliageMid = new THREE.MeshStandardMaterial({ color: 0x334d34, roughness: 0.85, metalness: 0.0 });
@@ -998,6 +1049,7 @@ export function createWorldMaterialLibrary(
     soilTex.albedo,
     rockTex.albedo,
     woodTex.albedo,
+    fabricTex.albedo,
     slateTex.albedo,
   ];
   const allDataTextures: THREE.Texture[] = [
@@ -1024,6 +1076,7 @@ export function createWorldMaterialLibrary(
     soilTex.normal,
     rockTex.normal,
     woodTex.normal,
+    fabricTex.normal,
     slateTex.normal,
     waterNormal,
     contactShadow,
@@ -1053,7 +1106,9 @@ export function createWorldMaterialLibrary(
     grass,
     soil,
     rock,
+    concrete,
     wood,
+    fabric,
     water,
     bark,
     foliageDark,
@@ -1089,7 +1144,9 @@ export function createWorldMaterialLibrary(
     grass,
     soil,
     rock,
+    concrete,
     wood,
+    fabric,
     water,
     bark,
     foliageDark,

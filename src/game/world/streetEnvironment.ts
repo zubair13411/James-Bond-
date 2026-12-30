@@ -26,6 +26,41 @@ export interface StreetEnvironmentResult {
   steamSystem: StreetSteamSystem | null;
 }
 
+function createStreetNameTexture(name: string, districtName = ''): THREE.CanvasTexture | null {
+  if (typeof document === 'undefined') return null;
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 128;
+  const context = canvas.getContext('2d');
+  if (!context) return null;
+
+  context.fillStyle = '#173b5b';
+  context.fillRect(0, 0, canvas.width, canvas.height);
+  context.strokeStyle = '#f4f1e8';
+  context.lineWidth = 7;
+  context.strokeRect(7, 7, canvas.width - 14, canvas.height - 14);
+  const streetName = name.trim().toUpperCase().slice(0, 34) || 'LONDON STREET';
+  context.textAlign = 'center';
+  context.textBaseline = 'middle';
+  context.fillStyle = '#fffdf6';
+  context.font = '600 39px Arial, sans-serif';
+  context.fillText(streetName, 256, districtName ? 51 : 64, 466);
+  if (districtName) {
+    context.fillStyle = '#dce7ed';
+    context.font = '500 17px Arial, sans-serif';
+    context.fillText(districtName.toUpperCase().slice(0, 46), 256, 96, 464);
+  }
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.anisotropy = 8;
+  texture.minFilter = THREE.LinearMipmapLinearFilter;
+  texture.magFilter = THREE.LinearFilter;
+  texture.generateMipmaps = true;
+  texture.needsUpdate = true;
+  return texture;
+}
+
 function buildRibbonGeometry(
   points: Array<[number, number]>,
   width: number,
@@ -201,6 +236,47 @@ export function updateStreetSteam(system: StreetSteamSystem, deltaSeconds: numbe
   (system.points.geometry.attributes.aSize as THREE.BufferAttribute).needsUpdate = true;
 }
 
+export function updateStreetTrafficSignals(root: THREE.Object3D, elapsedSeconds: number): void {
+  const elapsed = Number.isFinite(elapsedSeconds) ? Math.max(0, elapsedSeconds) : 0;
+  root.traverse((node) => {
+    if (!node.userData.crossingSignal) return;
+    const offset = Number(node.userData.phaseOffsetSeconds ?? 0);
+    const phase = ((elapsed + offset) % 30 + 30) % 30;
+    const redActive = phase < 16;
+    const greenActive = phase >= 16 && phase < 28;
+    const amberActive = phase >= 14 && phase < 16 || phase >= 28;
+    node.traverse((child) => {
+      const color = child.userData.signalColor as 'red' | 'amber' | 'green' | undefined;
+      if (!color) return;
+      const material = (child as THREE.Mesh).material as THREE.MeshStandardMaterial;
+      if (!material?.isMaterial || !('emissiveIntensity' in material)) return;
+      const active =
+        color === 'red' ? redActive :
+        color === 'amber' ? amberActive :
+        greenActive;
+      material.emissiveIntensity = active
+        ? Number(child.userData.activeEmissiveIntensity ?? 0.7)
+        : Number(child.userData.inactiveEmissiveIntensity ?? 0.035);
+    });
+  });
+}
+
+export function updateStreetPuddles(root: THREE.Object3D, wetness: number): void {
+  const strength = THREE.MathUtils.clamp(Number.isFinite(wetness) ? wetness : 0, 0, 1);
+  root.traverse((node) => {
+    const mesh = node as THREE.Mesh;
+    if (!mesh.isMesh || !mesh.userData.streetPuddle) return;
+    const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+    mesh.visible = strength > 0.08;
+    for (const material of materials) {
+      if (!material.userData.streetPuddle) continue;
+      const maxOpacity = Number(material.userData.maxWetOpacity ?? 0.52);
+      material.opacity = maxOpacity * Math.pow(strength, 1.18);
+      material.visible = mesh.visible;
+    }
+  });
+}
+
 export function buildStreetEnvironmentForChunk(
   roads: OsmRoad[],
   buildings: OsmBuilding[],
@@ -218,7 +294,10 @@ export function buildStreetEnvironmentForChunk(
   const bollardPlacements: Array<{ x: number; z: number }> = [];
   const benchPlacements: Array<{ x: number; z: number; yaw: number }> = [];
   const treePlacements: Array<{ x: number; z: number; scale: number; tint: number; species: CityTreeSpecies }> = [];
-  const busStopPlacements: Array<{ x: number; z: number; yaw: number }> = [];
+  const busStopPlacements: Array<{ x: number; z: number; yaw: number; roadName: string | null }> = [];
+  const trafficLightPlacements: Array<{ x: number; z: number; yaw: number }> = [];
+  const streetSignPlacements: Array<{ x: number; z: number; yaw: number; name: string }> = [];
+  const puddlePlacements: Array<{ x: number; z: number; yaw: number; scale: number; seed: number }> = [];
   const steamEmitterPositions: THREE.Vector3[] = [];
   const steamVentMatrices: THREE.Matrix4[] = [];
   const dashMatrices: THREE.Matrix4[] = [];
@@ -258,6 +337,32 @@ export function buildStreetEnvironmentForChunk(
       road.highway === 'pedestrian';
     const isMajor =
       road.highway === 'primary' || road.highway === 'secondary' || road.highway === 'trunk' || road.highway === 'tertiary';
+
+    // Rainwater collects in shallow, irregular depressions on wider
+    // streets. The meshes are always streamed with the road and their
+    // opacity is driven by the active weather state below.
+    if (!isFoot && isMajor && road.width >= 6 && puddlePlacements.length < 24) {
+      for (const fraction of [0.28, 0.7]) {
+        if (puddlePlacements.length >= 24) break;
+        const a = road.points[0];
+        const b = road.points[road.points.length - 1];
+        const dx = b[0] - a[0];
+        const dz = b[1] - a[1];
+        const len = Math.hypot(dx, dz);
+        if (len < 36 || Math.abs(a[0]) > 190 || Math.abs(a[1]) > 190) continue;
+        const yaw = Math.atan2(dx, dz);
+        const nx = -dz / len;
+        const nz = dx / len;
+        const side = fraction > 0.5 ? -1 : 1;
+        puddlePlacements.push({
+          x: a[0] + dx * fraction + nx * side * road.width * 0.18,
+          z: a[1] + dz * fraction + nz * side * road.width * 0.18,
+          yaw,
+          scale: 0.82 + ((road.osmId + Math.round(fraction * 100)) % 7) * 0.065,
+          seed: road.osmId + Math.round(fraction * 1000),
+        });
+      }
+    }
 
     // Road surface ribbon
     const roadGeo = buildRibbonGeometry(road.points, road.width, isFoot ? 0.08 : 0.05);
@@ -317,6 +422,19 @@ export function buildStreetEnvironmentForChunk(
             _m.compose(_p, _q, _s);
             dashMatrices.push(_m.clone());
           }
+
+          // A signal pair belongs to the actual marked crossing, not every
+          // arbitrary road vertex. Cap density to keep city chunks GPU-safe.
+          if (trafficLightPlacements.length < 16) {
+            const signalOffset = road.width * 0.5 + 1.0;
+            for (const side of [-1, 1]) {
+              const tx = cx + nx * signalOffset * side;
+              const tz = cz + nz * signalOffset * side;
+              if (!findCollidingBuilding(tx, tz, 0.55, buildings)) {
+                trafficLightPlacements.push({ x: tx, z: tz, yaw: yaw + (side > 0 ? Math.PI : 0) });
+              }
+            }
+          }
         }
 
         // Streetlamps, bollards, benches & bus stops deterministically along road edges
@@ -357,7 +475,16 @@ export function buildStreetEnvironmentForChunk(
             const sx = ax + dx * 0.38 + nx * side;
             const sz = az + dz * 0.38 + nz * side;
             if (!findCollidingBuilding(sx, sz, 1.8, buildings)) {
-              busStopPlacements.push({ x: sx, z: sz, yaw });
+              busStopPlacements.push({ x: sx, z: sz, yaw, roadName: road.name });
+            }
+          }
+
+          if (isMajor && road.name && streetSignPlacements.length < 24 && len > 24 && i === 0) {
+            const side = -1 * (road.width * 0.5 + 1.25);
+            const sx = ax + dx * 0.24 + nx * side;
+            const sz = az + dz * 0.24 + nz * side;
+            if (!findCollidingBuilding(sx, sz, 0.55, buildings)) {
+              streetSignPlacements.push({ x: sx, z: sz, yaw, name: road.name });
             }
           }
 
@@ -497,6 +624,144 @@ export function buildStreetEnvironmentForChunk(
     }
   }
 
+  // Irregular shallow water surfaces use the shared water normal map but
+  // their own per-chunk physical materials so weather can control opacity.
+  for (const [index, placement] of puddlePlacements.entries()) {
+    const shape = new THREE.Shape();
+    const vertexCount = 11;
+    for (let vertex = 0; vertex < vertexCount; vertex++) {
+      const angle = (vertex / vertexCount) * Math.PI * 2;
+      const noise = 0.78 + (((placement.seed + vertex * 37) >>> 0) % 23) / 100;
+      const x = Math.cos(angle) * 1.25 * placement.scale * noise;
+      const y = Math.sin(angle) * 0.48 * placement.scale * noise;
+      if (vertex === 0) shape.moveTo(x, y);
+      else shape.lineTo(x, y);
+    }
+    shape.closePath();
+    const geometry = new THREE.ShapeGeometry(shape, 2);
+    geometry.rotateX(-Math.PI / 2);
+    geometry.computeVertexNormals();
+    const material = materials.water.clone();
+    material.color.setHex(0x657783);
+    material.roughness = 0.12;
+    material.metalness = 0.08;
+    material.clearcoat = 1;
+    material.clearcoatRoughness = 0.035;
+    material.transparent = true;
+    material.opacity = 0;
+    material.depthWrite = false;
+    material.userData.streetPuddle = true;
+    material.userData.maxWetOpacity = 0.52;
+    const puddle = new THREE.Mesh(geometry, material);
+    puddle.name = `road-puddle-${index + 1}`;
+    puddle.position.set(placement.x, 0.064, placement.z);
+    puddle.rotation.y = placement.yaw;
+    puddle.renderOrder = 2;
+    puddle.visible = false;
+    puddle.userData.streetPuddle = true;
+    puddle.castShadow = false;
+    puddle.receiveShadow = true;
+    group.add(puddle);
+    detailObjects.push(puddle);
+  }
+
+  // UK-style traffic signals: dark cast-iron mast, signal head and three
+  // emissive lenses. These are placed only at generated zebra crossings.
+  if (trafficLightPlacements.length > 0) {
+    const poleGeometry = new THREE.CylinderGeometry(0.075, 0.105, 4.0, 10);
+    const armGeometry = new THREE.CylinderGeometry(0.045, 0.045, 1.05, 8);
+    const housingGeometry = new THREE.BoxGeometry(0.34, 1.06, 0.3);
+    const poleMaterial = materials.ironMetal;
+    const redLens = new THREE.MeshStandardMaterial({
+      color: 0x641b1c, emissive: 0xff2424, emissiveIntensity: 0.72, roughness: 0.24,
+    });
+    const amberLens = new THREE.MeshStandardMaterial({
+      color: 0x6e4b13, emissive: 0xffb52a, emissiveIntensity: 0.42, roughness: 0.24,
+    });
+    const greenLens = new THREE.MeshStandardMaterial({
+      color: 0x16472a, emissive: 0x22cf68, emissiveIntensity: 0.12, roughness: 0.24,
+    });
+    for (let index = 0; index < trafficLightPlacements.length; index++) {
+      const placement = trafficLightPlacements[index];
+      const signal = new THREE.Group();
+      signal.name = `traffic-signal-${index + 1}`;
+      signal.position.set(placement.x, 0, placement.z);
+      signal.rotation.y = placement.yaw;
+      const base = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.28, 0.14, 12), poleMaterial);
+      base.position.y = 0.07;
+      const pole = new THREE.Mesh(poleGeometry, poleMaterial);
+      pole.position.y = 2.0;
+      const arm = new THREE.Mesh(armGeometry, poleMaterial);
+      arm.rotation.z = Math.PI * 0.5;
+      arm.position.set(-0.37, 3.72, 0);
+      const housing = new THREE.Mesh(housingGeometry, poleMaterial);
+      housing.position.set(-0.85, 3.48, 0);
+      signal.add(base, pole, arm, housing);
+
+      const signalLenses: Array<{ color: 'red' | 'amber' | 'green'; material: THREE.Material }> = [
+        { color: 'red', material: redLens },
+        { color: 'amber', material: amberLens },
+        { color: 'green', material: greenLens },
+      ];
+      for (const [lensIndex, descriptor] of signalLenses.entries()) {
+        const lens = new THREE.Mesh(new THREE.SphereGeometry(0.105, 12, 10), descriptor.material);
+        lens.name = `traffic-signal-lens-${descriptor.color}`;
+        lens.userData.signalColor = descriptor.color;
+        lens.userData.activeEmissiveIntensity =
+          descriptor.color === 'red' ? 0.82 : descriptor.color === 'amber' ? 0.68 : 0.72;
+        lens.userData.inactiveEmissiveIntensity = 0.035;
+        lens.position.set(-0.85, 3.84 - lensIndex * 0.34, 0.164);
+        signal.add(lens);
+      }
+      signal.userData.crossingSignal = true;
+      signal.userData.phaseOffsetSeconds = (index * 7.5) % 30;
+      signal.traverse((object) => {
+        const mesh = object as THREE.Mesh;
+        if (mesh.isMesh) {
+          mesh.castShadow = options.castShadows;
+          mesh.receiveShadow = true;
+        }
+      });
+      group.add(signal);
+      detailObjects.push(signal);
+      signal.userData.crossingSignal = true;
+    }
+    // Lens geometries and local materials are unique to this chunk's signals;
+    // chunk disposal owns them through the group traversal.
+  }
+
+  // Blue-and-white London street-name plates attached to compact iron posts.
+  for (const [index, sign] of streetSignPlacements.entries()) {
+    const post = new THREE.Group();
+    post.name = `street-name-sign-${index + 1}`;
+    post.position.set(sign.x, 0, sign.z);
+    post.rotation.y = sign.yaw;
+    const plate = new THREE.Mesh(new THREE.BoxGeometry(1.65, 0.46, 0.09), materials.ironMetal);
+    plate.position.set(0, 3.12, 0);
+    const nameTexture = createStreetNameTexture(sign.name, options.cityName ?? 'Westminster');
+    const faceMaterial = nameTexture
+      ? new THREE.MeshBasicMaterial({ map: nameTexture, color: 0xffffff, toneMapped: false })
+      : materials.modernGlass;
+    const face = new THREE.Mesh(new THREE.BoxGeometry(1.53, 0.34, 0.025), faceMaterial);
+    face.position.set(0, 3.12, 0.058);
+    face.userData.streetName = sign.name;
+    const topRule = new THREE.Mesh(new THREE.BoxGeometry(1.38, 0.025, 0.012), materials.brassAccent);
+    topRule.position.set(0, 3.27, 0.08);
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.075, 3.0, 8), materials.ironMetal);
+    pole.position.y = 1.48;
+    post.add(plate, face, topRule, pole);
+    post.userData.streetName = sign.name;
+    post.traverse((object) => {
+      const mesh = object as THREE.Mesh;
+      if (mesh.isMesh) {
+        mesh.castShadow = options.castShadows;
+        mesh.receiveShadow = true;
+      }
+    });
+    group.add(post);
+    detailObjects.push(post);
+  }
+
   // Instanced cast-iron bollards
   if (bollardPlacements.length > 0) {
     const bolMats: THREE.Matrix4[] = [];
@@ -547,6 +812,8 @@ export function buildStreetEnvironmentForChunk(
   // Composite bus stop shelters along major roads
   for (const bs of busStopPlacements) {
     const shelter = new THREE.Group();
+    shelter.name = 'bus-stop-shelter';
+    shelter.userData.servedRoadName = bs.roadName;
     shelter.position.set(bs.x, 0, bs.z);
     shelter.rotation.y = bs.yaw;
 
