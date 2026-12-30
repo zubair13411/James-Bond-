@@ -196,11 +196,10 @@ if [[ "$EMIT_CHUNKS" == "1" ]]; then
 fi
 if [[ "$EMIT_RUNTIME_CHUNKS" == "1" ]]; then
   CHUNK_ARGS+=(--emit-runtime-chunks)
-  if [[ "$SOURCE_VERIFIED" == "1" ]]; then
-    CHUNK_ARGS+=(--coverage-complete)
-  else
-    echo "Coverage state remains PARTIAL: official source checksum was not verified."
-  fi
+  # A matching Geofabrik checksum proves source-file identity, not that every
+  # country feature was retained and spatially assigned. Keep coverageComplete
+  # false until an independent boundary/feature reconciliation audit passes.
+  echo "Coverage state remains PARTIAL: source checksum is verified, but geometric coverage reconciliation is not implemented."
 fi
 
 if command -v tsx >/dev/null 2>&1 && [[ -f "${SCRIPT_DIR}/build-gameplay-chunks.ts" ]]; then
