@@ -12,7 +12,7 @@
  *     --out /data/out/england \
  *     --version v1 \
  *     --pmtiles /data/out/england/pmtiles/england-v1.pmtiles \
- *     [--emit-chunks] [--max-chunks 500]
+ *     [--emit-chunks] [--emit-runtime-chunks] [--max-open-files 64]
  */
 
 import fs from 'node:fs';
@@ -189,9 +189,43 @@ export async function processCanonicalGeoJsonSeq(opts: {
   let skippedLines = 0;
 
   const chunkMap = new Map<string, ChunkStatsEntry>();
-  const openStreams = new Map<string, fs.WriteStream>();
-  const runtimeBuckets = new Map<string, { gridX: number; gridY: number; features: RawIngestionFeature[] }>();
-  const maxChunks = opts.maxChunks ?? 500;
+  // A bounded LRU of open file descriptors lets national processing emit every
+  // populated chunk without retaining every feature or opening thousands of files.
+  const maxOpenFiles = Math.max(1, Math.floor(opts.maxChunks ?? 64));
+  const spoolDir = opts.emitChunks ? chunksDir : path.join(opts.outDir, '.runtime-source');
+  if (opts.emitChunks || opts.emitRuntimeChunks) {
+    fs.rmSync(spoolDir, { recursive: true, force: true });
+    fs.mkdirSync(spoolDir, { recursive: true });
+  }
+  const openFiles = new Map<string, { fd: number; lastUsed: number }>();
+  let fileUseClock = 0;
+
+  const appendChunkRecord = (chunkId: string, record: RawIngestionFeature): void => {
+    const line = JSON.stringify(record) + '\\n';
+    let handle = openFiles.get(chunkId);
+    if (!handle) {
+      if (openFiles.size >= maxOpenFiles) {
+        let oldestKey: string | undefined;
+        let oldestUse = Number.POSITIVE_INFINITY;
+        for (const [key, value] of openFiles) {
+          if (value.lastUsed < oldestUse) {
+            oldestKey = key;
+            oldestUse = value.lastUsed;
+          }
+        }
+        if (oldestKey) {
+          const oldest = openFiles.get(oldestKey);
+          if (oldest) fs.closeSync(oldest.fd);
+          openFiles.delete(oldestKey);
+        }
+      }
+      const fd = fs.openSync(path.join(spoolDir, `${chunkId}.ndjson`), 'a');
+      handle = { fd, lastUsed: 0 };
+      openFiles.set(chunkId, handle);
+    }
+    handle.lastUsed = ++fileUseClock;
+    fs.writeSync(handle.fd, line);
+  };
 
   const rl = readline.createInterface({
     input: fs.createReadStream(opts.inputPath, { encoding: 'utf8' }),
@@ -230,72 +264,60 @@ export async function processCanonicalGeoJsonSeq(opts: {
     entry[parsed.category]++;
     entry.total++;
 
-    if (opts.emitChunks) {
-      let ws = openStreams.get(ck.id);
-      if (!ws && openStreams.size < maxChunks) {
-        const chunkFile = path.join(chunksDir, `${ck.id}.ndjson`);
-        ws = fs.createWriteStream(chunkFile, { flags: 'a' });
-        openStreams.set(ck.id, ws);
-      }
-      if (ws) {
-        ws.write(
-          JSON.stringify({
-            id: parsed.stableKey,
-            osmId: parsed.osmId,
-            osmType: parsed.osmType,
-            category: parsed.category,
-            name: parsed.name,
-            lat: parsed.lat,
-            lon: parsed.lon,
-            geometry: parsed.geometry,
-          }) + '\n'
-        );
-      }
-    }
-    if (opts.emitRuntimeChunks) {
-      let bucket = runtimeBuckets.get(ck.id);
-      if (!bucket && runtimeBuckets.size < maxChunks) {
-        bucket = { gridX: ck.gridX, gridY: ck.gridY, features: [] };
-        runtimeBuckets.set(ck.id, bucket);
-      }
-      if (bucket) {
-        bucket.features.push({
-          id: parsed.stableKey,
-          osmId: parsed.osmId,
-          osmType: parsed.osmType,
-          category: parsed.category,
-          name: parsed.name,
-          tags: parsed.tags,
-          geometry: parsed.geometry,
-        });
-      }
+    if (opts.emitChunks || opts.emitRuntimeChunks) {
+      appendChunkRecord(ck.id, {
+        id: parsed.stableKey,
+        osmId: parsed.osmId,
+        osmType: parsed.osmType,
+        category: parsed.category,
+        name: parsed.name,
+        tags: parsed.tags,
+        geometry: parsed.geometry,
+      });
     }
   }
 
-  for (const ws of openStreams.values()) {
-    await new Promise<void>((resolve) => ws.end(() => resolve()));
-  }
+  for (const handle of openFiles.values()) fs.closeSync(handle.fd);
+  openFiles.clear();
 
   let runtimeEmittedCount = 0;
   if (opts.emitRuntimeChunks) {
     const runtimeDir = path.join(opts.outDir, 'runtime_chunks');
+    fs.rmSync(runtimeDir, { recursive: true, force: true });
     fs.mkdirSync(runtimeDir, { recursive: true });
-    for (const [chunkId, bucket] of runtimeBuckets.entries()) {
-      const west = Number((bucket.gridX * CHUNK_GRID_DEG).toFixed(6));
-      const south = Number((bucket.gridY * CHUNK_GRID_DEG).toFixed(6));
+    for (const entry of chunkMap.values()) {
+      const sourcePath = path.join(spoolDir, `${entry.chunkId}.ndjson`);
+      if (!fs.existsSync(sourcePath)) continue;
+      const features: RawIngestionFeature[] = [];
+      const chunkReader = readline.createInterface({
+        input: fs.createReadStream(sourcePath, { encoding: 'utf8' }),
+        crlfDelay: Infinity,
+      });
+      for await (const line of chunkReader) {
+        if (!line.trim()) continue;
+        try {
+          features.push(JSON.parse(line) as RawIngestionFeature);
+        } catch {
+          skippedLines++;
+        }
+      }
+      if (features.length === 0) continue;
+
+      const west = Number((entry.gridX * CHUNK_GRID_DEG).toFixed(6));
+      const south = Number((entry.gridY * CHUNK_GRID_DEG).toFixed(6));
       const converted = convertFeaturesToWorldChunk({
-        chunkId: `${opts.regionId}-${chunkId}`,
+        chunkId: `${opts.regionId}-${entry.chunkId}`,
         regionId: opts.regionId,
         city: opts.regionId === 'england' ? 'England' : 'Scotland',
-        district: chunkId,
-        displayName: `${opts.regionId.toUpperCase()} ${chunkId}`,
+        district: entry.chunkId,
+        displayName: `${opts.regionId.toUpperCase()} ${entry.chunkId}`,
         bounds: {
           south,
           west,
           north: Number((south + CHUNK_GRID_DEG).toFixed(6)),
           east: Number((west + CHUNK_GRID_DEG).toFixed(6)),
         },
-        features: bucket.features,
+        features,
         source: path.basename(opts.inputPath),
         datasetVersion: opts.datasetVersion,
         enforceBoundsOwnership: true,
@@ -308,6 +330,7 @@ export async function processCanonicalGeoJsonSeq(opts: {
         runtimeEmittedCount++;
       }
     }
+    if (!opts.emitChunks) fs.rmSync(spoolDir, { recursive: true, force: true });
   }
 
   const indexPath = path.join(manifestsDir, 'chunk_index.jsonl');
@@ -347,7 +370,7 @@ export async function processCanonicalGeoJsonSeq(opts: {
     chunkGridDeg: CHUNK_GRID_DEG,
     pmtiles: pmtilesMeta,
     sampleChunks: sortedEntries.slice(0, 10),
-    emittedChunkFiles: openStreams.size + runtimeEmittedCount,
+    emittedChunkFiles: (opts.emitChunks ? chunkMap.size : 0) + runtimeEmittedCount,
   };
 
   fs.writeFileSync(path.join(manifestsDir, 'validation_report.json'), JSON.stringify(report, null, 2));
@@ -389,12 +412,13 @@ if (isEntry) {
   const pmtilesPath = getArg(args, '--pmtiles');
   const emitChunks = args.includes('--emit-chunks');
   const emitRuntimeChunks = args.includes('--emit-runtime-chunks');
-  const maxChunksRaw = getArg(args, '--max-chunks');
-  const maxChunks = maxChunksRaw ? Number(maxChunksRaw) : undefined;
+  const emitRuntimeChunks = args.includes('--emit-runtime-chunks');
+  const maxOpenFilesRaw = getArg(args, '--max-open-files') ?? getArg(args, '--max-chunks');
+  const maxChunks = maxOpenFilesRaw ? Number(maxOpenFilesRaw) : undefined;
 
   if ((regionArg !== 'england' && regionArg !== 'scotland') || !inputPath || !outDir) {
     console.error(
-      'Usage: npx tsx scripts/geography/build-gameplay-chunks.ts --region <england|scotland> --input <canonical.geojsonseq> --out <dir> [--version v1] [--pmtiles <file>] [--emit-chunks] [--emit-runtime-chunks] [--max-chunks N]'
+      'Usage: npx tsx scripts/geography/build-gameplay-chunks.ts --region <england|scotland> --input <canonical.geojsonseq> --out <dir> [--version v1] [--pmtiles <file>] [--emit-chunks] [--emit-runtime-chunks] [--max-open-files N]'
     );
     process.exit(1);
   }
