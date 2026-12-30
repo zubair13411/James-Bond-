@@ -13,6 +13,8 @@ INPUT_PBF="${2:?Input .osm.pbf path required}"
 OUT_ROOT="${3:-/data/out}"
 VERSION="${4:-v1}"
 EMIT_CHUNKS="${EMIT_CHUNKS:-0}"
+EMIT_RUNTIME_CHUNKS="${EMIT_RUNTIME_CHUNKS:-1}"
+MAX_OPEN_FILES="${MAX_OPEN_FILES:-64}"
 
 if [[ "$REGION" != "england" && "$REGION" != "scotland" ]]; then
   echo "ERROR: Invalid region '$REGION'. Expected 'england' or 'scotland'." >&2
@@ -93,9 +95,13 @@ CHUNK_ARGS=(
   --out "${OUT_ROOT}/${REGION}"
   --version "$VERSION"
   --pmtiles "$PMTILES_OUT"
+  --max-open-files "$MAX_OPEN_FILES"
 )
 if [[ "$EMIT_CHUNKS" == "1" ]]; then
   CHUNK_ARGS+=(--emit-chunks)
+fi
+if [[ "$EMIT_RUNTIME_CHUNKS" == "1" ]]; then
+  CHUNK_ARGS+=(--emit-runtime-chunks)
 fi
 
 if command -v tsx >/dev/null 2>&1 && [[ -f "${SCRIPT_DIR}/build-gameplay-chunks.ts" ]]; then
