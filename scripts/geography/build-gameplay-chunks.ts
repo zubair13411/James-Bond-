@@ -382,6 +382,7 @@ export async function processCanonicalGeoJsonSeq(opts: {
   for (const handle of openFiles.values()) fs.closeSync(handle.fd);
   openFiles.clear();
 
+  const generatedAt = new Date().toISOString();
   let pmtilesMeta: RegionValidationReport['pmtiles'];
   if (opts.pmtilesPath && fs.existsSync(opts.pmtilesPath)) {
     const stat = fs.statSync(opts.pmtilesPath);
@@ -515,7 +516,7 @@ export async function processCanonicalGeoJsonSeq(opts: {
           r2Key: pmtilesMeta.r2Key,
           sizeBytes: pmtilesMeta.sizeBytes,
           sha256: pmtilesMeta.sha256,
-          sourceTimestamp: opts.osmTimestamp ?? report.generatedAt,
+          sourceTimestamp: opts.osmTimestamp ?? generatedAt,
           minZoom: 4,
           maxZoom: 15,
           vectorLayers: [opts.regionId],
@@ -548,7 +549,7 @@ export async function processCanonicalGeoJsonSeq(opts: {
       },
       chunks: runtimeManifestChunks,
       pmtilesAssets,
-      updatedAt: new Date().toISOString(),
+      updatedAt: generatedAt,
     };
     fs.writeFileSync(
       path.join(manifestsDir, 'region_manifest.json'),
@@ -567,7 +568,7 @@ export async function processCanonicalGeoJsonSeq(opts: {
   const report: RegionValidationReport = {
     regionId: opts.regionId,
     datasetVersion: opts.datasetVersion,
-    generatedAt: new Date().toISOString(),
+    generatedAt,
     sourceFile: opts.inputPath,
     counts: {
       ...counts,
