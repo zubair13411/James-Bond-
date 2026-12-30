@@ -72,3 +72,37 @@ test('runtime conversion emits every populated chunk with a bounded file-handle 
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+test('road ways crossing cell boundaries are emitted into each intersected runtime chunk', async () => {
+  const root = mkdtempSync(path.join(os.tmpdir(), 'atlas-crossing-road-'));
+  try {
+    const input = path.join(root, 'roads.geojsonseq');
+    const output = path.join(root, 'out');
+    writeFileSync(input, JSON.stringify({
+      properties: { '@id': 9001, '@type': 'way', highway: 'primary', name: 'Cross-cell Road' },
+      geometry: {
+        type: 'LineString',
+        coordinates: [[-0.005, 51.5], [0.015, 51.5]],
+      },
+    }) + '\n');
+
+    const report = await processCanonicalGeoJsonSeq({
+      regionId: 'england',
+      inputPath: input,
+      outDir: output,
+      datasetVersion: 'test-road-v1',
+      emitRuntimeChunks: true,
+      maxChunks: 1,
+    });
+
+    const runtimeDir = path.join(output, 'runtime_chunks');
+    const files = readdirSync(runtimeDir).filter((name) => name.endsWith('.json'));
+    assert.equal(report.counts.chunkCount, 3);
+    assert.equal(files.length, 3);
+    const chunks = files.map((name) => JSON.parse(readFileSync(path.join(runtimeDir, name), 'utf8')));
+    assert.ok(chunks.every((chunk) => chunk.roads.length === 1));
+    assert.ok(chunks.every((chunk) => chunk.roads[0].osmId === 9001));
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
