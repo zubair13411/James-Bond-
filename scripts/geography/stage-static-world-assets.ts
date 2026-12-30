@@ -18,6 +18,21 @@ export interface StaticWorldStageOptions {
   maxFileBytes?: number;
 }
 
+export interface GeofabrikSourceVerification {
+  regionId: 'england' | 'scotland';
+  sourceUrl: string;
+  md5Url: string;
+  expectedMd5: string;
+  actualMd5: string;
+  sha256: string;
+  fileSizeBytes: number;
+  osmTimestamp: string | null;
+  md5Verified: boolean;
+  verified: boolean;
+  verifiedAt: string;
+}
+
+
 export interface StaticWorldStageReport {
   outputDirectory: string;
   worldVersion: string;
@@ -28,6 +43,7 @@ export interface StaticWorldStageReport {
   largestChunkBytes: number;
   pmtilesIncluded: false;
   sourceLicence: string;
+  sourcePbfFilesVerified: number;
 }
 
 function sha256File(filePath: string): string {
@@ -44,6 +60,44 @@ function readJson<T>(filePath: string): T {
     throw new Error(`Invalid JSON in ${filePath}: ${error instanceof Error ? error.message : String(error)}`);
   }
   return parsed as T;
+}
+
+function verifyGeofabrikSource(
+  inputRoot: string,
+  regionId: 'england' | 'scotland'
+): { verification: GeofabrikSourceVerification; manifestPath: string } {
+  const sourceManifestPath = path.join(inputRoot, regionId, 'manifests', 'source_verification.json');
+  const md5Path = path.join(inputRoot, regionId, 'manifests', 'source.md5');
+  const sha256Path = path.join(inputRoot, regionId, 'manifests', 'source.sha256');
+  if (!fs.existsSync(sourceManifestPath) || !fs.existsSync(md5Path) || !fs.existsSync(sha256Path)) {
+    throw new Error(`${regionId} is missing source verification JSON or checksum sidecars.`);
+  }
+
+  const verification = readJson<GeofabrikSourceVerification>(sourceManifestPath);
+  const expectedSourceUrl = regionId === 'england'
+    ? 'https://download.geofabrik.de/europe/united-kingdom/england-latest.osm.pbf'
+    : 'https://download.geofabrik.de/europe/united-kingdom/scotland-latest.osm.pbf';
+  const md5Sidecar = fs.readFileSync(md5Path, 'utf8').trim().split(/\\s+/)[0]?.toLowerCase();
+  const shaSidecar = fs.readFileSync(sha256Path, 'utf8').trim().split(/\\s+/)[0]?.toLowerCase();
+
+  if (
+    verification.regionId !== regionId ||
+    verification.sourceUrl !== expectedSourceUrl ||
+    verification.md5Url !== `${expectedSourceUrl}.md5` ||
+    verification.md5Verified !== true ||
+    verification.verified !== true ||
+    !/^[a-f0-9]{32}$/.test(verification.expectedMd5) ||
+    verification.expectedMd5.toLowerCase() !== verification.actualMd5.toLowerCase() ||
+    verification.actualMd5.toLowerCase() !== md5Sidecar ||
+    !/^[a-f0-9]{64}$/i.test(verification.sha256) ||
+    verification.sha256.toLowerCase() !== shaSidecar ||
+    !Number.isSafeInteger(verification.fileSizeBytes) ||
+    verification.fileSizeBytes <= 0
+  ) {
+    throw new Error(`${regionId} source PBF provenance is not a verified official Geofabrik checksum record.`);
+  }
+
+  return { verification, manifestPath: sourceManifestPath };
 }
 
 function safeOutputPath(root: string, relativePath: string): string {
@@ -132,6 +186,7 @@ export function stageStaticWorldAssets(
   let totalBytes = 0;
   let largestChunkBytes = 0;
   let chunkFiles = 0;
+  let sourcePbfFilesVerified = 0;
 
   for (const regionId of ['england', 'scotland'] as const) {
     const regionManifestPath = path.join(inputRoot, regionId, 'manifests', 'region_manifest.json');
@@ -139,9 +194,14 @@ export function stageStaticWorldAssets(
       throw new Error(`Missing ${regionId} region manifest: ${regionManifestPath}`);
     }
 
+    const sourceVerification = verifyGeofabrikSource(inputRoot, regionId);
+    sourcePbfFilesVerified++;
     const regionManifest = readJson<RegionReleaseManifest>(regionManifestPath);
     if (!isValidRegionReleaseManifest(regionManifest) || regionManifest.regionId !== regionId) {
       throw new Error(`${regionId} region manifest failed schema or region validation.`);
+    }
+    if (regionManifest.datasetVersion !== worldManifest.version) {
+      throw new Error(`${regionId} dataset version ${regionManifest.datasetVersion} does not match combined world version ${worldManifest.version}.`);
     }
     if (regionManifest.coverageComplete !== true) {
       throw new Error(`${regionId} coverage is partial; refusing to publish a country-level world release.`);
@@ -205,6 +265,11 @@ export function stageStaticWorldAssets(
     fs.mkdirSync(path.dirname(regionOutPath), { recursive: true });
     fs.writeFileSync(regionOutPath, JSON.stringify(stagedRegion, null, 2));
     totalBytes += fs.statSync(regionOutPath).size;
+
+    const sourceVerificationOut = safeOutputPath(stagingRoot, `regions/${regionId}/source_verification.json`);
+    fs.copyFileSync(sourceVerification.manifestPath, sourceVerificationOut);
+    totalBytes += fs.statSync(sourceVerificationOut).size;
+
     stagedRegions.push(regionId);
 
     const worldRegion = worldManifest.regions[regionId]!;
@@ -221,7 +286,7 @@ export function stageStaticWorldAssets(
     worldRegion.assetKind = 'custom-osm';
   }
 
-  const staticAssetFiles = chunkFiles + stagedRegions.length + 1;
+  const staticAssetFiles = chunkFiles + stagedRegions.length * 2 + 1;
   if (staticAssetFiles > maxAssetFiles) {
     throw new Error(`Static world release needs ${staticAssetFiles} files; configured budget is ${maxAssetFiles}.`);
   }
@@ -269,6 +334,7 @@ export function stageStaticWorldAssets(
     largestChunkBytes,
     pmtilesIncluded: false,
     sourceLicence: worldManifest.sourceLicence,
+    sourcePbfFilesVerified,
   };
   } catch (error) {
     fs.rmSync(stagingRoot, { recursive: true, force: true });
