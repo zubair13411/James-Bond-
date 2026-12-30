@@ -58,17 +58,42 @@ function extractRepresentativeLonLat(geometry: { type: string; coordinates: unkn
       return [first[0], first[1]];
     }
   }
-  if (geometry.type === 'Polygon' || geometry.type === 'MultiLineString') {
+  if (geometry.type === 'Polygon') {
     const ring = c[0];
-    if (Array.isArray(ring) && Array.isArray(ring[0]) && typeof ring[0][0] === 'number' && typeof ring[0][1] === 'number') {
-      return [ring[0][0], ring[0][1]];
-    }
+    if (!Array.isArray(ring)) return null;
+    const points = ring.filter(
+      (point): point is [number, number] =>
+        Array.isArray(point) && typeof point[0] === 'number' && typeof point[1] === 'number'
+    );
+    if (points.length < 3) return null;
+    const sum = points.reduce<[number, number]>(
+      (acc, point) => [acc[0] + point[0], acc[1] + point[1]],
+      [0, 0]
+    );
+    // Match ingestion.ts's outer-ring centroid rule so buildings are written
+    // to the same 0.01-degree cell that later accepts their ownership.
+    return [sum[0] / points.length, sum[1] / points.length];
   }
   if (geometry.type === 'MultiPolygon') {
-    const poly = c[0];
-    const ring = Array.isArray(poly) ? poly[0] : null;
-    if (Array.isArray(ring) && Array.isArray(ring[0]) && typeof ring[0][0] === 'number' && typeof ring[0][1] === 'number') {
-      return [ring[0][0], ring[0][1]];
+    const polygon = c[0];
+    const ring = Array.isArray(polygon) ? polygon[0] : null;
+    if (!Array.isArray(ring)) return null;
+    const points = ring.filter(
+      (point): point is [number, number] =>
+        Array.isArray(point) && typeof point[0] === 'number' && typeof point[1] === 'number'
+    );
+    if (points.length < 3) return null;
+    const sum = points.reduce<[number, number]>(
+      (acc, point) => [acc[0] + point[0], acc[1] + point[1]],
+      [0, 0]
+    );
+    return [sum[0] / points.length, sum[1] / points.length];
+  }
+  if (geometry.type === 'MultiLineString') {
+    const line = c[0];
+    const first = Array.isArray(line) ? line[0] : null;
+    if (Array.isArray(first) && typeof first[0] === 'number' && typeof first[1] === 'number') {
+      return [first[0], first[1]];
     }
   }
   return null;
@@ -411,7 +436,6 @@ if (isEntry) {
   const datasetVersion = getArg(args, '--version') ?? 'v1';
   const pmtilesPath = getArg(args, '--pmtiles');
   const emitChunks = args.includes('--emit-chunks');
-  const emitRuntimeChunks = args.includes('--emit-runtime-chunks');
   const emitRuntimeChunks = args.includes('--emit-runtime-chunks');
   const maxOpenFilesRaw = getArg(args, '--max-open-files') ?? getArg(args, '--max-chunks');
   const maxChunks = maxOpenFilesRaw ? Number(maxOpenFilesRaw) : undefined;
