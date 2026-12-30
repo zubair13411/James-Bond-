@@ -255,7 +255,8 @@ export async function processCanonicalGeoJsonSeq(opts: {
   pmtilesPath?: string;
   emitChunks?: boolean;
   emitRuntimeChunks?: boolean;
-  maxChunks?: number;
+  maxChunks?: number; // Backward-compatible alias for maxOpenFiles.
+  maxOpenFiles?: number;
   coverageComplete?: boolean;
   osmTimestamp?: string;
 }): Promise<RegionValidationReport> {
@@ -278,7 +279,10 @@ export async function processCanonicalGeoJsonSeq(opts: {
   const chunkMap = new Map<string, ChunkStatsEntry>();
   // A bounded LRU of open file descriptors lets national processing emit every
   // populated chunk without retaining every feature or opening thousands of files.
-  const maxOpenFiles = Math.max(1, Math.floor(opts.maxChunks ?? 64));
+  const requestedOpenFiles = opts.maxOpenFiles ?? opts.maxChunks ?? 64;
+  const maxOpenFiles = Number.isFinite(requestedOpenFiles) && requestedOpenFiles > 0
+    ? Math.max(1, Math.floor(requestedOpenFiles))
+    : 64;
   const spoolDir = opts.emitChunks ? chunksDir : path.join(opts.outDir, '.runtime-source');
   if (opts.emitChunks || opts.emitRuntimeChunks) {
     fs.rmSync(spoolDir, { recursive: true, force: true });
@@ -624,7 +628,7 @@ if (isEntry) {
   const coverageComplete = args.includes('--coverage-complete');
   const osmTimestamp = getArg(args, '--osm-timestamp');
   const maxOpenFilesRaw = getArg(args, '--max-open-files') ?? getArg(args, '--max-chunks');
-  const maxChunks = maxOpenFilesRaw ? Number(maxOpenFilesRaw) : undefined;
+  const maxOpenFiles = maxOpenFilesRaw ? Number(maxOpenFilesRaw) : undefined;
 
   if ((regionArg !== 'england' && regionArg !== 'scotland') || !inputPath || !outDir) {
     console.error(
@@ -641,7 +645,7 @@ if (isEntry) {
     pmtilesPath: pmtilesPath ? path.resolve(pmtilesPath) : undefined,
     emitChunks,
     emitRuntimeChunks,
-    maxChunks,
+    maxOpenFiles,
     coverageComplete,
     osmTimestamp,
   })
