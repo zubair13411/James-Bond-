@@ -528,7 +528,7 @@ export async function processCanonicalGeoJsonSeq(opts: {
       worldVersion: opts.datasetVersion,
       regionId: opts.regionId,
       datasetVersion: opts.datasetVersion,
-      sourceTimestamp: opts.osmTimestamp ?? report.generatedAt,
+      sourceTimestamp: opts.osmTimestamp ?? generatedAt,
       sourceLicence: 'ODbL 1.0',
       attribution: '© OpenStreetMap contributors',
       bounds,
