@@ -10,8 +10,9 @@
 # Environment flags:
 #   MIN_RAM_MB   (default: 2048 for single regional extract; benchmarked per region)
 #   MIN_DISK_GB  (default: 10)
-#   EMIT_CHUNKS  (default: 1 for regional jobs, capped by MAX_CHUNKS)
-#   MAX_CHUNKS   (default: 500)
+#   EMIT_CHUNKS         (default: 1; preserves source NDJSON)
+#   EMIT_RUNTIME_CHUNKS (default: 1; writes runtime WorldChunkData JSON)
+#   MAX_OPEN_FILES      (default: 64; file-descriptor budget, not a chunk limit)
 #   FORCE_RERUN  (default: 0 — skips completed jobs whose checksum matches)
 
 set -euo pipefail
