@@ -55,7 +55,13 @@ for(const side of [-1,1]){
  cylinderZ(PALE,0,clockY,frontZ,.4,.1);
  cylinderZ(BRONZE,0,clockY,frontZ+side*.08,4.35,.18);
  cylinderZ(DIAL,0,clockY,frontZ+side*.19,3.98,.1);
- for(let i=0;i<12;i++){const a=i/12*Math.PI*2;box(BRONZE,Math.sin(a)*3.46,clockY+Math.cos(a)*3.46,frontZ+side*.27,.14,.48,.035);}
+ cylinderZ(BRONZE,0,clockY,frontZ+side*.275,3.18,.035,96);
+ for(let i=0;i<60;i++){
+  const a=i/60*Math.PI*2,major=i%5===0;
+  const outer=major?3.64:3.58,inner=major?3.27:3.43;
+  beamXY(BRONZE,Math.sin(a)*outer,clockY+Math.cos(a)*outer,frontZ+side*.29,
+    Math.sin(a)*inner,clockY+Math.cos(a)*inner,major?.105:.045);
+ }
  beamXY(BRONZE,0,clockY,frontZ+side*.28,0,clockY+2.05,0.19);
  beamXY(BRONZE,0,clockY,frontZ+side*.29,Math.sin(Math.PI*.58)*2.55,clockY+Math.cos(Math.PI*.58)*2.55,0.14);
  cylinderZ(BRONZE,0,clockY,frontZ+side*.34,.23,.16,24);
@@ -65,7 +71,13 @@ for(const side of [-1,1]){
  cylinderX(PALE,frontX,clockY,0,.4,.1);
  cylinderX(BRONZE,frontX+side*.08,clockY,0,4.35,.18);
  cylinderX(DIAL,frontX+side*.19,clockY,0,3.98,.1);
- for(let i=0;i<12;i++){const a=i/12*Math.PI*2;box(BRONZE,frontX+side*.27,clockY+Math.cos(a)*3.46,Math.sin(a)*3.46,.035,.48,.14);}
+ cylinderX(BRONZE,frontX+side*.275,clockY,0,3.18,.035,96);
+ for(let i=0;i<60;i++){
+  const a=i/60*Math.PI*2,major=i%5===0;
+  const outer=major?3.64:3.58,inner=major?3.27:3.43;
+  beamYZ(BRONZE,frontX+side*.29,clockY+Math.cos(a)*outer,Math.sin(a)*outer,
+    clockY+Math.cos(a)*inner,Math.sin(a)*inner,major?.105:.045);
+ }
  beamYZ(BRONZE,frontX+side*.28,clockY,0,clockY+2.0,0,0.18);
  beamYZ(BRONZE,frontX+side*.29,clockY,0,clockY+Math.cos(Math.PI*.58)*2.55,Math.sin(Math.PI*.58)*2.55,0.14);
 }
