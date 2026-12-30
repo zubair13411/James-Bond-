@@ -71,7 +71,8 @@ test('keeps mapped road corridors flattened while retaining DEM relief away from
     coordinates: [],
     points: [[0, 50], [100, 50]],
   };
-  const result = buildTerrainForChunk(makeTerrain(), [road], emptyBuildings, new THREE.MeshStandardMaterial(), 8);
+  const sourceMaterial = new THREE.MeshStandardMaterial();
+  const result = buildTerrainForChunk(makeTerrain(), [road], emptyBuildings, sourceMaterial, 8);
   assert.ok(result);
   assert.ok(result.flatVertexCount > 0, 'road corridor should flatten to the gameplay plane');
   assert.ok(result.maxHeightM > 0, 'undeveloped terrain should retain its sampled elevation');
@@ -84,6 +85,9 @@ test('keeps mapped road corridors flattened while retaining DEM relief away from
   assert.ok(flatVertices > 0);
   mesh.geometry.dispose();
   (mesh.material as THREE.Material).dispose();
+  // buildTerrainForChunk clones the caller-owned material for vertex colours.
+  // Dispose the original fixture material separately.
+  sourceMaterial.dispose();
 });
 
 test('rejects malformed, non-finite and undersized DEM grids safely', () => {
