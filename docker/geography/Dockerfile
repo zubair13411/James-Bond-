@@ -33,10 +33,16 @@ RUN git clone --depth 1 https://github.com/felt/tippecanoe.git /tmp/tippecanoe \
     && make -C /tmp/tippecanoe install \
     && rm -rf /tmp/tippecanoe
 
-# Install the official PMTiles CLI for MBTiles conversion and archive verification.
-RUN curl -fsSL https://github.com/protomaps/go-pmtiles/releases/latest/download/go-pmtiles_Linux_x86_64.tar.gz \
-    | tar -xz -C /usr/local/bin pmtiles \
-    && chmod +x /usr/local/bin/pmtiles
+# Install the official, version-pinned PMTiles CLI for MBTiles conversion and archive verification.
+# The release asset includes the version in its filename; the previous unversioned URL returned 404.
+ARG PMTILES_VERSION=1.31.2
+RUN curl --retry 3 --retry-all-errors -fsSL \
+      "https://github.com/protomaps/go-pmtiles/releases/download/v${PMTILES_VERSION}/go-pmtiles_${PMTILES_VERSION}_Linux_x86_64.tar.gz" \
+      -o /tmp/go-pmtiles.tar.gz \
+    && tar -tzf /tmp/go-pmtiles.tar.gz | grep -qx pmtiles \
+    && tar -xzf /tmp/go-pmtiles.tar.gz -C /usr/local/bin pmtiles \
+    && chmod +x /usr/local/bin/pmtiles \
+    && rm -f /tmp/go-pmtiles.tar.gz
 
 WORKDIR /pipeline
 
