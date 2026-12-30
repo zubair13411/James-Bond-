@@ -240,11 +240,14 @@ export function stageStaticWorldAssets(
       if (stat.size <= 0 || stat.size > maxFileBytes) {
         throw new Error(`Chunk ${entry.chunkId} size ${stat.size} is outside the allowed 1..${maxFileBytes} byte range.`);
       }
-      if (entry.sizeBytes !== undefined && entry.sizeBytes !== stat.size) {
-        throw new Error(`Chunk ${entry.chunkId} size mismatch: manifest=${entry.sizeBytes}, file=${stat.size}.`);
+      if (!Number.isSafeInteger(entry.sizeBytes) || entry.sizeBytes !== stat.size) {
+        throw new Error(`Chunk ${entry.chunkId} must declare its exact byte size: manifest=${entry.sizeBytes}, file=${stat.size}.`);
+      }
+      if (typeof entry.sha256 !== 'string' || !/^[a-f0-9]{64}$/i.test(entry.sha256)) {
+        throw new Error(`Chunk ${entry.chunkId} is missing a valid SHA-256 digest.`);
       }
       const actualSha256 = sha256File(sourcePath);
-      if (entry.sha256 && actualSha256.toLowerCase() !== entry.sha256.toLowerCase()) {
+      if (actualSha256.toLowerCase() !== entry.sha256.toLowerCase()) {
         throw new Error(`Chunk ${entry.chunkId} SHA-256 mismatch.`);
       }
 
