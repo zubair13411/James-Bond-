@@ -40,7 +40,7 @@ export function classifyOsmTags(tags: Record<string, unknown>): FeatureCategory 
   if (tags.building) return 'buildings';
   if (tags.highway) return 'roads';
   if (tags.railway) return 'transport';
-  if (tags.waterway || tags.natural || tags.leisure) return 'natural';
+  if (tags.waterway || tags.natural || tags.leisure || tags.landuse) return 'natural';
   if (tags.place) return 'settlements';
   if (tags.amenity || tags.tourism || tags.shop) return 'places';
   return null;
@@ -383,7 +383,9 @@ export async function processCanonicalGeoJsonSeq(opts: {
         datasetVersion: opts.datasetVersion,
         enforceBoundsOwnership: true,
       });
-      if (converted.chunk.counts.buildings > 0 || converted.chunk.counts.roads > 0) {
+      const runtimeCounts = converted.chunk.counts;
+      const runtimeFeatureCount = runtimeCounts.buildings + runtimeCounts.roads + runtimeCounts.railways + runtimeCounts.greenAreas + runtimeCounts.waterAreas + runtimeCounts.pois;
+      if (runtimeFeatureCount > 0) {
         fs.writeFileSync(
           path.join(runtimeDir, `${converted.chunk.chunkId}.json`),
           JSON.stringify(converted.chunk)
