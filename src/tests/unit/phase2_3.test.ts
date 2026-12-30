@@ -322,7 +322,7 @@ test('Worker reads static world manifest and publishes region chunks without an 
   assert.equal(await chunkResponse.text(), chunk);
 
   const missingChunk = await handleWorkerRequest(
-    new Request('https://preview.test/api/world/chunks/${version}/england/chunks/missing.json'),
+    new Request(`https://preview.test/api/world/chunks/${version}/england/chunks/missing.json`),
     env
   );
   assert.equal(missingChunk.status, 404, 'SPA index.html must not be accepted as a JSON world chunk');
