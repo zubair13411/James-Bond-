@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { bindMocapClipsToHumanRig, retarget100StyleBvhClip, retarget100StyleWavingClip } from '../animation/mocapPipeline';
-import { CinematicPostProcessing, DynamicReflectionProbe } from './CinematicRenderPipeline';
+import { CinematicPostProcessing, DynamicReflectionProbe, shouldEnableCinematicPostProcessing } from './CinematicRenderPipeline';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { clone as cloneSkinnedScene } from 'three/addons/utils/SkeletonUtils.js';
 import type {
@@ -364,6 +364,7 @@ export class AtlasEngine {
   private settings: GameSettings;
   private npcProfiles: NpcProfile[];
 
+  private resizeObserver: ResizeObserver | null = null;
   private disposed = false;
   private frameId = 0;
   private lastTimeMs = 0;
@@ -455,9 +456,12 @@ export class AtlasEngine {
     this.renderer.toneMappingExposure = 1.12;
     this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2));
     this.renderer.shadowMap.enabled = !this.isSoftwareGl;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-    this.renderer.setSize(Math.max(1, container.clientWidth), Math.max(1, container.clientHeight));
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
+    this.renderer.domElement.style.display = 'block';
+    this.renderer.domElement.style.width = '100%';
+    this.renderer.domElement.style.height = '100%';
     container.appendChild(this.renderer.domElement);
+    this.handleResize();
 
     this.capabilities = {
       backend: 'webgl2',
@@ -484,7 +488,11 @@ export class AtlasEngine {
     const aspect = Math.max(1, container.clientWidth) / Math.max(1, container.clientHeight);
     this.camera = new THREE.PerspectiveCamera(60, aspect, 0.15, 650);
 
-    if (!this.isSoftwareGl) {
+    // Keep the base Three.js renderer as the production default. The optional
+    // full-screen post-processing chain is opt-in until it passes browser/GPU
+    // compatibility acceptance; a broken pass must never blank an otherwise
+    // healthy world render.
+    if (shouldEnableCinematicPostProcessing(window.location.search, this.isSoftwareGl)) {
       try {
         const width = Math.max(1, container.clientWidth);
         const height = Math.max(1, container.clientHeight);
@@ -558,6 +566,10 @@ export class AtlasEngine {
     void this.preloadPhotorealisticAssets();
 
     this.skyDome = createSkyDome();
+    // Keep the custom GLSL sky shader out of the critical rendering path until
+    // it has passed cross-device shader acceptance. The scene's atmosphere
+    // background remains active, so the world cannot be hidden by a failed dome.
+    this.skyDome.mesh.visible = false;
     this.scene.add(this.skyDome.mesh);
 
     this.playerRig = createHumanRig({
@@ -4119,7 +4131,11 @@ export class AtlasEngine {
   }
 
   private bindEvents(): void {
-    window.addEventListener('resize', this.handleResize);
+    window.addEventListener('resize', this.handleResize, { passive: true });
+    if (typeof ResizeObserver !== 'undefined') {
+      this.resizeObserver = new ResizeObserver(() => this.handleResize());
+      this.resizeObserver.observe(this.container);
+    }
     const canvas = this.renderer.domElement;
     canvas.addEventListener('webglcontextlost', this.handleContextLost);
     canvas.addEventListener('webglcontextrestored', this.handleContextRestored);
@@ -4132,6 +4148,7 @@ export class AtlasEngine {
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(w, h);
+    this.renderer.setViewport(0, 0, w, h);
     this.postProcessing?.setSize(w, h);
   };
 
@@ -5017,6 +5034,8 @@ export class AtlasEngine {
     cancelAnimationFrame(this.frameId);
     clearTimeout(this.frameId);
     window.removeEventListener('resize', this.handleResize);
+    this.resizeObserver?.disconnect();
+    this.resizeObserver = null;
     this.input.dispose();
     const canvas = this.renderer.domElement;
     canvas.removeEventListener('webglcontextlost', this.handleContextLost);

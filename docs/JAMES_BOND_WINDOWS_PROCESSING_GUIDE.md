@@ -38,3 +38,45 @@ This guide runs England and Scotland geographic processing **incrementally** on 
 - Raw PBFs, MBTiles, PMTiles, `.wrangler/`, chunks, checkpoints, and logs are excluded via `.gitignore`.
 - Geofabrik Shortbread archives (`england` ~1.4 GB, `scotland` ~429 MB) are **visual-only for MapLibre** — gameplay geometry chunks must come from the streaming OSM PBF pipeline.
 - **Current Processed Coverage**: `0 / 47` England extracts, `0 / 5` Scotland bands.
+
+## 4. R2-Free Static Chunk Release (after country processing is verified)
+
+When both complete country-level outputs exist in the consolidated layout:
+
+```powershell
+npm run world:stage-static -- --input ./data/out --out ./public/_world-data
+npm run lint
+npm test
+npm run build
+```
+
+The staging tool requires both `data/out/england/manifests/region_manifest.json` and `data/out/scotland/manifests/region_manifest.json`, with `coverageComplete: true`. It verifies every runtime chunk's SHA-256 and size, enforces an 18,000-file world-data budget (leaving room for the application assets), and writes the release manifest plus region manifests and JSON chunks under `public/_world-data`. Vite then copies those files into `dist` for the Worker Static Assets binding.
+
+**Important:** the current `resume-england-processing.ps1` and `resume-scotland-processing.ps1` jobs write independent per-county / per-bounding-box outputs under `data/out/processing/...`. They are not yet aggregated into the consolidated country release layout, and their individual manifests do not prove full-country boundary coverage. Do not point `world:stage-static` at those partial folders or change their coverage flags manually. The full-country release remains blocked until a verified aggregation / coverage step is in place.
+
+This static route contains JSON gameplay chunks only. PMTiles archives are intentionally omitted because the static asset binding does not provide HTTP byte-range responses; a separate range-capable storage path is still needed for a complete MapLibre vector-tile archive.
+
+### 4.1 Verified full-country PBF processing
+
+For the full-region path, pass the exact official Geofabrik URL as the fifth argument. The processor downloads the URL's current `.md5` sidecar, compares it with the local PBF, and writes `source_verification.json`, `source.md5`, and `source.sha256`. Only an exact match allows the generated region manifest to set `coverageComplete: true`.
+
+```powershell
+# Build the lightweight JSON-only processor (the default).
+docker build -t atlas-geo -f docker/geography/Dockerfile .
+
+# Process England.
+docker run --rm `
+  -v "${PbfDir}:/data/in" `
+  -v "${OutputDir}:/data/out" `
+  atlas-geo england /data/in/england-latest.osm.pbf /data/out v2026-12-30 https://download.geofabrik.de/europe/united-kingdom/england-latest.osm.pbf
+
+# Process Scotland into the same output root.
+docker run --rm `
+  -v "${PbfDir}:/data/in" `
+  -v "${OutputDir}:/data/out" `
+  atlas-geo scotland /data/in/scotland-latest.osm.pbf /data/out v2026-12-30 https://download.geofabrik.de/europe/united-kingdom/scotland-latest.osm.pbf
+```
+
+PMTiles generation is disabled by default (`EMIT_PMTILES=0`) in the full-region script. For an archive build, rebuild the image with `--build-arg INSTALL_PMTILES_TOOLS=1` and run with `-e EMIT_PMTILES=1`. That path needs the additional Tippecanoe/PMTiles toolchain and produces a separate range-capable archive; it is not required for the JSON-only static chunk release.
+
+The full-country PBF mode is still resource-intensive and has not been measured on this particular Windows/WSL configuration. Do not interpret the command example as a completed run. The current sequential 47/5 batch outputs remain unaggregated and must not be staged as a full-country release.

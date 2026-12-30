@@ -18,6 +18,7 @@ export interface BackendHealthStatus {
   environment: string | null;
   d1Bound: boolean;
   r2Bound: boolean;
+  staticWorldDataAvailable: boolean;
   manifestVersion: string | null;
 }
 
@@ -62,23 +63,34 @@ async function safeFetchJson<T>(
 }
 
 export async function probeBackendHealth(): Promise<BackendHealthStatus> {
-  const res = await safeFetchJson<{
-    service?: string;
-    environment?: string;
-    d1Bound?: boolean;
-    r2Bound?: boolean;
-    manifestVersion?: string;
-  }>('/api/health');
+  const [healthRes, worldStatusRes] = await Promise.all([
+    safeFetchJson<{
+      service?: string;
+      environment?: string;
+      d1Bound?: boolean;
+      r2Bound?: boolean;
+      manifestVersion?: string;
+    }>('/api/health'),
+    safeFetchJson<WorldStatusResponse>('/api/world/status'),
+  ]);
 
-  if (!res.ok || res.data.service !== 'project-atlas-api') {
-    return { reachable: false, environment: null, d1Bound: false, r2Bound: false, manifestVersion: null };
+  if (!healthRes.ok || healthRes.data.service !== 'project-atlas-api') {
+    return {
+      reachable: false,
+      environment: null,
+      d1Bound: false,
+      r2Bound: false,
+      staticWorldDataAvailable: false,
+      manifestVersion: null,
+    };
   }
   return {
     reachable: true,
-    environment: res.data.environment ?? null,
-    d1Bound: Boolean(res.data.d1Bound),
-    r2Bound: Boolean(res.data.r2Bound),
-    manifestVersion: res.data.manifestVersion ?? null,
+    environment: healthRes.data.environment ?? null,
+    d1Bound: Boolean(healthRes.data.d1Bound),
+    r2Bound: Boolean(healthRes.data.r2Bound),
+    staticWorldDataAvailable: worldStatusRes.ok && Boolean(worldStatusRes.data.staticWorldDataAvailable),
+    manifestVersion: healthRes.data.manifestVersion ?? null,
   };
 }
 
@@ -101,7 +113,13 @@ export async function fetchRegionManifest(regionId: 'england' | 'scotland'): Pro
 }
 
 export async function fetchRemoteWorldChunk(chunkApiUrl: string): Promise<WorldChunkData | null> {
-  if (!chunkApiUrl.startsWith('/api/world/chunks/')) return null;
+  // Full R2 and legacy releases use the Worker API. R2-free releases point to
+  // immutable JSON files under /_world-data/, which Cloudflare serves directly
+  // without invoking the Worker for every streamed chunk.
+  if (
+    !chunkApiUrl.startsWith('/api/world/chunks/') &&
+    !chunkApiUrl.startsWith('/_world-data/')
+  ) return null;
   const res = await safeFetchJson<WorldChunkData>(chunkApiUrl);
   if (!res.ok || !res.data?.chunkId || !Array.isArray(res.data.buildings)) return null;
   return res.data;

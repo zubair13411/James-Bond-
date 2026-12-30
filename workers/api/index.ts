@@ -72,6 +72,26 @@ export interface R2BucketLike {
   ) => Promise<R2ObjectBodyLike | null>;
 }
 
+interface StaticPmtilesPart {
+  fileName: string;
+  offset: number;
+  sizeBytes: number;
+  sha256: string;
+}
+
+interface StaticPmtilesManifest {
+  schemaVersion: '1.0.0';
+  worldVersion: string;
+  regionId: 'england' | 'scotland';
+  sizeBytes: number;
+  sha256: string;
+  partSizeBytes: number;
+  contentType: 'application/vnd.pmtiles';
+  sourceTimestamp: string;
+  r2Key: string;
+  parts: StaticPmtilesPart[];
+}
+
 export interface Env {
   ASSETS: { fetch: (req: Request) => Promise<Response> };
   ATLAS_DB?: D1DatabaseLike;
@@ -106,11 +126,290 @@ function json(data: unknown, status = 200, extraHeaders?: Record<string, string>
   });
 }
 
+async function handleStaticWorldAsset(
+  request: Request,
+  env: Env,
+  assetPath: string,
+  corsHeaders: Record<string, string>,
+  cacheControl: string
+): Promise<Response> {
+  if (request.method !== 'GET' && request.method !== 'HEAD') {
+    return json(
+      { error: 'METHOD_NOT_ALLOWED', allowed: ['GET', 'HEAD', 'OPTIONS'] },
+      405,
+      { ...corsHeaders, Allow: 'GET, HEAD, OPTIONS' }
+    );
+  }
+
+  const assetUrl = new URL(request.url);
+  assetUrl.pathname = assetPath;
+  assetUrl.search = '';
+  const assetHeaders = new Headers(request.headers);
+  // Static JSON chunks are fetched whole; do not advertise R2 byte-range support.
+  assetHeaders.delete('Range');
+  assetHeaders.delete('If-Range');
+  const assetRequest = new Request(assetUrl.toString(), {
+    method: request.method,
+    headers: assetHeaders,
+  });
+  const assetResponse = await env.ASSETS.fetch(assetRequest);
+  const contentType = assetResponse.headers.get('Content-Type') ?? '';
+
+  // Workers configured for SPA fallback may return index.html with HTTP 200
+  // for a missing data file. Treat that as a missing world artifact, not JSON.
+  if (
+    !assetResponse.ok ||
+    (assetPath.endsWith('.json') && !contentType.toLowerCase().includes('application/json'))
+  ) {
+    return json({ error: 'OBJECT_NOT_FOUND', key: assetPath }, 404, corsHeaders);
+  }
+
+  const headers = new Headers(assetResponse.headers);
+  for (const [key, value] of Object.entries(corsHeaders)) headers.set(key, value);
+  headers.set('Cache-Control', cacheControl);
+  headers.set('X-Content-Type-Options', 'nosniff');
+  headers.set('X-Atlas-World-Storage', 'static-assets');
+  return new Response(request.method === 'HEAD' ? null : assetResponse.body, {
+    status: assetResponse.status,
+    statusText: assetResponse.statusText,
+    headers,
+  });
+}
+
+type WorldManifestStorage = 'r2' | 'static-assets' | null;
+
+async function readWorldReleaseManifest(
+  request: Request,
+  env: Env
+): Promise<{
+  manifest: WorldReleaseManifest | null;
+  storage: WorldManifestStorage;
+  error: 'INVALID_MANIFEST' | 'CORRUPT_MANIFEST' | null;
+}> {
+  if (env.ATLAS_WORLD_BUCKET) {
+    const object = await env.ATLAS_WORLD_BUCKET.get('atlas/world/manifest.json');
+    if (object) {
+      try {
+        const rawText =
+          typeof object.body === 'string'
+            ? object.body
+            : object.body instanceof ArrayBuffer
+              ? new TextDecoder().decode(object.body)
+              : object.body instanceof Uint8Array
+                ? new TextDecoder().decode(object.body)
+                : await new Response(object.body).text();
+        const parsed = JSON.parse(rawText) as unknown;
+        if (!isValidWorldReleaseManifest(parsed)) {
+          return { manifest: null, storage: 'r2', error: 'INVALID_MANIFEST' };
+        }
+        return { manifest: parsed, storage: 'r2', error: null };
+      } catch {
+        return { manifest: null, storage: 'r2', error: 'CORRUPT_MANIFEST' };
+      }
+    }
+  }
+
+  const assetUrl = new URL(request.url);
+  assetUrl.pathname = '/_world-data/manifest.json';
+  assetUrl.search = '';
+  const assetResponse = await env.ASSETS.fetch(
+    new Request(assetUrl.toString(), { method: 'GET', headers: { Accept: 'application/json' } })
+  );
+  const contentType = assetResponse.headers.get('Content-Type') ?? '';
+  if (!assetResponse.ok || !contentType.toLowerCase().includes('application/json')) {
+    return { manifest: null, storage: null, error: null };
+  }
+
+  try {
+    const parsed = await assetResponse.json() as unknown;
+    if (!isValidWorldReleaseManifest(parsed)) {
+      return { manifest: null, storage: 'static-assets', error: 'INVALID_MANIFEST' };
+    }
+    return { manifest: parsed, storage: 'static-assets', error: null };
+  } catch {
+    return { manifest: null, storage: 'static-assets', error: 'CORRUPT_MANIFEST' };
+  }
+}
+
 function isR2BodyStream(body: R2ObjectBodyLike['body']): BodyInit {
   if (typeof body === 'string' || body instanceof ArrayBuffer || body instanceof ReadableStream) {
     return body;
   }
   return body as BodyInit;
+}
+
+function isValidStaticPmtilesManifest(
+  value: unknown,
+  worldVersion: string,
+  regionId: 'england' | 'scotland'
+): value is StaticPmtilesManifest {
+  if (!value || typeof value !== 'object') return false;
+  const manifest = value as Partial<StaticPmtilesManifest>;
+  if (
+    manifest.schemaVersion !== '1.0.0' ||
+    manifest.worldVersion !== worldVersion ||
+    manifest.regionId !== regionId ||
+    manifest.contentType !== 'application/vnd.pmtiles' ||
+    !Number.isSafeInteger(manifest.sizeBytes) ||
+    (manifest.sizeBytes ?? 0) <= 0 ||
+    !Number.isSafeInteger(manifest.partSizeBytes) ||
+    (manifest.partSizeBytes ?? 0) <= 0 ||
+    (manifest.partSizeBytes ?? 0) > 16 * 1024 * 1024 ||
+    typeof manifest.sha256 !== 'string' ||
+    !/^[a-f0-9]{64}$/i.test(manifest.sha256) ||
+    typeof manifest.r2Key !== 'string' ||
+    !Array.isArray(manifest.parts) ||
+    manifest.parts.length === 0
+  ) return false;
+
+  let expectedOffset = 0;
+  for (let index = 0; index < manifest.parts.length; index++) {
+    const part = manifest.parts[index];
+    const expectedName = `part-${String(index).padStart(5, '0')}.bin`;
+    if (
+      !part ||
+      part.fileName !== expectedName ||
+      part.offset !== expectedOffset ||
+      !Number.isSafeInteger(part.sizeBytes) ||
+      part.sizeBytes <= 0 ||
+      part.sizeBytes > manifest.partSizeBytes ||
+      typeof part.sha256 !== 'string' ||
+      !/^[a-f0-9]{64}$/i.test(part.sha256)
+    ) return false;
+    expectedOffset += part.sizeBytes;
+  }
+  return expectedOffset === manifest.sizeBytes;
+}
+
+async function handleStaticChunkedPmtiles(
+  request: Request,
+  env: Env,
+  worldVersion: string,
+  regionId: 'england' | 'scotland',
+  corsHeaders: Record<string, string>
+): Promise<Response> {
+  if (request.method === 'OPTIONS') {
+    return new Response(null, { status: 204, headers: corsHeaders });
+  }
+  if (request.method !== 'GET' && request.method !== 'HEAD') {
+    return new Response(JSON.stringify({ error: 'METHOD_NOT_ALLOWED', allowed: ['GET', 'HEAD', 'OPTIONS'] }), {
+      status: 405,
+      headers: { ...corsHeaders, 'Content-Type': 'application/json; charset=utf-8', Allow: 'GET, HEAD, OPTIONS' },
+    });
+  }
+  if (!/^[a-zA-Z0-9._-]{1,80}$/.test(worldVersion) || !isValidRegionId(regionId)) {
+    return new Response(JSON.stringify({ error: 'INVALID_STATIC_PMTILES_PATH' }), {
+      status: 400,
+      headers: { ...corsHeaders, 'Content-Type': 'application/json; charset=utf-8' },
+    });
+  }
+
+  const manifestPath = `/_world-data/${worldVersion}/${regionId}/pmtiles/manifest.json`;
+  const manifestResponse = await env.ASSETS.fetch(new Request(new URL(manifestPath, request.url), { method: 'GET' }));
+  const contentType = manifestResponse.headers.get('Content-Type') ?? '';
+  if (!manifestResponse.ok || !contentType.toLowerCase().includes('application/json')) {
+    return new Response(JSON.stringify({ error: 'STATIC_PMTILES_NOT_PUBLISHED', regionId, worldVersion }), {
+      status: 404,
+      headers: { ...corsHeaders, 'Content-Type': 'application/json; charset=utf-8' },
+    });
+  }
+
+  let manifest: unknown;
+  try {
+    manifest = await manifestResponse.json();
+  } catch {
+    return new Response(JSON.stringify({ error: 'STATIC_PMTILES_MANIFEST_INVALID' }), {
+      status: 500,
+      headers: { ...corsHeaders, 'Content-Type': 'application/json; charset=utf-8' },
+    });
+  }
+  if (!isValidStaticPmtilesManifest(manifest, worldVersion, regionId)) {
+    return new Response(JSON.stringify({ error: 'STATIC_PMTILES_MANIFEST_INVALID' }), {
+      status: 500,
+      headers: { ...corsHeaders, 'Content-Type': 'application/json; charset=utf-8' },
+    });
+  }
+
+  const etag = `"${manifest.sha256.toLowerCase()}"`;
+  const rangeHeader = request.headers.get('Range');
+  const ifRangeHeader = request.headers.get('If-Range');
+  const parsed = rangeHeader && shouldHonorIfRange(ifRangeHeader, etag)
+    ? parseByteRange(rangeHeader, manifest.sizeBytes)
+    : { kind: 'full' as const };
+
+  const baseHeaders: Record<string, string> = {
+    ...corsHeaders,
+    'Content-Type': 'application/vnd.pmtiles',
+    'Accept-Ranges': 'bytes',
+    ETag: etag,
+    'Cache-Control': 'public, max-age=31536000, immutable',
+    'X-Content-Type-Options': 'nosniff',
+    'X-Atlas-World-Storage': 'static-assets',
+  };
+
+  if (parsed.kind === 'invalid') {
+    return new Response(null, {
+      status: 416,
+      headers: { ...baseHeaders, 'Content-Range': `bytes */${manifest.sizeBytes}` },
+    });
+  }
+
+  const start = parsed.kind === 'partial' ? parsed.start : 0;
+  const end = parsed.kind === 'partial' ? parsed.end : manifest.sizeBytes - 1;
+  const contentLength = end - start + 1;
+  const responseHeaders: Record<string, string> = {
+    ...baseHeaders,
+    'Content-Length': String(contentLength),
+  };
+  const status = parsed.kind === 'partial' ? 206 : 200;
+  if (parsed.kind === 'partial') {
+    responseHeaders['Content-Range'] = `bytes ${start}-${end}/${manifest.sizeBytes}`;
+  }
+  if (request.method === 'HEAD') return new Response(null, { status, headers: responseHeaders });
+
+  let cursor = start;
+  let partIndex = manifest.parts.findIndex((part) => cursor >= part.offset && cursor < part.offset + part.sizeBytes);
+  if (partIndex < 0) {
+    return new Response(JSON.stringify({ error: 'STATIC_PMTILES_PART_INDEX_INVALID' }), {
+      status: 500,
+      headers: { ...corsHeaders, 'Content-Type': 'application/json; charset=utf-8' },
+    });
+  }
+
+  const body = new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      try {
+        if (cursor > end) {
+          controller.close();
+          return;
+        }
+        const part = manifest.parts[partIndex];
+        if (!part) throw new Error('Static PMTiles manifest ended before the requested byte range.');
+        const partPath = `/_world-data/${worldVersion}/${regionId}/pmtiles/${part.fileName}`;
+        const partResponse = await env.ASSETS.fetch(new Request(new URL(partPath, request.url), { method: 'GET' }));
+        if (!partResponse.ok) throw new Error(`Static PMTiles part is unavailable: ${part.fileName}`);
+        const partBytes = new Uint8Array(await partResponse.arrayBuffer());
+        if (partBytes.byteLength !== part.sizeBytes) throw new Error(`Static PMTiles part has the wrong size: ${part.fileName}`);
+        const partDigest = await crypto.subtle.digest('SHA-256', partBytes);
+        const actualPartSha256 = Array.from(new Uint8Array(partDigest), (byte) => byte.toString(16).padStart(2, '0')).join('');
+        if (actualPartSha256.toLowerCase() !== part.sha256.toLowerCase()) {
+          throw new Error(`Static PMTiles part failed SHA-256 integrity validation: ${part.fileName}`);
+        }
+
+        const localStart = cursor - part.offset;
+        const localEnd = Math.min(part.sizeBytes - 1, end - part.offset);
+        if (localStart < 0 || localEnd < localStart) throw new Error('Static PMTiles part range is invalid.');
+        controller.enqueue(partBytes.subarray(localStart, localEnd + 1));
+        cursor = part.offset + localEnd + 1;
+        partIndex++;
+        if (cursor > end) controller.close();
+      } catch (error) {
+        controller.error(error);
+      }
+    },
+  });
+
+  return new Response(body, { status, headers: responseHeaders });
 }
 
 async function handleR2RangeObject(
@@ -268,6 +567,14 @@ export async function handleWorkerRequest(request: Request, env: Env): Promise<R
   const isPlayerRoute = pathname.startsWith('/api/player/') || pathname === '/api/saves';
   const corsHeaders = buildCorsHeaders(origin, host, allowedOrigins, isPlayerRoute);
 
+  if (pathname.startsWith('/api/world/pmtiles-static/')) {
+    const routeSegments = pathname.slice('/api/world/pmtiles-static/'.length).split('/').filter(Boolean);
+    if (routeSegments.length !== 2 || !isValidRegionId(routeSegments[1])) {
+      return json({ error: 'INVALID_STATIC_PMTILES_PATH' }, 400, corsHeaders);
+    }
+    return handleStaticChunkedPmtiles(request, env, routeSegments[0], routeSegments[1], corsHeaders);
+  }
+
   if (request.method === 'OPTIONS') {
     return new Response(null, { status: 204, headers: corsHeaders });
   }
@@ -298,14 +605,23 @@ export async function handleWorkerRequest(request: Request, env: Env): Promise<R
       );
     }
 
-    // 2. World manifest (active release manifest from R2)
+    // 2. World manifest. Prefer R2, then the versioned Worker static-asset bundle.
     if (pathname === '/api/world/manifest') {
-      return handleR2RangeObject(
+      const cacheControl = env.ENVIRONMENT === 'local' ? 'no-store' : 'public, max-age=300';
+      const fromR2 = await handleR2RangeObject(
         request,
         env.ATLAS_WORLD_BUCKET,
         'atlas/world/manifest.json',
         corsHeaders,
-        env.ENVIRONMENT === 'local' ? 'no-store' : 'public, max-age=300'
+        cacheControl
+      );
+      if (fromR2.status !== 503 && fromR2.status !== 404) return fromR2;
+      return handleStaticWorldAsset(
+        request,
+        env,
+        '/_world-data/manifest.json',
+        corsHeaders,
+        cacheControl
       );
     }
 
@@ -315,48 +631,34 @@ export async function handleWorkerRequest(request: Request, env: Env): Promise<R
         return json({ error: 'METHOD_NOT_ALLOWED' }, 405, { ...corsHeaders, Allow: 'GET, HEAD, OPTIONS' });
       }
       const envName = env.ENVIRONMENT ?? 'development';
-      let manifest: WorldReleaseManifest | null = null;
-      let manifestError: string | null = null;
-
-      if (env.ATLAS_WORLD_BUCKET) {
-        const obj = await env.ATLAS_WORLD_BUCKET.get('atlas/world/manifest.json');
-        if (obj) {
-          try {
-            const rawText =
-              typeof obj.body === 'string'
-                ? obj.body
-                : obj.body instanceof ArrayBuffer
-                  ? new TextDecoder().decode(obj.body)
-                  : obj.body instanceof Uint8Array
-                    ? new TextDecoder().decode(obj.body)
-                    : await new Response(obj.body).text();
-            const parsed = JSON.parse(rawText) as unknown;
-            if (isValidWorldReleaseManifest(parsed)) {
-              manifest = parsed;
-            } else {
-              manifestError = 'INVALID_MANIFEST';
-            }
-          } catch {
-            manifestError = 'CORRUPT_MANIFEST';
-          }
-        }
-      }
-
-      if (manifestError) {
+      const manifestRead = await readWorldReleaseManifest(request, env);
+      const manifest = manifestRead.manifest;
+      if (manifestRead.error) {
         return json(
-          { error: manifestError, message: 'Stored world manifest failed schema validation.' },
+          { error: manifestRead.error, message: 'Stored world manifest failed schema validation.' },
           500,
           corsHeaders
         );
       }
 
+      const worldDataStorage = manifestRead.storage ?? 'sample';
+      const staticWorldDataAvailable = manifestRead.storage === 'static-assets';
+      const worldDataAvailable = Boolean(manifest);
+      const sourceMode = staticWorldDataAvailable ? 'PUBLISHED_WORLD' : (manifest?.sourceMode ?? 'SAMPLE_OSM');
       const regionsSummary = (['england', 'scotland'] as const).map((regionId) => {
         const entry = manifest?.regions?.[regionId];
         const fallbackState: WorldLifecycleStatus = 'NOT_STARTED';
+        const hasChunkData = (entry?.chunksCount ?? 0) > 0;
         return {
           regionId,
-          processingState: entry?.processingState ?? (entry?.pmtilesUrl ? 'READY_LOCAL' : fallbackState),
-          publicationState: entry?.publicationState ?? (entry?.pmtilesUrl ? (envName === 'local' ? 'READY_LOCAL' : 'PUBLISHED') : fallbackState),
+          processingState: entry?.processingState ?? (entry?.pmtilesUrl || hasChunkData ? 'READY_LOCAL' : fallbackState),
+          publicationState:
+            entry?.publicationState ??
+            (staticWorldDataAvailable && hasChunkData
+              ? 'PUBLISHED'
+              : entry?.pmtilesUrl
+                ? (envName === 'local' ? 'READY_LOCAL' : 'PUBLISHED')
+                : fallbackState),
           pmtilesAvailable: Boolean(entry?.pmtilesUrl),
           pmtilesUrl: entry?.pmtilesUrl ?? null,
           datasetVersion: entry?.datasetVersion ?? manifest?.version ?? null,
@@ -372,8 +674,10 @@ export async function handleWorkerRequest(request: Request, env: Env): Promise<R
         return json(
           {
             environment: envName,
-            sourceMode: manifest?.sourceMode ?? 'SAMPLE_OSM',
-            manifestAvailable: Boolean(manifest),
+            sourceMode,
+            manifestAvailable: worldDataAvailable,
+            staticWorldDataAvailable,
+            worldDataStorage,
             version: manifest?.version ?? null,
             regions: regionsSummary,
             attribution: env.OSM_ATTRIBUTION ?? '© OpenStreetMap contributors',
@@ -386,12 +690,12 @@ export async function handleWorkerRequest(request: Request, env: Env): Promise<R
       return json(
         {
           environment: envName,
-          sourceMode: manifest?.sourceMode ?? 'SAMPLE_OSM',
+          sourceMode,
           d1Bound: Boolean(env.ATLAS_DB),
           r2Bound: Boolean(env.ATLAS_WORLD_BUCKET),
-          kvBound: Boolean(env.ATLAS_WORLD_SECTORS),
-          persistentSectorStorage: env.ATLAS_WORLD_SECTORS ? 'workers-kv' : 'memory-only',
-          manifestAvailable: Boolean(manifest),
+          staticWorldDataAvailable,
+          worldDataStorage,
+          manifestAvailable: worldDataAvailable,
           manifestVersion: manifest?.version ?? null,
           regions: regionsSummary,
           attribution: env.OSM_ATTRIBUTION ?? '© OpenStreetMap contributors',
@@ -486,12 +790,21 @@ export async function handleWorkerRequest(request: Request, env: Env): Promise<R
           corsHeaders
         );
       }
-      return handleR2RangeObject(
+      const cacheControl = env.ENVIRONMENT === 'local' ? 'no-store' : 'public, max-age=300';
+      const fromR2 = await handleR2RangeObject(
         request,
         env.ATLAS_WORLD_BUCKET,
         `atlas/world/regions/${regionId}/manifest.json`,
         corsHeaders,
-        env.ENVIRONMENT === 'local' ? 'no-store' : 'public, max-age=300'
+        cacheControl
+      );
+      if (fromR2.status !== 503 && fromR2.status !== 404) return fromR2;
+      return handleStaticWorldAsset(
+        request,
+        env,
+        `/_world-data/regions/${regionId}/manifest.json`,
+        corsHeaders,
+        cacheControl
       );
     }
 
@@ -556,12 +869,21 @@ export async function handleWorkerRequest(request: Request, env: Env): Promise<R
       if (!safeKey) {
         return json({ error: 'INVALID_CHUNK_KEY', message: 'Chunk key failed validation or extension check.' }, 400, corsHeaders);
       }
-      return handleR2RangeObject(
+      const cacheControl = env.ENVIRONMENT === 'local' ? 'no-store' : 'public, max-age=86400, immutable';
+      const fromR2 = await handleR2RangeObject(
         request,
         env.ATLAS_WORLD_BUCKET,
         `atlas/world/${safeKey}`,
         corsHeaders,
-        env.ENVIRONMENT === 'local' ? 'no-store' : 'public, max-age=3600'
+        cacheControl
+      );
+      if (fromR2.status !== 503 && fromR2.status !== 404) return fromR2;
+      return handleStaticWorldAsset(
+        request,
+        env,
+        `/_world-data/${safeKey}`,
+        corsHeaders,
+        cacheControl
       );
     }
 

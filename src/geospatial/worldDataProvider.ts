@@ -239,9 +239,12 @@ export class CloudflareWorldDataProvider extends WorkerBackedWorldDataProvider {
 export function createWorldDataProvider(health: {
   reachable: boolean;
   r2Bound: boolean;
+  staticWorldDataAvailable?: boolean;
   environment?: string | null;
 }): WorldDataProvider {
-  if (health.reachable && health.r2Bound) {
+  // R2 remains the preferred source, but immutable JSON world chunks can also
+  // be published with the Worker Static Assets bundle when R2 is unavailable.
+  if (health.reachable && (health.r2Bound || health.staticWorldDataAvailable === true)) {
     return health.environment === 'local'
       ? new LocalWorldDataProvider()
       : new CloudflareWorldDataProvider();

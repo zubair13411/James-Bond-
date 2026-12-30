@@ -171,6 +171,7 @@ export default function App() {
     environment: null,
     d1Bound: false,
     r2Bound: false,
+    staticWorldDataAvailable: false,
     manifestVersion: null,
   });
   const [cloudSaves, setCloudSaves] = useState<CloudSaveSummary[]>([]);

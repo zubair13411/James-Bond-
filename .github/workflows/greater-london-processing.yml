@@ -1,0 +1,104 @@
+name: Greater London real-data processing and static-asset fit
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'docker/geography/**'
+      - 'scripts/geography/**'
+      - 'src/geospatial/**'
+      - 'src/shared/types/**'
+      - '.github/workflows/greater-london-processing.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  process-greater-london:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Show runner resources
+        run: |
+          df -h
+          free -h
+          docker version
+
+      - name: Build the reproducible geographic processing image
+        run: docker build --pull -t atlas-geo -f docker/geography/Dockerfile .
+
+      - name: Process Rutland pilot and full Greater London extract
+        shell: bash
+        env:
+          GEO_VERSION: v2026-12-30
+        run: |
+          set -euo pipefail
+          OUT="$GITHUB_WORKSPACE/build/geographic-processing"
+          mkdir -p "$OUT"
+
+          docker run --rm \
+            --entrypoint /pipeline/process-region-sequential.sh \
+            -v "$OUT:/data/out" \
+            -e MIN_RAM_MB=512 \
+            -e MIN_DISK_GB=2 \
+            -e EMIT_CHUNKS=0 \
+            -e EMIT_RUNTIME_CHUNKS=1 \
+            -e MAX_OPEN_FILES=64 \
+            atlas-geo \
+            england-region rutland \
+            https://download.geofabrik.de/europe/united-kingdom/england/rutland/rutland-latest.osm.pbf \
+            /data/out/processing "$GEO_VERSION"
+
+          docker run --rm \
+            --entrypoint /pipeline/process-region-sequential.sh \
+            -v "$OUT:/data/out" \
+            -e MIN_RAM_MB=512 \
+            -e MIN_DISK_GB=2 \
+            -e EMIT_CHUNKS=0 \
+            -e EMIT_RUNTIME_CHUNKS=1 \
+            -e MAX_OPEN_FILES=64 \
+            atlas-geo \
+            england-region greater-london \
+            https://download.geofabrik.de/europe/united-kingdom/england/greater-london/greater-london-latest.osm.pbf \
+            /data/out/processing "$GEO_VERSION"
+
+      - name: Verify reports, chunks and Cloudflare static-asset limits
+        shell: bash
+        run: |
+          set -euo pipefail
+          ROOT="build/geographic-processing/processing/england/regions"
+          for region in rutland greater-london; do
+            REPORT="$ROOT/$region/manifests/validation_report.json"
+            RUNTIME="$ROOT/$region/runtime_chunks"
+            test -s "$REPORT"
+            test -d "$RUNTIME"
+            jq -e '.counts.totalProcessed > 0 and .counts.chunkCount > 0 and .emittedChunkFiles > 0' "$REPORT" >/dev/null
+            FILES=$(find "$RUNTIME" -maxdepth 1 -type f -name '*.json' | wc -l)
+            test "$FILES" -gt 0
+            MAX_BYTES=$(find "$RUNTIME" -maxdepth 1 -type f -name '*.json' -printf '%s\n' | sort -nr | head -n 1)
+            TOTAL_BYTES=$(du -sb "$RUNTIME" | cut -f1)
+            if [ "$MAX_BYTES" -gt 26214400 ]; then
+              echo "ERROR: $region has a chunk larger than Cloudflare's 25 MiB static-asset limit ($MAX_BYTES bytes)."
+              exit 1
+            fi
+            if [ "$FILES" -gt 20000 ]; then
+              echo "ERROR: $region exceeds Cloudflare Free Workers' 20,000-file static-asset limit ($FILES files)."
+              exit 1
+            fi
+            echo "=== $region ==="
+            jq '{counts, chunkGridDeg, emittedChunkFiles}' "$REPORT"
+            echo "runtimeChunkFiles=$FILES maxChunkBytes=$MAX_BYTES totalRuntimeBytes=$TOTAL_BYTES"
+          done
+
+      - name: Upload processed OSM chunks and validation reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: greater-london-runtime-chunks
+          path: build/geographic-processing/processing/england/regions/
+          if-no-files-found: warn
+          retention-days: 7

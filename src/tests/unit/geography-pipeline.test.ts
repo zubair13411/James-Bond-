@@ -117,6 +117,26 @@ test('road ways crossing cell boundaries are emitted into each intersected runti
   }
 });
 
+test('static world staging requires exact chunk size and SHA-256 integrity', () => {
+  const script = readFileSync(
+    path.resolve(process.cwd(), 'scripts/geography/stage-static-world-assets.ts'),
+    'utf8'
+  );
+  assert.match(script, /!Number\.isSafeInteger\(entry\.sizeBytes\) \|\| entry\.sizeBytes !== stat\.size/);
+  assert.match(script, /typeof entry\.sha256 !== 'string' \|\| !\/\^\[a-f0-9\]\{64\}\$\/i\.test\(entry\.sha256\)/);
+  assert.match(script, /actualSha256\.toLowerCase\(\) !== entry\.sha256\.toLowerCase\(\)/);
+});
+
+test('full-region pipeline only passes a PMTiles path when PMTiles generation is enabled', () => {
+  const script = readFileSync(
+    path.resolve(process.cwd(), 'scripts/geography/process-full-region.sh'),
+    'utf8'
+  );
+  assert.match(script, /EMIT_PMTILES="\$\{EMIT_PMTILES:-0\}"/);
+  assert.doesNotMatch(script, /CHUNK_ARGS=\([\s\S]{0,260}--pmtiles "\$PMTILES_OUT"/);
+  assert.match(script, /if \[\[ "\$EMIT_PMTILES" == "1" \]\]; then\s+CHUNK_ARGS\+=\(--pmtiles "\$PMTILES_OUT"\)\s+fi/);
+});
+
 test('landuse tags are classified as natural world features', () => {
   assert.equal(classifyOsmTags({ landuse: 'grass' }), 'natural');
 });

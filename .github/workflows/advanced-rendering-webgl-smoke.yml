@@ -1,4 +1,4 @@
-name: Advanced rendering WebGL2 smoke test
+name: Advanced rendering WebGL2 acceptance test
 
 on:
   pull_request:
@@ -10,6 +10,7 @@ on:
       - 'src/game/engine/AtlasEngine.ts'
       - 'src/game/world/models.ts'
       - 'src/game/vehicle/vehicleModels.ts'
+      - 'src/game/world/**'
       - 'src/tests/unit/advancedRendering.test.ts'
       - 'scripts/advanced-rendering-webgl-smoke.mjs'
       - '.github/workflows/advanced-rendering-webgl-smoke.yml'
@@ -20,7 +21,7 @@ permissions:
 jobs:
   webgl2:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
     steps:
       - name: Checkout source
         uses: actions/checkout@v4
@@ -33,20 +34,51 @@ jobs:
       - name: Install project dependencies
         run: npm install --no-audit --no-fund
 
+      - name: TypeScript validation
+        run: npm run lint
+
+      - name: Full unit test suite
+        run: npm test
+
+      - name: Production build
+        run: npm run build
+
       - name: Install Playwright test browser
         run: |
-          npm install --no-save --package-lock=false playwright
+          npm install --no-save --package-lock=false playwright pngjs
           npx playwright install --with-deps chromium
 
-      - name: Run WebGL2 preview smoke test with SwiftShader
+      - name: Start the exact production build locally
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm run preview -- --host 127.0.0.1 --port 4173 --strictPort > "$RUNNER_TEMP/atlas-preview.log" 2>&1 &
+          echo $! > "$RUNNER_TEMP/atlas-preview.pid"
+          ready=0
+          for attempt in $(seq 1 60); do
+            if curl --fail --silent http://127.0.0.1:4173/ >/dev/null; then
+              ready=1
+              break
+            fi
+            sleep 2
+          done
+          if [ "$ready" -ne 1 ]; then
+            cat "$RUNNER_TEMP/atlas-preview.log"
+            echo "Vite production preview did not become ready."
+            exit 1
+          fi
+
+      - name: Run actual WebGL2 gameplay smoke test with SwiftShader
         env:
-          PREVIEW_URL: https://feature-advanced-rendering-g.jamesbond-game.pages.dev
+          PREVIEW_URL: http://127.0.0.1:4173
         run: node scripts/advanced-rendering-webgl-smoke.mjs
 
-      - name: Upload WebGL smoke diagnostics and screenshot
+      - name: Upload WebGL diagnostics, screenshot and server log
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: advanced-rendering-webgl-smoke
-          path: artifacts/
+          name: local-production-webgl2-acceptance
+          path: |
+            artifacts/
+            ${{ runner.temp }}/atlas-preview.log
           if-no-files-found: warn
