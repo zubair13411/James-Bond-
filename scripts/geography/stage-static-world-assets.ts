@@ -66,7 +66,8 @@ function normaliseRegionManifest(
     // Direct static paths bypass Worker execution for every streamed JSON chunk.
     chunks: manifest.chunks.map((entry) => ({
       ...entry,
-      apiUrl: `/_world-data/${entry.r2Key.replace(/^atlas\\/world\\//, '')}`,
+      // The caller validates the atlas/world/ prefix before staging each key.
+      apiUrl: `/_world-data/${entry.r2Key.slice('atlas/world/'.length)}`,
     })),
     // PMTiles are deliberately omitted from the free static-asset release.
     pmtilesAssets: [],
@@ -248,7 +249,15 @@ export function stageStaticWorldAssets(
     }
     throw error;
   }
-  if (hasPreviousRelease) fs.rmSync(backupRoot, { recursive: true, force: true });
+  if (hasPreviousRelease) {
+    // The new release is already active. A cleanup failure should not mark a
+    // successful swap as failed; the old directory can be removed separately.
+    try {
+      fs.rmSync(backupRoot, { recursive: true, force: true });
+    } catch {
+      // Keep the verified new release active and preserve the leftover backup.
+    }
+  }
 
   return {
     outputDirectory: outputRoot,
