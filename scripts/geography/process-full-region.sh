@@ -26,6 +26,12 @@ if [[ "$EMIT_PMTILES" != "0" && "$EMIT_PMTILES" != "1" ]]; then
   echo "ERROR: EMIT_PMTILES must be 0 or 1." >&2
   exit 1
 fi
+if [[ "$EMIT_PMTILES" == "1" ]]; then
+  if ! command -v tippecanoe >/dev/null 2>&1 || ! command -v pmtiles >/dev/null 2>&1; then
+    echo "ERROR: PMTiles generation requested but tooling is not installed. Rebuild with --build-arg INSTALL_PMTILES_TOOLS=1." >&2
+    exit 4
+  fi
+fi
 
 if [[ "$REGION" != "england" && "$REGION" != "scotland" ]]; then
   echo "ERROR: Invalid region '$REGION'. Expected 'england' or 'scotland'." >&2
