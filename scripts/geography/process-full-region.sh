@@ -109,6 +109,9 @@ if command -v tsx >/dev/null 2>&1 && [[ -f "${SCRIPT_DIR}/build-gameplay-chunks.
   if [[ -f "${SCRIPT_DIR}/validate-pmtiles.ts" ]]; then
     tsx "${SCRIPT_DIR}/validate-pmtiles.ts" "$PMTILES_OUT" > "${MANIFEST_DIR}/pmtiles_header_validation.json"
   fi
+  if [[ "$EMIT_RUNTIME_CHUNKS" == "1" && -f "${SCRIPT_DIR}/build-world-release-manifest.ts" ]]; then
+    tsx "${SCRIPT_DIR}/build-world-release-manifest.ts" --out "$OUT_ROOT" --version "$VERSION"
+  fi
 else
   echo "WARNING: tsx or build-gameplay-chunks.ts not found in ${SCRIPT_DIR}; skipping JS chunk index."
 fi
