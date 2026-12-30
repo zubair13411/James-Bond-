@@ -1,0 +1,82 @@
+name: Feature A diagnostic verification
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'src/game/world/terrainGenerator.ts'
+      - 'src/tests/unit/terrain-generator.test.ts'
+      - 'package.json'
+      - 'package-lock.json'
+      - '.github/workflows/feature-a-diagnostics.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  diagnostics:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Capture dependency install output
+        shell: bash
+        run: |
+          mkdir -p artifacts/diagnostics
+          set +e
+          npm install --no-audit --no-fund > artifacts/diagnostics/install.log 2>&1
+          echo "$?" > artifacts/diagnostics/install.exit
+          set -e
+          cat artifacts/diagnostics/install.log
+          test "$(cat artifacts/diagnostics/install.exit)" = "0"
+
+      - name: Capture TypeScript output
+        if: always()
+        shell: bash
+        run: |
+          set +e
+          npm run lint > artifacts/diagnostics/lint.log 2>&1
+          echo "$?" > artifacts/diagnostics/lint.exit
+          set -e
+          cat artifacts/diagnostics/lint.log
+          test "$(cat artifacts/diagnostics/lint.exit)" = "0"
+
+      - name: Capture full unit-test output
+        if: always()
+        shell: bash
+        run: |
+          set +e
+          npm test > artifacts/diagnostics/test.log 2>&1
+          echo "$?" > artifacts/diagnostics/test.exit
+          set -e
+          cat artifacts/diagnostics/test.log
+          test "$(cat artifacts/diagnostics/test.exit)" = "0"
+
+      - name: Capture production-build output
+        if: always()
+        shell: bash
+        run: |
+          set +e
+          npm run build > artifacts/diagnostics/build.log 2>&1
+          echo "$?" > artifacts/diagnostics/build.exit
+          set -e
+          cat artifacts/diagnostics/build.log
+          test "$(cat artifacts/diagnostics/build.exit)" = "0"
+
+      - name: Upload diagnostic logs regardless of failure
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: feature-a-diagnostic-logs
+          path: artifacts/diagnostics/
+          if-no-files-found: error
+          retention-days: 7
