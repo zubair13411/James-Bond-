@@ -19,7 +19,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import readline from 'node:readline';
 import crypto from 'node:crypto';
-import { assignChunkKey, CHUNK_GRID_DEG } from './partitioner';
+import { assignChunkKey, assignOverlappingChunks, CHUNK_GRID_DEG } from './partitioner';
 import { convertFeaturesToWorldChunk, type RawIngestionFeature } from '../../src/geospatial/ingestion';
 
 export type FeatureCategory = 'roads' | 'buildings' | 'transport' | 'natural' | 'places' | 'settlements';
@@ -147,6 +147,31 @@ export function parseGeoJsonSeqLine(rawLine: string): ParsedGeoFeature | null {
   };
 }
 
+function getGeometryBounds(geometry: { type: string; coordinates: unknown }): {
+  south: number;
+  west: number;
+  north: number;
+  east: number;
+} | null {
+  const points: Array<[number, number]> = [];
+  const visit = (value: unknown): void => {
+    if (!Array.isArray(value)) return;
+    if (value.length >= 2 && typeof value[0] === 'number' && typeof value[1] === 'number') {
+      points.push([value[0], value[1]]);
+      return;
+    }
+    for (const child of value) visit(child);
+  };
+  visit(geometry.coordinates);
+  if (points.length === 0) return null;
+  return {
+    west: Math.min(...points.map(([lon]) => lon)),
+    east: Math.max(...points.map(([lon]) => lon)),
+    south: Math.min(...points.map(([, lat]) => lat)),
+    north: Math.max(...points.map(([, lat]) => lat)),
+  };
+}
+
 export interface ChunkStatsEntry {
   chunkId: string;
   regionId: 'england' | 'scotland';
@@ -270,37 +295,46 @@ export async function processCanonicalGeoJsonSeq(opts: {
     totalProcessed++;
 
     const ck = assignChunkKey(parsed.lat, parsed.lon, opts.regionId, opts.datasetVersion, CHUNK_GRID_DEG);
-    let entry = chunkMap.get(ck.id);
-    if (!entry) {
-      entry = {
-        chunkId: ck.id,
-        regionId: opts.regionId,
-        gridX: ck.gridX,
-        gridY: ck.gridY,
-        r2Prefix: ck.r2Prefix,
-        roads: 0,
-        buildings: 0,
-        transport: 0,
-        natural: 0,
-        places: 0,
-        settlements: 0,
-        total: 0,
-      };
-      chunkMap.set(ck.id, entry);
-    }
-    entry[parsed.category]++;
-    entry.total++;
+    // OSM road ways often cross several cells. Write them to every intersected
+    // cell so the runtime converter can retain the local segment in each chunk.
+    const roadBounds = parsed.category === 'roads' ? getGeometryBounds(parsed.geometry) : null;
+    const chunkKeys = roadBounds
+      ? assignOverlappingChunks(roadBounds, opts.regionId, opts.datasetVersion, CHUNK_GRID_DEG)
+      : [ck];
 
-    if (opts.emitChunks || opts.emitRuntimeChunks) {
-      appendChunkRecord(ck.id, {
-        id: parsed.stableKey,
-        osmId: parsed.osmId,
-        osmType: parsed.osmType,
-        category: parsed.category,
-        name: parsed.name,
-        tags: parsed.tags,
-        geometry: parsed.geometry,
-      });
+    for (const chunkKey of chunkKeys) {
+      let entry = chunkMap.get(chunkKey.id);
+      if (!entry) {
+        entry = {
+          chunkId: chunkKey.id,
+          regionId: opts.regionId,
+          gridX: chunkKey.gridX,
+          gridY: chunkKey.gridY,
+          r2Prefix: chunkKey.r2Prefix,
+          roads: 0,
+          buildings: 0,
+          transport: 0,
+          natural: 0,
+          places: 0,
+          settlements: 0,
+          total: 0,
+        };
+        chunkMap.set(chunkKey.id, entry);
+      }
+      entry[parsed.category]++;
+      entry.total++;
+
+      if (opts.emitChunks || opts.emitRuntimeChunks) {
+        appendChunkRecord(chunkKey.id, {
+          id: parsed.stableKey,
+          osmId: parsed.osmId,
+          osmType: parsed.osmType,
+          category: parsed.category,
+          name: parsed.name,
+          tags: parsed.tags,
+          geometry: parsed.geometry,
+        });
+      }
     }
   }
 
