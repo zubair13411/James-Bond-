@@ -127,6 +127,7 @@ cat > "${MANIFEST_DIR}/source_verification.json" <<EOF
   "verifiedAt": "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 }
 EOF
+node -e "JSON.parse(require('node:fs').readFileSync(process.argv[1], 'utf8'))" "${MANIFEST_DIR}/source_verification.json"
 
 echo "=== [2/6] Filtering canonical categories via streaming osmium ==="
 osmium tags-filter "$INPUT_PBF" \
