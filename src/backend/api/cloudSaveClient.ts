@@ -113,7 +113,13 @@ export async function fetchRegionManifest(regionId: 'england' | 'scotland'): Pro
 }
 
 export async function fetchRemoteWorldChunk(chunkApiUrl: string): Promise<WorldChunkData | null> {
-  if (!chunkApiUrl.startsWith('/api/world/chunks/')) return null;
+  // Full R2 and legacy releases use the Worker API. R2-free releases point to
+  // immutable JSON files under /_world-data/, which Cloudflare serves directly
+  // without invoking the Worker for every streamed chunk.
+  if (
+    !chunkApiUrl.startsWith('/api/world/chunks/') &&
+    !chunkApiUrl.startsWith('/_world-data/')
+  ) return null;
   const res = await safeFetchJson<WorldChunkData>(chunkApiUrl);
   if (!res.ok || !res.data?.chunkId || !Array.isArray(res.data.buildings)) return null;
   return res.data;
