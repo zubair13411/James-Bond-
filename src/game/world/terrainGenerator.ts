@@ -199,6 +199,13 @@ export function buildTerrainForChunk(
 
   const terrainMaterial = material.clone();
   if (terrainMaterial instanceof THREE.MeshStandardMaterial) {
+    // DEM vertex colours already encode grass/soil/rock albedo. Keeping the
+    // coloured grass albedo map here multiplies two dark greens together and
+    // makes broad terrain slopes render nearly black. Retain the fine normal
+    // detail from the grass material, but let the terrain vertex blend own the
+    // base colour. The original park/grass material remains untouched.
+    terrainMaterial.map = null;
+    terrainMaterial.color.set(0xffffff);
     terrainMaterial.vertexColors = true;
     terrainMaterial.needsUpdate = true;
   }
