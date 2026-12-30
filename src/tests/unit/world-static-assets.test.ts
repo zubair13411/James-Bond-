@@ -1,0 +1,205 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {
+  stageStaticWorldAssets,
+  WORKERS_STATIC_ASSET_MAX_FILE_BYTES,
+} from '../../../scripts/geography/stage-static-world-assets';
+
+type RegionId = 'england' | 'scotland';
+
+function writeFixture(
+  root: string,
+  options: { partialRegion?: RegionId; mutateChunk?: RegionId } = {}
+): { version: string; output: string } {
+  const version = 'v-static-fixture';
+  const manifestRegions: Record<string, unknown> = {};
+  fs.mkdirSync(root, { recursive: true });
+
+  for (const regionId of ['england', 'scotland'] as const) {
+    const chunkId = `${regionId}-fixture-cell`;
+    const fileName = `${chunkId}.json`;
+    const runtimeDir = path.join(root, regionId, 'runtime_chunks');
+    const manifestsDir = path.join(root, regionId, 'manifests');
+    fs.mkdirSync(runtimeDir, { recursive: true });
+    fs.mkdirSync(manifestsDir, { recursive: true });
+
+    const chunkContent = JSON.stringify({
+      chunkId,
+      regionId,
+      city: regionId === 'england' ? 'England' : 'Scotland',
+      buildings: [],
+      roads: [],
+    });
+    const chunkPath = path.join(runtimeDir, fileName);
+    fs.writeFileSync(chunkPath, chunkContent);
+    const chunkSha256 = crypto.createHash('sha256').update(chunkContent).digest('hex');
+
+    const r2Key = `atlas/world/${version}/${regionId}/chunks/${fileName}`;
+    const apiUrl = `/api/world/chunks/${version}/${regionId}/chunks/${fileName}`;
+    const bounds = { south: 50, west: -6, north: 61, east: 2 };
+    const counts = {
+      buildings: 1,
+      roads: 0,
+      railways: 0,
+      greenAreas: 0,
+      waterAreas: 0,
+      pois: 0,
+      total: 1,
+    };
+    const regionManifest = {
+      manifestVersion: '2.3.0',
+      worldVersion: version,
+      regionId,
+      datasetVersion: version,
+      sourceTimestamp: '2026-12-29T00:00:00Z',
+      sourceLicence: 'ODbL 1.0',
+      attribution: '© OpenStreetMap contributors',
+      bounds,
+      processingState: 'READY_LOCAL',
+      publicationState: 'READY_LOCAL',
+      coverageComplete: options.partialRegion !== regionId,
+      featureCounts: {
+        buildings: 1,
+        enterableBuildings: 0,
+        roads: 0,
+        railways: 0,
+        greenAreas: 0,
+        waterAreas: 0,
+        pois: 0,
+        total: 1,
+      },
+      chunks: [{
+        chunkId,
+        regionId,
+        bounds,
+        r2Key,
+        apiUrl,
+        sha256: chunkSha256,
+        sizeBytes: Buffer.byteLength(chunkContent),
+        counts,
+        processingState: 'READY_LOCAL',
+      }],
+      pmtilesAssets: [],
+      updatedAt: '2026-12-30T00:00:00Z',
+    };
+    fs.writeFileSync(
+      path.join(manifestsDir, 'region_manifest.json'),
+      JSON.stringify(regionManifest, null, 2)
+    );
+    manifestRegions[regionId] = {
+      pmtilesUrl: `/api/world/pmtiles/${regionId}`,
+      datasetVersion: version,
+      processingState: 'READY_LOCAL',
+      publicationState: 'READY_LOCAL',
+      chunksCount: 1,
+      regionManifestUrl: `/api/world/regions/${regionId}/manifest`,
+      assetKind: 'custom-osm',
+    };
+    if (options.mutateChunk === regionId) {
+      fs.writeFileSync(chunkPath, chunkContent + '\nmodified');
+    }
+  }
+
+  const worldManifest = {
+    schemaVersion: '2.3.0',
+    worldVersion: version,
+    version,
+    sourceMode: 'LOCAL_FULL_DATA',
+    sourceLicence: 'ODbL 1.0',
+    attribution: '© OpenStreetMap contributors',
+    updatedAt: '2026-12-30T00:00:00Z',
+    regions: manifestRegions,
+  };
+  fs.writeFileSync(path.join(root, 'manifest.json'), JSON.stringify(worldManifest, null, 2));
+  return { version, output: path.join(path.dirname(root), 'public', '_world-data') };
+}
+
+function withFixture(
+  options: Parameters<typeof writeFixture>[1],
+  fn: (root: string, output: string, version: string) => void
+): void {
+  const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'atlas-static-world-'));
+  const input = path.join(tempRoot, 'processed');
+  const fixture = writeFixture(input, options);
+  try {
+    fn(input, fixture.output, fixture.version);
+  } finally {
+    fs.rmSync(tempRoot, { recursive: true, force: true });
+  }
+}
+
+test('stages only checksum-verified full-country chunks for Worker static assets', () => {
+  withFixture({}, (input, output, version) => {
+    const report = stageStaticWorldAssets(input, output);
+    assert.equal(report.worldVersion, version);
+    assert.deepEqual(report.regions, ['england', 'scotland']);
+    assert.equal(report.chunkFiles, 2);
+    assert.equal(report.staticAssetFiles, 5);
+    assert.equal(report.pmtilesIncluded, false);
+    assert.ok(report.totalBytes > 0);
+    assert.ok(report.largestChunkBytes <= WORKERS_STATIC_ASSET_MAX_FILE_BYTES);
+
+    const world = JSON.parse(fs.readFileSync(path.join(output, 'manifest.json'), 'utf8'));
+    assert.equal(world.sourceMode, 'PUBLISHED_WORLD');
+    assert.equal(world.regions.england.pmtilesUrl, '');
+    assert.equal(world.regions.scotland.pmtilesUrl, '');
+    assert.equal(world.regions.england.publicationState, 'PUBLISHED');
+    assert.equal(world.regions.scotland.publicationState, 'PUBLISHED');
+
+    for (const regionId of ['england', 'scotland'] as const) {
+      const regionManifest = JSON.parse(
+        fs.readFileSync(path.join(output, 'regions', regionId, 'manifest.json'), 'utf8')
+      );
+      assert.equal(regionManifest.coverageComplete, true);
+      assert.equal(regionManifest.publicationState, 'PUBLISHED');
+      assert.deepEqual(regionManifest.pmtilesAssets, []);
+      const chunkFile = path.join(
+        output,
+        version,
+        regionId,
+        'chunks',
+        `${regionId}-fixture-cell.json`
+      );
+      assert.ok(fs.existsSync(chunkFile));
+    }
+  });
+});
+
+test('refuses to publish when either country is only partially processed', () => {
+  withFixture({ partialRegion: 'scotland' }, (input, output) => {
+    assert.throws(
+      () => stageStaticWorldAssets(input, output),
+      /scotland coverage is partial/
+    );
+    assert.equal(fs.existsSync(output), false);
+  });
+});
+
+test('refuses to publish a chunk with a checksum mismatch', () => {
+  withFixture({ mutateChunk: 'england' }, (input, output) => {
+    assert.throws(
+      () => stageStaticWorldAssets(input, output),
+      /SHA-256 mismatch/
+    );
+  });
+});
+
+test('enforces per-file and total static-world asset budgets before release', () => {
+  withFixture({}, (input, output) => {
+    assert.throws(
+      () => stageStaticWorldAssets(input, output, { maxFileBytes: 1 }),
+      /outside the allowed/
+    );
+  });
+
+  withFixture({}, (input, output) => {
+    assert.throws(
+      () => stageStaticWorldAssets(input, output, { maxAssetFiles: 4 }),
+      /configured budget is 4/
+    );
+  });
+});
