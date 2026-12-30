@@ -113,7 +113,6 @@ export function stageStaticWorldAssets(
   }
 
   const stagedRegions: Array<'england' | 'scotland'> = [];
-  const stagedRegionManifests: RegionReleaseManifest[] = [];
   const stagedChunkPaths = new Set<string>();
   let totalBytes = 0;
   let largestChunkBytes = 0;
@@ -196,7 +195,6 @@ export function stageStaticWorldAssets(
     fs.writeFileSync(regionOutPath, JSON.stringify(stagedRegion, null, 2));
     totalBytes += fs.statSync(regionOutPath).size;
     stagedRegions.push(regionId);
-    stagedRegionManifests.push(stagedRegion);
 
     const worldRegion = worldManifest.regions[regionId]!;
     worldRegion.pmtilesUrl = '';
