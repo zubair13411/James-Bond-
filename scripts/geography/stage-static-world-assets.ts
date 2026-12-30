@@ -63,8 +63,12 @@ function normaliseRegionManifest(
     ...manifest,
     regionId,
     publicationState: 'PUBLISHED',
+    // Direct static paths bypass Worker execution for every streamed JSON chunk.
+    chunks: manifest.chunks.map((entry) => ({
+      ...entry,
+      apiUrl: `/_world-data/${entry.r2Key.replace(/^atlas\\/world\\//, '')}`,
+    })),
     // PMTiles are deliberately omitted from the free static-asset release.
-    // The JSON WorldChunkData files remain available through the Worker API.
     pmtilesAssets: [],
   };
 }
