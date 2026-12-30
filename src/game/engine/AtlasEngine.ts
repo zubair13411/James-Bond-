@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { bindMocapClipsToHumanRig, retarget100StyleBvhClip, retarget100StyleWavingClip } from '../animation/mocapPipeline';
-import { CinematicPostProcessing, DynamicReflectionProbe } from './CinematicRenderPipeline';
+import { CinematicPostProcessing, DynamicReflectionProbe, shouldEnableCinematicPostProcessing } from './CinematicRenderPipeline';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { clone as cloneSkinnedScene } from 'three/addons/utils/SkeletonUtils.js';
 import type {
@@ -484,7 +484,11 @@ export class AtlasEngine {
     const aspect = Math.max(1, container.clientWidth) / Math.max(1, container.clientHeight);
     this.camera = new THREE.PerspectiveCamera(60, aspect, 0.15, 650);
 
-    if (!this.isSoftwareGl) {
+    // Keep the base Three.js renderer as the production default. The optional
+    // full-screen post-processing chain is opt-in until it passes browser/GPU
+    // compatibility acceptance; a broken pass must never blank an otherwise
+    // healthy world render.
+    if (shouldEnableCinematicPostProcessing(window.location.search, this.isSoftwareGl)) {
       try {
         const width = Math.max(1, container.clientWidth);
         const height = Math.max(1, container.clientHeight);
