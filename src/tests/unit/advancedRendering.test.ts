@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import * as THREE from 'three';
 
 import { computeScreenVelocity } from '../../game/engine/AdvancedRendering';
+import { shouldEnableCinematicPostProcessing } from '../../game/engine/CinematicRenderPipeline';
 import {
   CITY_IRRADIANCE_PROBE_LAYOUT,
   createCityIrradianceVolume,
@@ -18,6 +19,13 @@ import {
   createArticulatedVehicleRig,
   disposeVehicleRig,
 } from '../../game/vehicle/vehicleModels';
+
+test('cinematic post-processing is opt-in so the default game render remains fail-safe', () => {
+  assert.equal(shouldEnableCinematicPostProcessing('', false), false);
+  assert.equal(shouldEnableCinematicPostProcessing('?autostart=1', false), false);
+  assert.equal(shouldEnableCinematicPostProcessing('?cinematic=1', false), true);
+  assert.equal(shouldEnableCinematicPostProcessing('?cinematic=1', true), false);
+});
 
 test('city irradiance volume is configured for exactly 45,000 spatial probes', () => {
   const layout = CITY_IRRADIANCE_PROBE_LAYOUT;
