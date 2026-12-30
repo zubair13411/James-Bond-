@@ -4,6 +4,7 @@ import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'n
 import os from 'node:os';
 import path from 'node:path';
 import {
+  classifyOsmTags,
   parseGeoJsonSeqLine,
   processCanonicalGeoJsonSeq,
 } from '../../../scripts/geography/build-gameplay-chunks';
@@ -102,6 +103,49 @@ test('road ways crossing cell boundaries are emitted into each intersected runti
     const chunks = files.map((name) => JSON.parse(readFileSync(path.join(runtimeDir, name), 'utf8')));
     assert.ok(chunks.every((chunk) => chunk.roads.length === 1));
     assert.ok(chunks.every((chunk) => chunk.roads[0].osmId === 9001));
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('landuse tags are classified as natural world features', () => {
+  assert.equal(classifyOsmTags({ landuse: 'grass' }), 'natural');
+});
+
+test('runtime conversion retains water-only chunks instead of dropping non-road features', async () => {
+  const root = mkdtempSync(path.join(os.tmpdir(), 'atlas-water-chunk-'));
+  try {
+    const input = path.join(root, 'water.geojsonseq');
+    const output = path.join(root, 'out');
+    writeFileSync(input, JSON.stringify({
+      properties: { '@id': 7001, '@type': 'way', natural: 'water', name: 'Test Pond' },
+      geometry: {
+        type: 'Polygon',
+        coordinates: [[
+          [-0.1, 51.5],
+          [-0.099, 51.5],
+          [-0.099, 51.501],
+          [-0.1, 51.501],
+          [-0.1, 51.5],
+        ]],
+      },
+    }) + '\n');
+
+    const report = await processCanonicalGeoJsonSeq({
+      regionId: 'england',
+      inputPath: input,
+      outDir: output,
+      datasetVersion: 'test-water-v1',
+      emitRuntimeChunks: true,
+    });
+
+    const runtimeDir = path.join(output, 'runtime_chunks');
+    const files = readdirSync(runtimeDir).filter((name) => name.endsWith('.json'));
+    assert.equal(report.emittedChunkFiles, 1);
+    assert.equal(files.length, 1);
+    const chunk = JSON.parse(readFileSync(path.join(runtimeDir, files[0]), 'utf8'));
+    assert.equal(chunk.waterAreas.length, 1);
+    assert.equal(chunk.waterAreas[0].name, 'Test Pond');
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
