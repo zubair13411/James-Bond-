@@ -150,3 +150,44 @@ test('runtime conversion retains water-only chunks instead of dropping non-road 
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+test('multipolygon building parts are emitted to the cells that own each polygon', async () => {
+  const root = mkdtempSync(path.join(os.tmpdir(), 'atlas-multipolygon-'));
+  try {
+    const input = path.join(root, 'multipolygon.geojsonseq');
+    const output = path.join(root, 'out');
+    const polygon = (west: number, south: number) => [[
+      [west, south],
+      [west + 0.001, south],
+      [west + 0.001, south + 0.001],
+      [west, south + 0.001],
+      [west, south],
+    ]];
+    writeFileSync(input, JSON.stringify({
+      properties: { '@id': 8800, '@type': 'relation', building: 'yes', name: 'Split Complex' },
+      geometry: {
+        type: 'MultiPolygon',
+        coordinates: [polygon(-0.1, 51.5), polygon(-2.24, 53.48)],
+      },
+    }) + '\n');
+
+    const report = await processCanonicalGeoJsonSeq({
+      regionId: 'england',
+      inputPath: input,
+      outDir: output,
+      datasetVersion: 'test-multipolygon-v1',
+      emitRuntimeChunks: true,
+      maxChunks: 1,
+    });
+
+    const runtimeDir = path.join(output, 'runtime_chunks');
+    const files = readdirSync(runtimeDir).filter((name) => name.endsWith('.json'));
+    assert.equal(report.counts.chunkCount, 2);
+    assert.equal(files.length, 2);
+    const chunks = files.map((name) => JSON.parse(readFileSync(path.join(runtimeDir, name), 'utf8')));
+    assert.deepEqual(chunks.map((chunk) => chunk.buildings.length).sort(), [1, 1]);
+    assert.ok(chunks.every((chunk) => chunk.buildings[0].osmId === 8800));
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
