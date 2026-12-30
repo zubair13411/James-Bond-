@@ -90,6 +90,32 @@ test('keeps mapped road corridors flattened while retaining DEM relief away from
   sourceMaterial.dispose();
 });
 
+test('uses DEM vertex colours as the terrain albedo without double-multiplying the grass map', () => {
+  const sourceMap = new THREE.DataTexture(
+    new Uint8Array([70, 120, 60, 255]),
+    1,
+    1,
+    THREE.RGBAFormat
+  );
+  const sourceMaterial = new THREE.MeshStandardMaterial({
+    map: sourceMap,
+    color: 0xffffff,
+    roughness: 0.95,
+  });
+  const result = buildTerrainForChunk(makeTerrain(), emptyRoads, emptyBuildings, sourceMaterial, 8);
+  assert.ok(result);
+  const mesh = result.group.getObjectByName('real-dem-terrain') as THREE.Mesh;
+  const terrainMaterial = mesh.material as THREE.MeshStandardMaterial;
+  assert.equal(terrainMaterial.map, null, 'terrain vertex colours must not be multiplied by the grass albedo map');
+  assert.ok(terrainMaterial.vertexColors);
+  assert.ok(terrainMaterial.color.equals(new THREE.Color(0xffffff)));
+  assert.equal(sourceMaterial.map, sourceMap, 'cloning terrain material must not mutate the shared grass material');
+  mesh.geometry.dispose();
+  terrainMaterial.dispose();
+  sourceMap.dispose();
+  sourceMaterial.dispose();
+});
+
 test('rejects malformed, non-finite and undersized DEM grids safely', () => {
   const material = new THREE.MeshStandardMaterial();
   assert.equal(buildTerrainForChunk(undefined, [], [], material), null);
