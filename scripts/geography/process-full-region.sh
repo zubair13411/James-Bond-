@@ -101,7 +101,7 @@ if [[ "$EMIT_CHUNKS" == "1" ]]; then
   CHUNK_ARGS+=(--emit-chunks)
 fi
 if [[ "$EMIT_RUNTIME_CHUNKS" == "1" ]]; then
-  CHUNK_ARGS+=(--emit-runtime-chunks)
+  CHUNK_ARGS+=(--emit-runtime-chunks --coverage-complete)
 fi
 
 if command -v tsx >/dev/null 2>&1 && [[ -f "${SCRIPT_DIR}/build-gameplay-chunks.ts" ]]; then
