@@ -182,7 +182,6 @@ CHUNK_ARGS=(
   --input "${CANON_DIR}/${REGION}-canonical.geojsonseq"
   --out "${OUT_ROOT}/${REGION}"
   --version "$VERSION"
-  --pmtiles "$PMTILES_OUT"
   --max-open-files "$MAX_OPEN_FILES"
 )
 if [[ -n "$OSM_TIMESTAMP" ]]; then
