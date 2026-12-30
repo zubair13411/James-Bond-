@@ -257,6 +257,7 @@ export async function processCanonicalGeoJsonSeq(opts: {
   emitRuntimeChunks?: boolean;
   maxChunks?: number;
   coverageComplete?: boolean;
+  osmTimestamp?: string;
 }): Promise<RegionValidationReport> {
   const manifestsDir = path.join(opts.outDir, 'manifests');
   const chunksDir = path.join(opts.outDir, 'chunks');
@@ -438,6 +439,7 @@ export async function processCanonicalGeoJsonSeq(opts: {
         features,
         source: path.basename(opts.inputPath),
         datasetVersion: opts.datasetVersion,
+        osmTimestamp: opts.osmTimestamp,
         enforceBoundsOwnership: true,
       });
       const runtimeCounts = converted.chunk.counts;
@@ -513,7 +515,7 @@ export async function processCanonicalGeoJsonSeq(opts: {
           r2Key: pmtilesMeta.r2Key,
           sizeBytes: pmtilesMeta.sizeBytes,
           sha256: pmtilesMeta.sha256,
-          sourceTimestamp: new Date().toISOString(),
+          sourceTimestamp: opts.osmTimestamp ?? report.generatedAt,
           minZoom: 4,
           maxZoom: 15,
           vectorLayers: [opts.regionId],
@@ -525,7 +527,7 @@ export async function processCanonicalGeoJsonSeq(opts: {
       worldVersion: opts.datasetVersion,
       regionId: opts.regionId,
       datasetVersion: opts.datasetVersion,
-      sourceTimestamp: new Date().toISOString(),
+      sourceTimestamp: opts.osmTimestamp ?? report.generatedAt,
       sourceLicence: 'ODbL 1.0',
       attribution: '© OpenStreetMap contributors',
       bounds,
@@ -619,6 +621,7 @@ if (isEntry) {
   const emitChunks = args.includes('--emit-chunks');
   const emitRuntimeChunks = args.includes('--emit-runtime-chunks');
   const coverageComplete = args.includes('--coverage-complete');
+  const osmTimestamp = getArg(args, '--osm-timestamp');
   const maxOpenFilesRaw = getArg(args, '--max-open-files') ?? getArg(args, '--max-chunks');
   const maxChunks = maxOpenFilesRaw ? Number(maxOpenFilesRaw) : undefined;
 
@@ -639,6 +642,7 @@ if (isEntry) {
     emitRuntimeChunks,
     maxChunks,
     coverageComplete,
+    osmTimestamp,
   })
     .then((report) => {
       console.log(JSON.stringify(report, null, 2));
