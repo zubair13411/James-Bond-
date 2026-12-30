@@ -80,8 +80,14 @@ const previewUrl =
   process.env.PREVIEW_URL ||
   'https://feature-advanced-rendering-g.jamesbond-game.pages.dev';
 
+const cinematicTestUrl = new URL(previewUrl);
+cinematicTestUrl.searchParams.set('autostart', '1');
+cinematicTestUrl.searchParams.set('cinematic', '1');
+
 const diagnostics = {
-  previewUrl,
+  previewUrl: cinematicTestUrl.toString(),
+  renderMode: 'cinematic-post-processing-forced-on-for-shader-acceptance',
+  forcedGpuIdentityForSwiftShader: true,
   checkedAt: new Date().toISOString(),
   browser: null,
   page: null,
@@ -112,6 +118,20 @@ try {
     deviceScaleFactor: 1,
   });
 
+  // The browser still uses SwiftShader, but identify it as a test GPU so the
+  // app does not intentionally skip the cinematic passes under software GL.
+  // This makes CI compile and draw every custom shader on every run.
+  await page.addInitScript(() => {
+    const prototype = WebGL2RenderingContext.prototype;
+    const originalGetParameter = prototype.getParameter;
+    prototype.getParameter = function (parameter) {
+      if (parameter === 0x9246 || parameter === 0x1f01) {
+        return 'Atlas WebGL2 Shader Acceptance Adapter';
+      }
+      return originalGetParameter.call(this, parameter);
+    };
+  });
+
   page.on('console', (message) => {
     if (message.type() === 'error') {
       diagnostics.consoleErrors.push(message.text().slice(0, 700));
@@ -131,7 +151,7 @@ try {
   let snapshot = null;
   for (let attempt = 0; attempt < 15; attempt++) {
     try {
-      response = await page.goto(previewUrl, {
+      response = await page.goto(cinematicTestUrl.toString(), {
         waitUntil: 'domcontentloaded',
         timeout: 45000,
       });
@@ -175,13 +195,9 @@ try {
   diagnostics.httpStatus = response?.status() ?? null;
   diagnostics.titleScreen = snapshot;
 
-  // Enter the actual 3D world so the custom post-processing shaders execute
-  // against streamed buildings, street surfaces, the player and live vehicles.
-  const newGame = page.getByText('New Game', { exact: true }).first();
-  if (await newGame.count()) {
-    await newGame.click({ timeout: 12000 });
-    await page.waitForTimeout(18000);
-  }
+  // autostart=1 enters gameplay immediately; cinematic=1 forces every custom
+  // post-processing shader to compile and execute on this test page.
+  await page.waitForTimeout(18000);
 
   const frame = await inspectCanvasFrame(page);
   snapshot = await page.evaluate(() => ({
