@@ -20,6 +20,12 @@ SOURCE_URL="${5:-${GEOFABRIK_SOURCE_URL:-}}"
 EMIT_CHUNKS="${EMIT_CHUNKS:-0}"
 EMIT_RUNTIME_CHUNKS="${EMIT_RUNTIME_CHUNKS:-1}"
 MAX_OPEN_FILES="${MAX_OPEN_FILES:-64}"
+EMIT_PMTILES="${EMIT_PMTILES:-1}"
+
+if [[ "$EMIT_PMTILES" != "0" && "$EMIT_PMTILES" != "1" ]]; then
+  echo "ERROR: EMIT_PMTILES must be 0 or 1." >&2
+  exit 1
+fi
 
 if [[ "$REGION" != "england" && "$REGION" != "scotland" ]]; then
   echo "ERROR: Invalid region '$REGION'. Expected 'england' or 'scotland'." >&2
@@ -49,9 +55,13 @@ echo "========================================================"
 
 echo "=== Tool Versions ==="
 osmium --version | head -n 1
-tippecanoe --version 2>&1 | head -n 1
-pmtiles version 2>&1 | head -n 1
 node --version
+if [[ "$EMIT_PMTILES" == "1" ]]; then
+  tippecanoe --version 2>&1 | head -n 1
+  pmtiles version 2>&1 | head -n 1
+else
+  echo "PMTiles generation disabled (EMIT_PMTILES=0); OSM JSON gameplay chunks will still be built."
+fi
 
 echo "=== [1/6] Validating PBF metadata & checksums ==="
 osmium fileinfo -e "$INPUT_PBF" > "${MANIFEST_DIR}/source_fileinfo.txt"
@@ -134,24 +144,30 @@ osmium export "${WORK_DIR}/${REGION}-filtered.osm.pbf" \
   -a id,type,version,timestamp \
   -o "${CANON_DIR}/${REGION}-canonical.geojsonseq" --overwrite
 
-echo "=== [4/6] Building PMTiles v3 directly via Tippecanoe (zoom 4-15) ==="
-PMTILES_OUT="${PMTILES_DIR}/${REGION}-${VERSION}.pmtiles"
-tippecanoe \
-  -o "$PMTILES_OUT" \
-  --force \
-  --read-parallel \
-  --minimum-zoom=4 \
-  --maximum-zoom=15 \
-  --drop-densest-as-needed \
-  --extend-zooms-if-still-dropping \
-  --layer="${REGION}" \
-  --attribution="© OpenStreetMap contributors" \
-  "${CANON_DIR}/${REGION}-canonical.geojsonseq"
+PMTILES_OUT=""
+if [[ "$EMIT_PMTILES" == "1" ]]; then
+  echo "=== [4/6] Building PMTiles v3 directly via Tippecanoe (zoom 4-15) ==="
+  PMTILES_OUT="${PMTILES_DIR}/${REGION}-${VERSION}.pmtiles"
+  tippecanoe \
+    -o "$PMTILES_OUT" \
+    --force \
+    --read-parallel \
+    --minimum-zoom=4 \
+    --maximum-zoom=15 \
+    --drop-densest-as-needed \
+    --extend-zooms-if-still-dropping \
+    --layer="${REGION}" \
+    --attribution="© OpenStreetMap contributors" \
+    "${CANON_DIR}/${REGION}-canonical.geojsonseq"
 
-echo "=== [5/6] Verifying PMTiles v3 archive ==="
-pmtiles verify "$PMTILES_OUT"
-pmtiles show "$PMTILES_OUT" > "${MANIFEST_DIR}/pmtiles_info.txt"
-sha256sum "$PMTILES_OUT" > "${MANIFEST_DIR}/pmtiles.sha256"
+  echo "=== [5/6] Verifying PMTiles v3 archive ==="
+  pmtiles verify "$PMTILES_OUT"
+  pmtiles show "$PMTILES_OUT" > "${MANIFEST_DIR}/pmtiles_info.txt"
+  sha256sum "$PMTILES_OUT" > "${MANIFEST_DIR}/pmtiles.sha256"
+else
+  echo "=== [4/6] PMTiles generation skipped ==="
+  echo "=== [5/6] PMTiles archive validation skipped ==="
+fi
 
 echo "=== [6/6] Running streaming chunk index, counts & validation report ==="
 CHUNK_ARGS=(
@@ -164,6 +180,9 @@ CHUNK_ARGS=(
 )
 if [[ -n "$OSM_TIMESTAMP" ]]; then
   CHUNK_ARGS+=(--osm-timestamp "$OSM_TIMESTAMP")
+fi
+if [[ "$EMIT_PMTILES" == "1" ]]; then
+  CHUNK_ARGS+=(--pmtiles "$PMTILES_OUT")
 fi
 if [[ "$EMIT_CHUNKS" == "1" ]]; then
   CHUNK_ARGS+=(--emit-chunks)
@@ -179,7 +198,7 @@ fi
 
 if command -v tsx >/dev/null 2>&1 && [[ -f "${SCRIPT_DIR}/build-gameplay-chunks.ts" ]]; then
   tsx "${SCRIPT_DIR}/build-gameplay-chunks.ts" "${CHUNK_ARGS[@]}"
-  if [[ -f "${SCRIPT_DIR}/validate-pmtiles.ts" ]]; then
+  if [[ "$EMIT_PMTILES" == "1" && -f "${SCRIPT_DIR}/validate-pmtiles.ts" ]]; then
     tsx "${SCRIPT_DIR}/validate-pmtiles.ts" "$PMTILES_OUT" > "${MANIFEST_DIR}/pmtiles_header_validation.json"
   fi
   if [[ "$EMIT_RUNTIME_CHUNKS" == "1" && -f "${SCRIPT_DIR}/build-world-release-manifest.ts" ]]; then
@@ -190,4 +209,8 @@ else
 fi
 
 END_TS="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-echo "COMPLETE ${END_TS}: ${PMTILES_OUT}"
+if [[ "$EMIT_PMTILES" == "1" ]]; then
+  echo "COMPLETE ${END_TS}: ${PMTILES_OUT} + runtime gameplay chunks"
+else
+  echo "COMPLETE ${END_TS}: runtime gameplay chunks (PMTiles omitted)"
+fi
