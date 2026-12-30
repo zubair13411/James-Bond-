@@ -199,3 +199,53 @@ test('multipolygon building parts are emitted to the cells that own each polygon
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+test('world release manifest aggregates regional manifests with runtime endpoints', async () => {
+  const { buildWorldReleaseManifest } = await import('../../../scripts/geography/build-world-release-manifest');
+  const regionManifest = {
+    manifestVersion: '2.3.0',
+    worldVersion: 'test-v1',
+    regionId: 'england',
+    datasetVersion: 'test-v1',
+    sourceTimestamp: '2026-12-30T00:00:00.000Z',
+    sourceLicence: 'ODbL 1.0',
+    attribution: '© OpenStreetMap contributors',
+    bounds: { south: 49.8, west: -6.4, north: 55.9, east: 1.8 },
+    processingState: 'READY_LOCAL',
+    publicationState: 'READY_LOCAL',
+    coverageComplete: true,
+    featureCounts: { buildings: 1, roads: 2, total: 3 },
+    chunks: [],
+    pmtilesAssets: [{
+      regionId: 'england',
+      assetKind: 'custom-osm',
+      pmtilesUrl: '/api/world/pmtiles/test-v1/england/pmtiles/england.pmtiles',
+      r2Key: 'atlas/world/test-v1/england/pmtiles/england.pmtiles',
+      sizeBytes: 1024,
+      sha256: 'a'.repeat(64),
+      sourceTimestamp: '2026-12-30T00:00:00.000Z',
+      publicationState: 'READY_LOCAL',
+    }],
+    updatedAt: '2026-12-30T00:00:00.000Z',
+  } as const;
+  const manifest = buildWorldReleaseManifest([regionManifest], 'test-v1');
+  assert.equal(manifest.schemaVersion, '2.3.0');
+  assert.equal(manifest.sourceMode, 'LOCAL_FULL_DATA');
+  assert.equal(manifest.regions.england?.chunksCount, 0);
+  assert.equal(manifest.regions.england?.pmtilesUrl, regionManifest.pmtilesAssets[0].pmtilesUrl);
+  assert.equal(manifest.regions.scotland, undefined);
+});
+
+test('R2 release uploader maps region manifests and runtime chunks to Worker routes', async () => {
+  const { buildVersionedObjectKey, isPublishableWorldArtifact } = await import('../../../scripts/geography/upload-r2');
+  assert.equal(
+    buildVersionedObjectKey('england/manifests/region_manifest.json', 'v2'),
+    'atlas/world/regions/england/manifest.json'
+  );
+  assert.equal(
+    buildVersionedObjectKey('england/runtime_chunks/england-chunk-1.json', 'v2'),
+    'atlas/world/v2/england/chunks/england-chunk-1.json'
+  );
+  assert.equal(isPublishableWorldArtifact('england/runtime_chunks/england-chunk-1.json'), true);
+  assert.equal(isPublishableWorldArtifact('england/canonical/england-canonical.geojsonseq'), false);
+});
