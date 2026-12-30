@@ -147,6 +147,38 @@ export function parseGeoJsonSeqLine(rawLine: string): ParsedGeoFeature | null {
   };
 }
 
+function getPolygonPartChunkKeys(
+  geometry: { type: string; coordinates: unknown },
+  regionId: 'england' | 'scotland',
+  datasetVersion: string
+): ReturnType<typeof assignChunkKey>[] {
+  if (geometry.type !== 'MultiPolygon' || !Array.isArray(geometry.coordinates)) return [];
+  const keys = new Map<string, ReturnType<typeof assignChunkKey>>();
+  for (const polygon of geometry.coordinates) {
+    const ring = Array.isArray(polygon) ? polygon[0] : null;
+    if (!Array.isArray(ring)) continue;
+    const points = ring.filter(
+      (point): point is [number, number] =>
+        Array.isArray(point) && typeof point[0] === 'number' && typeof point[1] === 'number'
+    );
+    if (points.length > 1 && points[0][0] === points[points.length - 1][0] && points[0][1] === points[points.length - 1][1]) points.pop();
+    if (points.length < 3) continue;
+    const sum = points.reduce<[number, number]>(
+      (acc, point) => [acc[0] + point[0], acc[1] + point[1]],
+      [0, 0]
+    );
+    const key = assignChunkKey(
+      sum[1] / points.length,
+      sum[0] / points.length,
+      regionId,
+      datasetVersion,
+      CHUNK_GRID_DEG
+    );
+    keys.set(key.id, key);
+  }
+  return [...keys.values()];
+}
+
 function getGeometryBounds(geometry: { type: string; coordinates: unknown }): {
   south: number;
   west: number;
@@ -298,9 +330,15 @@ export async function processCanonicalGeoJsonSeq(opts: {
     // OSM road ways often cross several cells. Write them to every intersected
     // cell so the runtime converter can retain the local segment in each chunk.
     const roadBounds = parsed.category === 'roads' ? getGeometryBounds(parsed.geometry) : null;
+    const multiPolygonKeys =
+      parsed.category === 'buildings' && parsed.geometry.type === 'MultiPolygon'
+        ? getPolygonPartChunkKeys(parsed.geometry, opts.regionId, opts.datasetVersion)
+        : [];
     const chunkKeys = roadBounds
       ? assignOverlappingChunks(roadBounds, opts.regionId, opts.datasetVersion, CHUNK_GRID_DEG)
-      : [ck];
+      : multiPolygonKeys.length > 0
+        ? multiPolygonKeys
+        : [ck];
 
     for (const chunkKey of chunkKeys) {
       let entry = chunkMap.get(chunkKey.id);
