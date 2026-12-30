@@ -226,7 +226,7 @@ export async function processCanonicalGeoJsonSeq(opts: {
   let fileUseClock = 0;
 
   const appendChunkRecord = (chunkId: string, record: RawIngestionFeature): void => {
-    const line = JSON.stringify(record) + '\\n';
+    const line = JSON.stringify(record) + '\n';
     let handle = openFiles.get(chunkId);
     if (!handle) {
       if (openFiles.size >= maxOpenFiles) {
