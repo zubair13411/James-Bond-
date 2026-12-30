@@ -390,6 +390,11 @@ async function handleStaticChunkedPmtiles(
         if (!partResponse.ok) throw new Error(`Static PMTiles part is unavailable: ${part.fileName}`);
         const partBytes = new Uint8Array(await partResponse.arrayBuffer());
         if (partBytes.byteLength !== part.sizeBytes) throw new Error(`Static PMTiles part has the wrong size: ${part.fileName}`);
+        const partDigest = await crypto.subtle.digest('SHA-256', partBytes);
+        const actualPartSha256 = Array.from(new Uint8Array(partDigest), (byte) => byte.toString(16).padStart(2, '0')).join('');
+        if (actualPartSha256.toLowerCase() !== part.sha256.toLowerCase()) {
+          throw new Error(`Static PMTiles part failed SHA-256 integrity validation: ${part.fileName}`);
+        }
 
         const localStart = cursor - part.offset;
         const localEnd = Math.min(part.sizeBytes - 1, end - part.offset);
