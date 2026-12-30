@@ -274,6 +274,10 @@ case "$MODE" in
     ;;
 
   shortbread-convert)
+    if ! command -v pmtiles >/dev/null 2>&1; then
+      echo "ERROR: Shortbread conversion requires PMTiles tools. Rebuild the geography image with --build-arg INSTALL_PMTILES_TOOLS=1." >&2
+      exit 3
+    fi
     INPUT_ARCHIVE="${2:?Input Shortbread .mbtiles path required}"
     OUTPUT_PMTILES="${3:?Output .pmtiles path required}"
     mkdir -p "$(dirname "$OUTPUT_PMTILES")"
