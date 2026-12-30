@@ -381,6 +381,21 @@ export async function processCanonicalGeoJsonSeq(opts: {
   for (const handle of openFiles.values()) fs.closeSync(handle.fd);
   openFiles.clear();
 
+  let pmtilesMeta: RegionValidationReport['pmtiles'];
+  if (opts.pmtilesPath && fs.existsSync(opts.pmtilesPath)) {
+    const stat = fs.statSync(opts.pmtilesPath);
+    const sha256 = await sha256File(opts.pmtilesPath);
+    const fileName = path.basename(opts.pmtilesPath);
+    const r2Key = `atlas/world/${opts.datasetVersion}/${opts.regionId}/pmtiles/${fileName}`;
+    pmtilesMeta = {
+      path: opts.pmtilesPath,
+      sizeBytes: stat.size,
+      sha256,
+      r2Key,
+      publicApiUrl: `/api/world/pmtiles/${opts.datasetVersion}/${opts.regionId}/pmtiles/${fileName}`,
+    };
+  }
+
   let runtimeEmittedCount = 0;
   const runtimeManifestChunks: ChunkManifestEntry[] = [];
   let runtimeFeatureTotals = { buildings: 0, enterableBuildings: 0, roads: 0, railways: 0, greenAreas: 0, waterAreas: 0, pois: 0 };
@@ -546,21 +561,6 @@ export async function processCanonicalGeoJsonSeq(opts: {
     idxStream.write(JSON.stringify(e) + '\n');
   }
   await new Promise<void>((resolve) => idxStream.end(() => resolve()));
-
-  let pmtilesMeta: RegionValidationReport['pmtiles'];
-  if (opts.pmtilesPath && fs.existsSync(opts.pmtilesPath)) {
-    const stat = fs.statSync(opts.pmtilesPath);
-    const sha256 = await sha256File(opts.pmtilesPath);
-    const fileName = path.basename(opts.pmtilesPath);
-    const r2Key = `atlas/world/${opts.datasetVersion}/${opts.regionId}/pmtiles/${fileName}`;
-    pmtilesMeta = {
-      path: opts.pmtilesPath,
-      sizeBytes: stat.size,
-      sha256,
-      r2Key,
-      publicApiUrl: `/api/world/pmtiles/${opts.datasetVersion}/${opts.regionId}/pmtiles/${fileName}`,
-    };
-  }
 
   const report: RegionValidationReport = {
     regionId: opts.regionId,
