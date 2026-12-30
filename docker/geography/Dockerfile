@@ -9,40 +9,37 @@
 FROM node:22-bookworm-slim
 
 ENV DEBIAN_FRONTEND=noninteractive
+ARG INSTALL_PMTILES_TOOLS=0
 
-RUN apt-get update && apt-get install -y --no-install-recommends \
-    ca-certificates \
-    curl \
-    jq \
-    sqlite3 \
-    time \
-    osmium-tool \
-    gdal-bin \
-    build-essential \
-    git \
-    libsqlite3-dev \
-    zlib1g-dev \
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+      ca-certificates curl jq sqlite3 time osmium-tool gdal-bin \
+    && if [ "$INSTALL_PMTILES_TOOLS" = "1" ]; then \
+      apt-get install -y --no-install-recommends build-essential git libsqlite3-dev zlib1g-dev; \
+    fi \
     && rm -rf /var/lib/apt/lists/*
 
 # Pin all runtime TypeScript processing to the same Node major as project CI.
 RUN npm install --global tsx
 
-# Build maintained tippecanoe (felt/tippecanoe) for GeoJSONSeq -> PMTiles v3.
-RUN git clone --depth 1 https://github.com/felt/tippecanoe.git /tmp/tippecanoe \
-    && make -C /tmp/tippecanoe -j"$(nproc)" \
-    && make -C /tmp/tippecanoe install \
-    && rm -rf /tmp/tippecanoe
-
-# Install the official, version-pinned PMTiles CLI for MBTiles conversion and archive verification.
-# The release asset includes the version in its filename; the previous unversioned URL returned 404.
+# PMTiles tooling is optional. JSON runtime-chunk processing needs only osmium and Node.
+# Set INSTALL_PMTILES_TOOLS=1 to enable Tippecanoe/PMTiles archive generation and Shortbread conversion.
 ARG PMTILES_VERSION=1.31.2
-RUN curl --retry 3 --retry-all-errors -fsSL \
-      "https://github.com/protomaps/go-pmtiles/releases/download/v${PMTILES_VERSION}/go-pmtiles_${PMTILES_VERSION}_Linux_x86_64.tar.gz" \
-      -o /tmp/go-pmtiles.tar.gz \
-    && tar -tzf /tmp/go-pmtiles.tar.gz | grep -qx pmtiles \
-    && tar -xzf /tmp/go-pmtiles.tar.gz -C /usr/local/bin pmtiles \
-    && chmod +x /usr/local/bin/pmtiles \
-    && rm -f /tmp/go-pmtiles.tar.gz
+RUN if [ "$INSTALL_PMTILES_TOOLS" = "1" ]; then \
+      git clone --depth 1 https://github.com/felt/tippecanoe.git /tmp/tippecanoe \
+      && make -C /tmp/tippecanoe -j"$(nproc)" \
+      && make -C /tmp/tippecanoe install \
+      && rm -rf /tmp/tippecanoe \
+      && curl --retry 3 --retry-all-errors -fsSL \
+        "https://github.com/protomaps/go-pmtiles/releases/download/v${PMTILES_VERSION}/go-pmtiles_${PMTILES_VERSION}_Linux_x86_64.tar.gz" \
+        -o /tmp/go-pmtiles.tar.gz \
+      && tar -tzf /tmp/go-pmtiles.tar.gz | grep -qx pmtiles \
+      && tar -xzf /tmp/go-pmtiles.tar.gz -C /usr/local/bin pmtiles \
+      && chmod +x /usr/local/bin/pmtiles \
+      && rm -f /tmp/go-pmtiles.tar.gz; \
+    else \
+      echo "Building lightweight JSON-chunk processing image; PMTiles tools disabled."; \
+    fi
 
 WORKDIR /pipeline
 
