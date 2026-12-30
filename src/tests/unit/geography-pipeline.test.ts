@@ -65,6 +65,14 @@ test('runtime conversion emits every populated chunk with a bounded file-handle 
     assert.equal(report.counts.chunkCount, 2);
     assert.equal(report.emittedChunkFiles, 2);
     assert.equal(files.length, 2);
+    const regionManifest = JSON.parse(readFileSync(path.join(output, 'manifests', 'region_manifest.json'), 'utf8'));
+    assert.equal(regionManifest.regionId, 'england');
+    assert.equal(regionManifest.coverageComplete, false);
+    assert.equal(regionManifest.chunks.length, 2);
+    assert.ok(regionManifest.chunks.every((entry: { apiUrl: string; r2Key: string }) =>
+      entry.apiUrl.startsWith('/api/world/chunks/test-v1/england/chunks/') &&
+      entry.r2Key.startsWith('atlas/world/test-v1/england/chunks/')
+    ));
     const chunks = files.map((name) => JSON.parse(readFileSync(path.join(runtimeDir, name), 'utf8')));
     assert.deepEqual(chunks.map((chunk) => chunk.buildings.length).sort(), [1, 1]);
     assert.ok(chunks.every((chunk) => chunk.roads.length === 0));
