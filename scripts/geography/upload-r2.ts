@@ -41,7 +41,22 @@ export function inferContentType(filePath: string): string {
 
 export function buildVersionedObjectKey(relativePath: string, version: string): string {
   const clean = relativePath.replace(/\\/g, '/').replace(/^\/+/, '');
+  if (clean === 'manifest.json') return 'atlas/world/manifest.json';
+  const regionManifest = clean.match(/^(england|scotland)\/manifests\/region_manifest\.json$/);
+  if (regionManifest) return `atlas/world/regions/${regionManifest[1]}/manifest.json`;
+  const runtimeChunk = clean.match(/^(england|scotland)\/runtime_chunks\/(.+\.json)$/);
+  if (runtimeChunk) return `atlas/world/${version}/${runtimeChunk[1]}/chunks/${runtimeChunk[2]}`;
   return `atlas/world/${version}/${clean}`;
+}
+
+export function isPublishableWorldArtifact(relativePath: string): boolean {
+  const clean = relativePath.replace(/\\/g, '/').replace(/^\/+/, '');
+  return (
+    clean === 'manifest.json' ||
+    /^(england|scotland)\/manifests\/region_manifest\.json$/.test(clean) ||
+    /^(england|scotland)\/runtime_chunks\/.+\.json$/.test(clean) ||
+    /^(england|scotland)\/pmtiles\/.+\.pmtiles$/.test(clean)
+  );
 }
 
 export function cacheControlForObject(objectKey: string): string {
@@ -80,7 +95,7 @@ function walkFiles(dir: string, base = dir): string[] {
 }
 
 export async function planUploadManifest(dir: string, version: string): Promise<UploadManifestEntry[]> {
-  const files = walkFiles(dir);
+  const files = walkFiles(dir).filter((file) => isPublishableWorldArtifact(path.relative(dir, file)));
   const entries: UploadManifestEntry[] = [];
   for (const file of files) {
     const rel = path.relative(dir, file);
