@@ -72,6 +72,26 @@ export interface R2BucketLike {
   ) => Promise<R2ObjectBodyLike | null>;
 }
 
+interface StaticPmtilesPart {
+  fileName: string;
+  offset: number;
+  sizeBytes: number;
+  sha256: string;
+}
+
+interface StaticPmtilesManifest {
+  schemaVersion: '1.0.0';
+  worldVersion: string;
+  regionId: 'england' | 'scotland';
+  sizeBytes: number;
+  sha256: string;
+  partSizeBytes: number;
+  contentType: 'application/vnd.pmtiles';
+  sourceTimestamp: string;
+  r2Key: string;
+  parts: StaticPmtilesPart[];
+}
+
 export interface Env {
   ASSETS: { fetch: (req: Request) => Promise<Response> };
   ATLAS_DB?: D1DatabaseLike;
@@ -218,6 +238,175 @@ function isR2BodyStream(body: R2ObjectBodyLike['body']): BodyInit {
   return body as BodyInit;
 }
 
+function isValidStaticPmtilesManifest(
+  value: unknown,
+  worldVersion: string,
+  regionId: 'england' | 'scotland'
+): value is StaticPmtilesManifest {
+  if (!value || typeof value !== 'object') return false;
+  const manifest = value as Partial<StaticPmtilesManifest>;
+  if (
+    manifest.schemaVersion !== '1.0.0' ||
+    manifest.worldVersion !== worldVersion ||
+    manifest.regionId !== regionId ||
+    manifest.contentType !== 'application/vnd.pmtiles' ||
+    !Number.isSafeInteger(manifest.sizeBytes) ||
+    (manifest.sizeBytes ?? 0) <= 0 ||
+    !Number.isSafeInteger(manifest.partSizeBytes) ||
+    (manifest.partSizeBytes ?? 0) <= 0 ||
+    (manifest.partSizeBytes ?? 0) > 16 * 1024 * 1024 ||
+    typeof manifest.sha256 !== 'string' ||
+    !/^[a-f0-9]{64}$/i.test(manifest.sha256) ||
+    typeof manifest.r2Key !== 'string' ||
+    !Array.isArray(manifest.parts) ||
+    manifest.parts.length === 0
+  ) return false;
+
+  let expectedOffset = 0;
+  for (let index = 0; index < manifest.parts.length; index++) {
+    const part = manifest.parts[index];
+    const expectedName = `part-${String(index).padStart(5, '0')}.bin`;
+    if (
+      !part ||
+      part.fileName !== expectedName ||
+      part.offset !== expectedOffset ||
+      !Number.isSafeInteger(part.sizeBytes) ||
+      part.sizeBytes <= 0 ||
+      part.sizeBytes > manifest.partSizeBytes ||
+      typeof part.sha256 !== 'string' ||
+      !/^[a-f0-9]{64}$/i.test(part.sha256)
+    ) return false;
+    expectedOffset += part.sizeBytes;
+  }
+  return expectedOffset === manifest.sizeBytes;
+}
+
+async function handleStaticChunkedPmtiles(
+  request: Request,
+  env: Env,
+  worldVersion: string,
+  regionId: 'england' | 'scotland'
+): Promise<Response> {
+  const corsHeaders = buildCorsHeaders(request);
+  if (request.method === 'OPTIONS') {
+    return new Response(null, { status: 204, headers: corsHeaders });
+  }
+  if (request.method !== 'GET' && request.method !== 'HEAD') {
+    return new Response(JSON.stringify({ error: 'METHOD_NOT_ALLOWED', allowed: ['GET', 'HEAD', 'OPTIONS'] }), {
+      status: 405,
+      headers: { ...corsHeaders, 'Content-Type': 'application/json; charset=utf-8', Allow: 'GET, HEAD, OPTIONS' },
+    });
+  }
+  if (!/^[a-zA-Z0-9._-]{1,80}$/.test(worldVersion) || !isValidRegionId(regionId)) {
+    return new Response(JSON.stringify({ error: 'INVALID_STATIC_PMTILES_PATH' }), {
+      status: 400,
+      headers: { ...corsHeaders, 'Content-Type': 'application/json; charset=utf-8' },
+    });
+  }
+
+  const manifestPath = `/_world-data/${worldVersion}/${regionId}/pmtiles/manifest.json`;
+  const manifestResponse = await env.ASSETS.fetch(new Request(new URL(manifestPath, request.url), { method: 'GET' }));
+  const contentType = manifestResponse.headers.get('Content-Type') ?? '';
+  if (!manifestResponse.ok || !contentType.toLowerCase().includes('application/json')) {
+    return new Response(JSON.stringify({ error: 'STATIC_PMTILES_NOT_PUBLISHED', regionId, worldVersion }), {
+      status: 404,
+      headers: { ...corsHeaders, 'Content-Type': 'application/json; charset=utf-8' },
+    });
+  }
+
+  let manifest: unknown;
+  try {
+    manifest = await manifestResponse.json();
+  } catch {
+    return new Response(JSON.stringify({ error: 'STATIC_PMTILES_MANIFEST_INVALID' }), {
+      status: 500,
+      headers: { ...corsHeaders, 'Content-Type': 'application/json; charset=utf-8' },
+    });
+  }
+  if (!isValidStaticPmtilesManifest(manifest, worldVersion, regionId)) {
+    return new Response(JSON.stringify({ error: 'STATIC_PMTILES_MANIFEST_INVALID' }), {
+      status: 500,
+      headers: { ...corsHeaders, 'Content-Type': 'application/json; charset=utf-8' },
+    });
+  }
+
+  const etag = `"${manifest.sha256.toLowerCase()}"`;
+  const rangeHeader = request.headers.get('Range');
+  const ifRangeHeader = request.headers.get('If-Range');
+  const parsed = rangeHeader && shouldHonorIfRange(ifRangeHeader, etag)
+    ? parseByteRange(rangeHeader, manifest.sizeBytes)
+    : { kind: 'full' as const };
+
+  const baseHeaders: Record<string, string> = {
+    ...corsHeaders,
+    'Content-Type': 'application/vnd.pmtiles',
+    'Accept-Ranges': 'bytes',
+    ETag: etag,
+    'Cache-Control': 'public, max-age=31536000, immutable',
+    'X-Content-Type-Options': 'nosniff',
+    'X-Atlas-World-Storage': 'static-assets',
+  };
+
+  if (parsed.kind === 'invalid') {
+    return new Response(null, {
+      status: 416,
+      headers: { ...baseHeaders, 'Content-Range': `bytes */${manifest.sizeBytes}` },
+    });
+  }
+
+  const start = parsed.kind === 'partial' ? parsed.start : 0;
+  const end = parsed.kind === 'partial' ? parsed.end : manifest.sizeBytes - 1;
+  const contentLength = end - start + 1;
+  const responseHeaders: Record<string, string> = {
+    ...baseHeaders,
+    'Content-Length': String(contentLength),
+  };
+  const status = parsed.kind === 'partial' ? 206 : 200;
+  if (parsed.kind === 'partial') {
+    responseHeaders['Content-Range'] = `bytes ${start}-${end}/${manifest.sizeBytes}`;
+  }
+  if (request.method === 'HEAD') return new Response(null, { status, headers: responseHeaders });
+
+  let cursor = start;
+  let partIndex = manifest.parts.findIndex((part) => cursor >= part.offset && cursor < part.offset + part.sizeBytes);
+  if (partIndex < 0) {
+    return new Response(JSON.stringify({ error: 'STATIC_PMTILES_PART_INDEX_INVALID' }), {
+      status: 500,
+      headers: { ...corsHeaders, 'Content-Type': 'application/json; charset=utf-8' },
+    });
+  }
+
+  const body = new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      try {
+        if (cursor > end) {
+          controller.close();
+          return;
+        }
+        const part = manifest.parts[partIndex];
+        if (!part) throw new Error('Static PMTiles manifest ended before the requested byte range.');
+        const partPath = `/_world-data/${worldVersion}/${regionId}/pmtiles/${part.fileName}`;
+        const partResponse = await env.ASSETS.fetch(new Request(new URL(partPath, request.url), { method: 'GET' }));
+        if (!partResponse.ok) throw new Error(`Static PMTiles part is unavailable: ${part.fileName}`);
+        const partBytes = new Uint8Array(await partResponse.arrayBuffer());
+        if (partBytes.byteLength !== part.sizeBytes) throw new Error(`Static PMTiles part has the wrong size: ${part.fileName}`);
+
+        const localStart = cursor - part.offset;
+        const localEnd = Math.min(part.sizeBytes - 1, end - part.offset);
+        if (localStart < 0 || localEnd < localStart) throw new Error('Static PMTiles part range is invalid.');
+        controller.enqueue(partBytes.subarray(localStart, localEnd + 1));
+        cursor = part.offset + localEnd + 1;
+        partIndex++;
+        if (cursor > end) controller.close();
+      } catch (error) {
+        controller.error(error);
+      }
+    },
+  });
+
+  return new Response(body, { status, headers: responseHeaders });
+}
+
 async function handleR2RangeObject(
   request: Request,
   bucket: R2BucketLike | undefined,
@@ -360,6 +549,18 @@ async function resolveAuthenticatedPlayer(
 }
 
 export async function handleWorkerRequest(request: Request, env: Env): Promise<Response> {
+  const staticPmtilesUrl = new URL(request.url);
+  if (staticPmtilesUrl.pathname.startsWith('/api/world/pmtiles-static/')) {
+    const routeSegments = staticPmtilesUrl.pathname.slice('/api/world/pmtiles-static/'.length).split('/').filter(Boolean);
+    if (routeSegments.length !== 2 || !isValidRegionId(routeSegments[1])) {
+      return new Response(JSON.stringify({ error: 'INVALID_STATIC_PMTILES_PATH' }), {
+        status: 400,
+        headers: { ...buildCorsHeaders(request), 'Content-Type': 'application/json; charset=utf-8' },
+      });
+    }
+    return handleStaticChunkedPmtiles(request, env, routeSegments[0], routeSegments[1]);
+  }
+
   const url = new URL(request.url);
   const { pathname } = url;
 
