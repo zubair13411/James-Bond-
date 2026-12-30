@@ -21,7 +21,8 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 MIN_RAM_MB="${MIN_RAM_MB:-2048}"
 MIN_DISK_GB="${MIN_DISK_GB:-10}"
 EMIT_CHUNKS="${EMIT_CHUNKS:-1}"
-MAX_CHUNKS="${MAX_CHUNKS:-500}"
+EMIT_RUNTIME_CHUNKS="${EMIT_RUNTIME_CHUNKS:-1}"
+MAX_OPEN_FILES="${MAX_OPEN_FILES:-${MAX_CHUNKS:-64}}"
 FORCE_RERUN="${FORCE_RERUN:-0}"
 
 check_resources() {
@@ -148,10 +149,13 @@ run_osmium_to_chunks() {
     --input "$seq_file"
     --out "$job_dir"
     --version "$version"
-    --max-chunks "$MAX_CHUNKS"
+    --max-open-files "$MAX_OPEN_FILES"
   )
   if [[ "$EMIT_CHUNKS" == "1" ]]; then
     chunk_args+=(--emit-chunks)
+  fi
+  if [[ "$EMIT_RUNTIME_CHUNKS" == "1" ]]; then
+    chunk_args+=(--emit-runtime-chunks)
   fi
 
   if command -v /usr/bin/time >/dev/null 2>&1; then
