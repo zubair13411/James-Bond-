@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { bindMocapClipsToHumanRig, retarget100StyleBvhClip, retarget100StyleWavingClip } from '../animation/mocapPipeline';
-import { CinematicPostProcessing, DynamicReflectionProbe } from './CinematicRenderPipeline';
+import { CinematicPostProcessing, DynamicReflectionProbe, shouldEnableCinematicPostProcessing } from './CinematicRenderPipeline';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { clone as cloneSkinnedScene } from 'three/addons/utils/SkeletonUtils.js';
 import type {
@@ -364,6 +364,7 @@ export class AtlasEngine {
   private settings: GameSettings;
   private npcProfiles: NpcProfile[];
 
+  private resizeObserver: ResizeObserver | null = null;
   private disposed = false;
   private frameId = 0;
   private lastTimeMs = 0;
@@ -455,7 +456,7 @@ export class AtlasEngine {
     this.renderer.toneMappingExposure = 1.12;
     this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2));
     this.renderer.shadowMap.enabled = !this.isSoftwareGl;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.setSize(Math.max(1, container.clientWidth), Math.max(1, container.clientHeight));
     container.appendChild(this.renderer.domElement);
 
@@ -484,7 +485,7 @@ export class AtlasEngine {
     const aspect = Math.max(1, container.clientWidth) / Math.max(1, container.clientHeight);
     this.camera = new THREE.PerspectiveCamera(60, aspect, 0.15, 650);
 
-    if (!this.isSoftwareGl) {
+    if (shouldEnableCinematicPostProcessing(window.location.search, this.isSoftwareGl)) {
       try {
         const width = Math.max(1, container.clientWidth);
         const height = Math.max(1, container.clientHeight);
@@ -4119,7 +4120,11 @@ export class AtlasEngine {
   }
 
   private bindEvents(): void {
-    window.addEventListener('resize', this.handleResize);
+    window.addEventListener('resize', this.handleResize, { passive: true });
+    if (typeof ResizeObserver !== 'undefined') {
+      this.resizeObserver = new ResizeObserver(() => this.handleResize());
+      this.resizeObserver.observe(this.container);
+    }
     const canvas = this.renderer.domElement;
     canvas.addEventListener('webglcontextlost', this.handleContextLost);
     canvas.addEventListener('webglcontextrestored', this.handleContextRestored);
@@ -4132,6 +4137,7 @@ export class AtlasEngine {
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(w, h);
+    this.renderer.setViewport(0, 0, w, h);
     this.postProcessing?.setSize(w, h);
   };
 
@@ -5017,6 +5023,8 @@ export class AtlasEngine {
     cancelAnimationFrame(this.frameId);
     clearTimeout(this.frameId);
     window.removeEventListener('resize', this.handleResize);
+    this.resizeObserver?.disconnect();
+    this.resizeObserver = null;
     this.input.dispose();
     const canvas = this.renderer.domElement;
     canvas.removeEventListener('webglcontextlost', this.handleContextLost);
