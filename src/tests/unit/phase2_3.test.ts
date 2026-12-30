@@ -17,6 +17,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import crypto from 'node:crypto';
 
 import {
   DATA_MODE_LABELS,
@@ -550,4 +551,79 @@ test('wrangler.local.toml is strictly local Cloudflare-only with zero alternativ
   assert.match(localToml, /ATLAS_WORLD_BUCKET/);
   assert.doesNotMatch(localToml, /firebase|supabase|appwrite/i);
   assert.match(localToml, /LOCAL ONLY/i);
+});
+
+
+test('Worker static chunked PMTiles serves cross-part byte ranges without R2', async () => {
+  const archive = new Uint8Array([0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
+  const parts = [archive.slice(0, 4), archive.slice(4, 8), archive.slice(8, 10)];
+  const sha256 = (bytes: Uint8Array) => crypto.createHash('sha256').update(bytes).digest('hex');
+  const version = 'static-v1';
+  const manifest = {
+    schemaVersion: '1.0.0',
+    worldVersion: version,
+    regionId: 'england',
+    sizeBytes: archive.byteLength,
+    sha256: sha256(archive),
+    partSizeBytes: 4,
+    contentType: 'application/vnd.pmtiles',
+    sourceTimestamp: '2026-12-30T00:00:00Z',
+    r2Key: 'atlas/world/england.pmtiles',
+    parts: parts.map((bytes, index) => ({
+      fileName: `part-${String(index).padStart(5, '0')}.bin`,
+      offset: index * 4,
+      sizeBytes: bytes.byteLength,
+      sha256: sha256(bytes),
+    })),
+  };
+  const env = {
+    ASSETS: {
+      async fetch(request: Request) {
+        const pathname = new URL(request.url).pathname;
+        if (pathname === `/_world-data/${version}/england/pmtiles/manifest.json`) {
+          return new Response(JSON.stringify(manifest), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json; charset=utf-8' },
+          });
+        }
+        const match = pathname.match(/part-(\\d{5})\\.bin$/);
+        if (match) {
+          const bytes = parts[Number(match[1])];
+          if (!bytes) return new Response('missing', { status: 404 });
+          return new Response(bytes, { status: 200, headers: { 'Content-Type': 'application/octet-stream' } });
+        }
+        return new Response('missing', { status: 404 });
+      },
+    },
+  };
+  const response = await handleWorkerRequest(
+    new Request(`https://preview.test/api/world/pmtiles-static/${version}/england`, {
+      headers: { Range: 'bytes=2-7' },
+    }),
+    env
+  );
+  assert.equal(response.status, 206);
+  assert.equal(response.headers.get('Content-Range'), 'bytes 2-7/10');
+  assert.equal(response.headers.get('Content-Length'), '6');
+  assert.equal(response.headers.get('X-Atlas-World-Storage'), 'static-assets');
+  assert.deepEqual([...new Uint8Array(await response.arrayBuffer())], [2, 3, 4, 5, 6, 7]);
+
+  const head = await handleWorkerRequest(
+    new Request(`https://preview.test/api/world/pmtiles-static/${version}/england`, {
+      method: 'HEAD',
+      headers: { Range: 'bytes=8-9' },
+    }),
+    env
+  );
+  assert.equal(head.status, 206);
+  assert.equal(head.headers.get('Content-Length'), '2');
+
+  const invalid = await handleWorkerRequest(
+    new Request(`https://preview.test/api/world/pmtiles-static/${version}/england`, {
+      headers: { Range: 'bytes=10-12' },
+    }),
+    env
+  );
+  assert.equal(invalid.status, 416);
+  assert.equal(invalid.headers.get('Content-Range'), 'bytes */10');
 });
