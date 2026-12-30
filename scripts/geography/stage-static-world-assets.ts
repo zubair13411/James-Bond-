@@ -100,10 +100,20 @@ export function stageStaticWorldAssets(
   if (!fs.existsSync(inputRoot) || !fs.statSync(inputRoot).isDirectory()) {
     throw new Error(`World processing directory does not exist: ${inputRoot}`);
   }
-  if (outputRoot === inputRoot || outputRoot.startsWith(inputRoot + path.sep)) {
-    throw new Error('Static output directory must be outside the processed input directory.');
+  if (
+    outputRoot === inputRoot ||
+    outputRoot.startsWith(inputRoot + path.sep) ||
+    inputRoot.startsWith(outputRoot + path.sep)
+  ) {
+    throw new Error('Static output directory and processed input directory must not contain one another.');
   }
 
+  const stagingRoot = `${outputRoot}.staging-${process.pid}`;
+  const backupRoot = `${outputRoot}.previous-${process.pid}`;
+  fs.rmSync(stagingRoot, { recursive: true, force: true });
+  fs.mkdirSync(stagingRoot, { recursive: true });
+
+  try {
   const worldManifestPath = path.join(inputRoot, 'manifest.json');
   if (!fs.existsSync(worldManifestPath)) {
     throw new Error(`Combined world manifest is missing: ${worldManifestPath}`);
@@ -121,10 +131,6 @@ export function stageStaticWorldAssets(
   let totalBytes = 0;
   let largestChunkBytes = 0;
   let chunkFiles = 0;
-
-  // Clean the output to prevent stale chunks from an older release surviving.
-  fs.rmSync(outputRoot, { recursive: true, force: true });
-  fs.mkdirSync(outputRoot, { recursive: true });
 
   for (const regionId of ['england', 'scotland'] as const) {
     const regionManifestPath = path.join(inputRoot, regionId, 'manifests', 'region_manifest.json');
@@ -181,7 +187,7 @@ export function stageStaticWorldAssets(
         throw new Error(`Chunk ${entry.chunkId} SHA-256 mismatch.`);
       }
 
-      const targetPath = safeOutputPath(outputRoot, relativeKey);
+      const targetPath = safeOutputPath(stagingRoot, relativeKey);
       if (stagedChunkPaths.has(relativeKey)) {
         throw new Error(`Duplicate static chunk path: ${relativeKey}`);
       }
@@ -194,7 +200,7 @@ export function stageStaticWorldAssets(
     }
 
     const stagedRegion = normaliseRegionManifest(regionManifest, regionId);
-    const regionOutPath = safeOutputPath(outputRoot, `regions/${regionId}/manifest.json`);
+    const regionOutPath = safeOutputPath(stagingRoot, `regions/${regionId}/manifest.json`);
     fs.mkdirSync(path.dirname(regionOutPath), { recursive: true });
     fs.writeFileSync(regionOutPath, JSON.stringify(stagedRegion, null, 2));
     totalBytes += fs.statSync(regionOutPath).size;
@@ -221,9 +227,28 @@ export function stageStaticWorldAssets(
 
   worldManifest.sourceMode = 'PUBLISHED_WORLD';
   worldManifest.updatedAt = new Date().toISOString();
-  const worldManifestOut = safeOutputPath(outputRoot, 'manifest.json');
+  const worldManifestOut = safeOutputPath(stagingRoot, 'manifest.json');
   fs.writeFileSync(worldManifestOut, JSON.stringify(worldManifest, null, 2));
   totalBytes += fs.statSync(worldManifestOut).size;
+
+  // Atomically replace an existing release only after all source chunks,
+  // manifests, checksums and deployment limits have passed.
+  fs.mkdirSync(path.dirname(outputRoot), { recursive: true });
+  let hasPreviousRelease = false;
+  if (fs.existsSync(outputRoot)) {
+    fs.rmSync(backupRoot, { recursive: true, force: true });
+    fs.renameSync(outputRoot, backupRoot);
+    hasPreviousRelease = true;
+  }
+  try {
+    fs.renameSync(stagingRoot, outputRoot);
+  } catch (error) {
+    if (hasPreviousRelease && fs.existsSync(backupRoot) && !fs.existsSync(outputRoot)) {
+      fs.renameSync(backupRoot, outputRoot);
+    }
+    throw error;
+  }
+  if (hasPreviousRelease) fs.rmSync(backupRoot, { recursive: true, force: true });
 
   return {
     outputDirectory: outputRoot,
@@ -236,6 +261,10 @@ export function stageStaticWorldAssets(
     pmtilesIncluded: false,
     sourceLicence: worldManifest.sourceLicence,
   };
+  } catch (error) {
+    fs.rmSync(stagingRoot, { recursive: true, force: true });
+    throw error;
+  }
 }
 
 function getArg(args: string[], flag: string): string | undefined {
