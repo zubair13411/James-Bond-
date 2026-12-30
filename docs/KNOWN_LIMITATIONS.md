@@ -10,3 +10,5 @@ Updated: 2026-12-27
 6. **Terrain Elevation**: Ground plane is currently flat with distant ridge silhouettes. `src/geospatial/terrain/demInterface.ts` remains an honest stub returning `available: false`.
 7. **Procedural Exteriors & Interiors**: Building footprints and road networks are real OpenStreetMap geometry, while façades use procedural textures and interiors use category-based fictional layouts (labelled in-game).
 8. **Voice Acting, Traffic & Benchmarks**: No recorded voice acting, multi-vehicle traffic AI, or physical GPU / mobile thermal FPS benchmarks have been run yet (only headless SwiftShader verification).
+
+9. **R2-Free Static JSON Chunk Path (Feature A branch)**: Worker API routes can now fall back to static world JSON assets, and a staging script verifies full-country manifests, chunk checksums, file count and per-file size before packaging. This implementation is still in an unmerged draft branch and **no national data has been staged**. The existing sequential Windows extract outputs are not yet aggregated into a publishable country manifest. PMTiles remain outside this static JSON path and still require range-capable storage.
