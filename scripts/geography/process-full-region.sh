@@ -58,7 +58,7 @@ osmium tags-filter "$INPUT_PBF" \
   w/highway \
   w/building \
   w/railway n/railway \
-  w/waterway w/natural n/natural w/leisure \
+  w/waterway w/natural n/natural w/leisure w/landuse n/landuse \
   n/amenity w/amenity n/tourism w/tourism n/shop \
   n/place \
   -o "${WORK_DIR}/${REGION}-filtered.osm.pbf" --overwrite
