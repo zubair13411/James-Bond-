@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import type { RegionReleaseManifest } from '../../shared/types/worldContract';
 import {
   classifyOsmTags,
   parseGeoJsonSeqLine,
@@ -227,7 +228,7 @@ test('world release manifest aggregates regional manifests with runtime endpoint
       publicationState: 'READY_LOCAL',
     }],
     updatedAt: '2026-12-30T00:00:00.000Z',
-  } as const;
+  } as RegionReleaseManifest;
   const manifest = buildWorldReleaseManifest([regionManifest], 'test-v1');
   assert.equal(manifest.schemaVersion, '2.3.0');
   assert.equal(manifest.sourceMode, 'LOCAL_FULL_DATA');
