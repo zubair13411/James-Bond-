@@ -238,6 +238,34 @@ test('refuses to publish a chunk with a checksum mismatch', () => {
   });
 });
 
+test('preserves an existing release when replacement staging fails', () => {
+  withFixture({ mutateChunk: 'england' }, (input, output) => {
+    fs.mkdirSync(output, { recursive: true });
+    const previousMarker = path.join(output, 'previous-release.marker');
+    fs.writeFileSync(previousMarker, 'previous-release-is-valid');
+
+    assert.throws(
+      () => stageStaticWorldAssets(input, output),
+      /SHA-256 mismatch/
+    );
+    assert.equal(fs.readFileSync(previousMarker, 'utf8'), 'previous-release-is-valid');
+    assert.equal(fs.existsSync(`${output}.staging-${process.pid}`), false);
+    assert.equal(fs.existsSync(`${output}.previous-${process.pid}`), false);
+  });
+});
+
+test('replaces an existing release only after all static assets validate', () => {
+  withFixture({}, (input, output) => {
+    fs.mkdirSync(output, { recursive: true });
+    fs.writeFileSync(path.join(output, 'stale.marker'), 'old');
+    const report = stageStaticWorldAssets(input, output);
+    assert.equal(report.sourcePbfFilesVerified, 2);
+    assert.equal(fs.existsSync(path.join(output, 'stale.marker')), false);
+    assert.ok(fs.existsSync(path.join(output, 'manifest.json')));
+    assert.equal(fs.existsSync(`${output}.previous-${process.pid}`), false);
+  });
+});
+
 test('enforces per-file and total static-world asset budgets before release', () => {
   withFixture({}, (input, output) => {
     assert.throws(
