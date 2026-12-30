@@ -45,7 +45,7 @@ jobs:
 
       - name: Install Playwright test browser
         run: |
-          npm install --no-save --package-lock=false playwright
+          npm install --no-save --package-lock=false playwright pngjs
           npx playwright install --with-deps chromium
 
       - name: Start the exact production build locally
