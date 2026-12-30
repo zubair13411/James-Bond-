@@ -6,7 +6,7 @@ export class ScreenSpaceRaymarchPass extends Pass {
   private readonly normalTarget: THREE.WebGLRenderTarget;
   private readonly normalMaterial: THREE.MeshNormalMaterial;
   private readonly noiseTexture: THREE.Data3DTexture;
-  private readonly material: THREE.ShaderMaterial;
+  private readonly material: THREE.RawShaderMaterial;
   private readonly quad: FullScreenQuad;
   private width: number;
   private height: number;
@@ -55,7 +55,7 @@ export class ScreenSpaceRaymarchPass extends Pass {
     this.noiseTexture.unpackAlignment = 1;
     this.noiseTexture.needsUpdate = true;
 
-    this.material = new THREE.ShaderMaterial({
+    this.material = new THREE.RawShaderMaterial({
       glslVersion: THREE.GLSL3,
       uniforms: {
         tColor: { value: null },
@@ -308,7 +308,7 @@ export class ScreenSpaceRaymarchPass extends Pass {
 /** Writes per-pixel current-minus-previous screen velocity, including skinning and instance transforms. */
 export class VelocityBufferPass extends Pass {
   readonly velocityTarget: THREE.WebGLRenderTarget;
-  private readonly material: THREE.ShaderMaterial;
+  private readonly material: THREE.RawShaderMaterial;
   private readonly previousWorld = new WeakMap<THREE.Object3D, THREE.Matrix4>();
   private readonly previousBones = new WeakMap<THREE.Skeleton, Float32Array>();
   private readonly currentViewProjection = new THREE.Matrix4();
@@ -331,7 +331,7 @@ export class VelocityBufferPass extends Pass {
       depthBuffer: true,
       stencilBuffer: false,
     });
-    this.material = new THREE.ShaderMaterial({
+    this.material = new THREE.RawShaderMaterial({
       glslVersion: THREE.GLSL3,
       uniforms: {
         uCurrentVP: { value: new THREE.Matrix4() },
@@ -515,12 +515,12 @@ export class VelocityBufferPass extends Pass {
 
 /** Shutter-style blur integrates the velocity buffer; it does not accumulate old frames. */
 export class VelocityMotionBlurPass extends Pass {
-  private readonly material: THREE.ShaderMaterial;
+  private readonly material: THREE.RawShaderMaterial;
   private readonly quad: FullScreenQuad;
 
   constructor(velocityTexture: THREE.Texture) {
     super();
-    this.material = new THREE.ShaderMaterial({
+    this.material = new THREE.RawShaderMaterial({
       glslVersion: THREE.GLSL3,
       uniforms: {
         tDiffuse: { value: null },
