@@ -12,15 +12,16 @@
  *     --out /data/out/england \
  *     --version v1 \
  *     --pmtiles /data/out/england/pmtiles/england-v1.pmtiles \
- *     [--emit-chunks] [--max-chunks 500]
+ *     [--emit-chunks] [--emit-runtime-chunks] [--max-open-files 64]
  */
 
 import fs from 'node:fs';
 import path from 'node:path';
 import readline from 'node:readline';
 import crypto from 'node:crypto';
-import { assignChunkKey, CHUNK_GRID_DEG } from './partitioner';
+import { assignChunkKey, assignOverlappingChunks, CHUNK_GRID_DEG } from './partitioner';
 import { convertFeaturesToWorldChunk, type RawIngestionFeature } from '../../src/geospatial/ingestion';
+import type { ChunkManifestEntry, PmtilesAssetEntry, RegionReleaseManifest } from '../../src/shared/types/worldContract';
 
 export type FeatureCategory = 'roads' | 'buildings' | 'transport' | 'natural' | 'places' | 'settlements';
 
@@ -40,7 +41,7 @@ export function classifyOsmTags(tags: Record<string, unknown>): FeatureCategory 
   if (tags.building) return 'buildings';
   if (tags.highway) return 'roads';
   if (tags.railway) return 'transport';
-  if (tags.waterway || tags.natural || tags.leisure) return 'natural';
+  if (tags.waterway || tags.natural || tags.leisure || tags.landuse) return 'natural';
   if (tags.place) return 'settlements';
   if (tags.amenity || tags.tourism || tags.shop) return 'places';
   return null;
@@ -58,17 +59,44 @@ function extractRepresentativeLonLat(geometry: { type: string; coordinates: unkn
       return [first[0], first[1]];
     }
   }
-  if (geometry.type === 'Polygon' || geometry.type === 'MultiLineString') {
+  if (geometry.type === 'Polygon') {
     const ring = c[0];
-    if (Array.isArray(ring) && Array.isArray(ring[0]) && typeof ring[0][0] === 'number' && typeof ring[0][1] === 'number') {
-      return [ring[0][0], ring[0][1]];
-    }
+    if (!Array.isArray(ring)) return null;
+    const points = ring.filter(
+      (point): point is [number, number] =>
+        Array.isArray(point) && typeof point[0] === 'number' && typeof point[1] === 'number'
+    );
+    if (points.length > 1 && points[0][0] === points[points.length - 1][0] && points[0][1] === points[points.length - 1][1]) points.pop();
+    if (points.length < 3) return null;
+    const sum = points.reduce<[number, number]>(
+      (acc, point) => [acc[0] + point[0], acc[1] + point[1]],
+      [0, 0]
+    );
+    // Match ingestion.ts's outer-ring centroid rule so buildings are written
+    // to the same 0.01-degree cell that later accepts their ownership.
+    return [sum[0] / points.length, sum[1] / points.length];
   }
   if (geometry.type === 'MultiPolygon') {
-    const poly = c[0];
-    const ring = Array.isArray(poly) ? poly[0] : null;
-    if (Array.isArray(ring) && Array.isArray(ring[0]) && typeof ring[0][0] === 'number' && typeof ring[0][1] === 'number') {
-      return [ring[0][0], ring[0][1]];
+    const polygon = c[0];
+    const ring = Array.isArray(polygon) ? polygon[0] : null;
+    if (!Array.isArray(ring)) return null;
+    const points = ring.filter(
+      (point): point is [number, number] =>
+        Array.isArray(point) && typeof point[0] === 'number' && typeof point[1] === 'number'
+    );
+    if (points.length > 1 && points[0][0] === points[points.length - 1][0] && points[0][1] === points[points.length - 1][1]) points.pop();
+    if (points.length < 3) return null;
+    const sum = points.reduce<[number, number]>(
+      (acc, point) => [acc[0] + point[0], acc[1] + point[1]],
+      [0, 0]
+    );
+    return [sum[0] / points.length, sum[1] / points.length];
+  }
+  if (geometry.type === 'MultiLineString') {
+    const line = c[0];
+    const first = Array.isArray(line) ? line[0] : null;
+    if (Array.isArray(first) && typeof first[0] === 'number' && typeof first[1] === 'number') {
+      return [first[0], first[1]];
     }
   }
   return null;
@@ -117,6 +145,63 @@ export function parseGeoJsonSeqLine(rawLine: string): ParsedGeoFeature | null {
     name: typeof props.name === 'string' ? props.name : null,
     tags: props,
     geometry: { type: geometry.type, coordinates: geometry.coordinates },
+  };
+}
+
+function getPolygonPartChunkKeys(
+  geometry: { type: string; coordinates: unknown },
+  regionId: 'england' | 'scotland',
+  datasetVersion: string
+): ReturnType<typeof assignChunkKey>[] {
+  if (geometry.type !== 'MultiPolygon' || !Array.isArray(geometry.coordinates)) return [];
+  const keys = new Map<string, ReturnType<typeof assignChunkKey>>();
+  for (const polygon of geometry.coordinates) {
+    const ring = Array.isArray(polygon) ? polygon[0] : null;
+    if (!Array.isArray(ring)) continue;
+    const points = ring.filter(
+      (point): point is [number, number] =>
+        Array.isArray(point) && typeof point[0] === 'number' && typeof point[1] === 'number'
+    );
+    if (points.length > 1 && points[0][0] === points[points.length - 1][0] && points[0][1] === points[points.length - 1][1]) points.pop();
+    if (points.length < 3) continue;
+    const sum = points.reduce<[number, number]>(
+      (acc, point) => [acc[0] + point[0], acc[1] + point[1]],
+      [0, 0]
+    );
+    const key = assignChunkKey(
+      sum[1] / points.length,
+      sum[0] / points.length,
+      regionId,
+      datasetVersion,
+      CHUNK_GRID_DEG
+    );
+    keys.set(key.id, key);
+  }
+  return [...keys.values()];
+}
+
+function getGeometryBounds(geometry: { type: string; coordinates: unknown }): {
+  south: number;
+  west: number;
+  north: number;
+  east: number;
+} | null {
+  const points: Array<[number, number]> = [];
+  const visit = (value: unknown): void => {
+    if (!Array.isArray(value)) return;
+    if (value.length >= 2 && typeof value[0] === 'number' && typeof value[1] === 'number') {
+      points.push([value[0], value[1]]);
+      return;
+    }
+    for (const child of value) visit(child);
+  };
+  visit(geometry.coordinates);
+  if (points.length === 0) return null;
+  return {
+    west: Math.min(...points.map(([lon]) => lon)),
+    east: Math.max(...points.map(([lon]) => lon)),
+    south: Math.min(...points.map(([, lat]) => lat)),
+    north: Math.max(...points.map(([, lat]) => lat)),
   };
 }
 
@@ -170,7 +255,10 @@ export async function processCanonicalGeoJsonSeq(opts: {
   pmtilesPath?: string;
   emitChunks?: boolean;
   emitRuntimeChunks?: boolean;
-  maxChunks?: number;
+  maxChunks?: number; // Backward-compatible alias for maxOpenFiles.
+  maxOpenFiles?: number;
+  coverageComplete?: boolean;
+  osmTimestamp?: string;
 }): Promise<RegionValidationReport> {
   const manifestsDir = path.join(opts.outDir, 'manifests');
   const chunksDir = path.join(opts.outDir, 'chunks');
@@ -189,9 +277,46 @@ export async function processCanonicalGeoJsonSeq(opts: {
   let skippedLines = 0;
 
   const chunkMap = new Map<string, ChunkStatsEntry>();
-  const openStreams = new Map<string, fs.WriteStream>();
-  const runtimeBuckets = new Map<string, { gridX: number; gridY: number; features: RawIngestionFeature[] }>();
-  const maxChunks = opts.maxChunks ?? 500;
+  // A bounded LRU of open file descriptors lets national processing emit every
+  // populated chunk without retaining every feature or opening thousands of files.
+  const requestedOpenFiles = opts.maxOpenFiles ?? opts.maxChunks ?? 64;
+  const maxOpenFiles = Number.isFinite(requestedOpenFiles) && requestedOpenFiles > 0
+    ? Math.max(1, Math.floor(requestedOpenFiles))
+    : 64;
+  const spoolDir = opts.emitChunks ? chunksDir : path.join(opts.outDir, '.runtime-source');
+  if (opts.emitChunks || opts.emitRuntimeChunks) {
+    fs.rmSync(spoolDir, { recursive: true, force: true });
+    fs.mkdirSync(spoolDir, { recursive: true });
+  }
+  const openFiles = new Map<string, { fd: number; lastUsed: number }>();
+  let fileUseClock = 0;
+
+  const appendChunkRecord = (chunkId: string, record: RawIngestionFeature): void => {
+    const line = JSON.stringify(record) + '\n';
+    let handle = openFiles.get(chunkId);
+    if (!handle) {
+      if (openFiles.size >= maxOpenFiles) {
+        let oldestKey: string | undefined;
+        let oldestUse = Number.POSITIVE_INFINITY;
+        for (const [key, value] of openFiles) {
+          if (value.lastUsed < oldestUse) {
+            oldestKey = key;
+            oldestUse = value.lastUsed;
+          }
+        }
+        if (oldestKey) {
+          const oldest = openFiles.get(oldestKey);
+          if (oldest) fs.closeSync(oldest.fd);
+          openFiles.delete(oldestKey);
+        }
+      }
+      const fd = fs.openSync(path.join(spoolDir, `${chunkId}.ndjson`), 'a');
+      handle = { fd, lastUsed: 0 };
+      openFiles.set(chunkId, handle);
+    }
+    handle.lastUsed = ++fileUseClock;
+    fs.writeSync(handle.fd, line);
+  };
 
   const rl = readline.createInterface({
     input: fs.createReadStream(opts.inputPath, { encoding: 'utf8' }),
@@ -209,57 +334,43 @@ export async function processCanonicalGeoJsonSeq(opts: {
     totalProcessed++;
 
     const ck = assignChunkKey(parsed.lat, parsed.lon, opts.regionId, opts.datasetVersion, CHUNK_GRID_DEG);
-    let entry = chunkMap.get(ck.id);
-    if (!entry) {
-      entry = {
-        chunkId: ck.id,
-        regionId: opts.regionId,
-        gridX: ck.gridX,
-        gridY: ck.gridY,
-        r2Prefix: ck.r2Prefix,
-        roads: 0,
-        buildings: 0,
-        transport: 0,
-        natural: 0,
-        places: 0,
-        settlements: 0,
-        total: 0,
-      };
-      chunkMap.set(ck.id, entry);
-    }
-    entry[parsed.category]++;
-    entry.total++;
+    // OSM road ways often cross several cells. Write them to every intersected
+    // cell so the runtime converter can retain the local segment in each chunk.
+    const roadBounds = parsed.category === 'roads' ? getGeometryBounds(parsed.geometry) : null;
+    const multiPolygonKeys =
+      parsed.category === 'buildings' && parsed.geometry.type === 'MultiPolygon'
+        ? getPolygonPartChunkKeys(parsed.geometry, opts.regionId, opts.datasetVersion)
+        : [];
+    const chunkKeys = roadBounds
+      ? assignOverlappingChunks(roadBounds, opts.regionId, opts.datasetVersion, CHUNK_GRID_DEG)
+      : multiPolygonKeys.length > 0
+        ? multiPolygonKeys
+        : [ck];
 
-    if (opts.emitChunks) {
-      let ws = openStreams.get(ck.id);
-      if (!ws && openStreams.size < maxChunks) {
-        const chunkFile = path.join(chunksDir, `${ck.id}.ndjson`);
-        ws = fs.createWriteStream(chunkFile, { flags: 'a' });
-        openStreams.set(ck.id, ws);
+    for (const chunkKey of chunkKeys) {
+      let entry = chunkMap.get(chunkKey.id);
+      if (!entry) {
+        entry = {
+          chunkId: chunkKey.id,
+          regionId: opts.regionId,
+          gridX: chunkKey.gridX,
+          gridY: chunkKey.gridY,
+          r2Prefix: chunkKey.r2Prefix,
+          roads: 0,
+          buildings: 0,
+          transport: 0,
+          natural: 0,
+          places: 0,
+          settlements: 0,
+          total: 0,
+        };
+        chunkMap.set(chunkKey.id, entry);
       }
-      if (ws) {
-        ws.write(
-          JSON.stringify({
-            id: parsed.stableKey,
-            osmId: parsed.osmId,
-            osmType: parsed.osmType,
-            category: parsed.category,
-            name: parsed.name,
-            lat: parsed.lat,
-            lon: parsed.lon,
-            geometry: parsed.geometry,
-          }) + '\n'
-        );
-      }
-    }
-    if (opts.emitRuntimeChunks) {
-      let bucket = runtimeBuckets.get(ck.id);
-      if (!bucket && runtimeBuckets.size < maxChunks) {
-        bucket = { gridX: ck.gridX, gridY: ck.gridY, features: [] };
-        runtimeBuckets.set(ck.id, bucket);
-      }
-      if (bucket) {
-        bucket.features.push({
+      entry[parsed.category]++;
+      entry.total++;
+
+      if (opts.emitChunks || opts.emitRuntimeChunks) {
+        appendChunkRecord(chunkKey.id, {
           id: parsed.stableKey,
           osmId: parsed.osmId,
           osmType: parsed.osmType,
@@ -272,52 +383,10 @@ export async function processCanonicalGeoJsonSeq(opts: {
     }
   }
 
-  for (const ws of openStreams.values()) {
-    await new Promise<void>((resolve) => ws.end(() => resolve()));
-  }
+  for (const handle of openFiles.values()) fs.closeSync(handle.fd);
+  openFiles.clear();
 
-  let runtimeEmittedCount = 0;
-  if (opts.emitRuntimeChunks) {
-    const runtimeDir = path.join(opts.outDir, 'runtime_chunks');
-    fs.mkdirSync(runtimeDir, { recursive: true });
-    for (const [chunkId, bucket] of runtimeBuckets.entries()) {
-      const west = Number((bucket.gridX * CHUNK_GRID_DEG).toFixed(6));
-      const south = Number((bucket.gridY * CHUNK_GRID_DEG).toFixed(6));
-      const converted = convertFeaturesToWorldChunk({
-        chunkId: `${opts.regionId}-${chunkId}`,
-        regionId: opts.regionId,
-        city: opts.regionId === 'england' ? 'England' : 'Scotland',
-        district: chunkId,
-        displayName: `${opts.regionId.toUpperCase()} ${chunkId}`,
-        bounds: {
-          south,
-          west,
-          north: Number((south + CHUNK_GRID_DEG).toFixed(6)),
-          east: Number((west + CHUNK_GRID_DEG).toFixed(6)),
-        },
-        features: bucket.features,
-        source: path.basename(opts.inputPath),
-        datasetVersion: opts.datasetVersion,
-        enforceBoundsOwnership: true,
-      });
-      if (converted.chunk.counts.buildings > 0 || converted.chunk.counts.roads > 0) {
-        fs.writeFileSync(
-          path.join(runtimeDir, `${converted.chunk.chunkId}.json`),
-          JSON.stringify(converted.chunk)
-        );
-        runtimeEmittedCount++;
-      }
-    }
-  }
-
-  const indexPath = path.join(manifestsDir, 'chunk_index.jsonl');
-  const idxStream = fs.createWriteStream(indexPath, { encoding: 'utf8' });
-  const sortedEntries = Array.from(chunkMap.values()).sort((a, b) => b.total - a.total);
-  for (const e of sortedEntries) {
-    idxStream.write(JSON.stringify(e) + '\n');
-  }
-  await new Promise<void>((resolve) => idxStream.end(() => resolve()));
-
+  const generatedAt = new Date().toISOString();
   let pmtilesMeta: RegionValidationReport['pmtiles'];
   if (opts.pmtilesPath && fs.existsSync(opts.pmtilesPath)) {
     const stat = fs.statSync(opts.pmtilesPath);
@@ -333,10 +402,177 @@ export async function processCanonicalGeoJsonSeq(opts: {
     };
   }
 
+  let runtimeEmittedCount = 0;
+  const runtimeManifestChunks: ChunkManifestEntry[] = [];
+  let runtimeFeatureTotals = { buildings: 0, enterableBuildings: 0, roads: 0, railways: 0, greenAreas: 0, waterAreas: 0, pois: 0 };
+  if (opts.emitRuntimeChunks) {
+    const runtimeDir = path.join(opts.outDir, 'runtime_chunks');
+    fs.rmSync(runtimeDir, { recursive: true, force: true });
+    fs.mkdirSync(runtimeDir, { recursive: true });
+    for (const entry of chunkMap.values()) {
+      const sourcePath = path.join(spoolDir, `${entry.chunkId}.ndjson`);
+      if (!fs.existsSync(sourcePath)) continue;
+      const features: RawIngestionFeature[] = [];
+      const chunkReader = readline.createInterface({
+        input: fs.createReadStream(sourcePath, { encoding: 'utf8' }),
+        crlfDelay: Infinity,
+      });
+      for await (const line of chunkReader) {
+        if (!line.trim()) continue;
+        try {
+          features.push(JSON.parse(line) as RawIngestionFeature);
+        } catch {
+          skippedLines++;
+        }
+      }
+      if (features.length === 0) continue;
+
+      const west = Number((entry.gridX * CHUNK_GRID_DEG).toFixed(6));
+      const south = Number((entry.gridY * CHUNK_GRID_DEG).toFixed(6));
+      const converted = convertFeaturesToWorldChunk({
+        chunkId: `${opts.regionId}-${entry.chunkId}`,
+        regionId: opts.regionId,
+        city: opts.regionId === 'england' ? 'England' : 'Scotland',
+        district: entry.chunkId,
+        displayName: `${opts.regionId.toUpperCase()} ${entry.chunkId}`,
+        bounds: {
+          south,
+          west,
+          north: Number((south + CHUNK_GRID_DEG).toFixed(6)),
+          east: Number((west + CHUNK_GRID_DEG).toFixed(6)),
+        },
+        features,
+        source: path.basename(opts.inputPath),
+        datasetVersion: opts.datasetVersion,
+        osmTimestamp: opts.osmTimestamp,
+        enforceBoundsOwnership: true,
+      });
+      const runtimeCounts = converted.chunk.counts;
+      const runtimeFeatureCount = runtimeCounts.buildings + runtimeCounts.roads + runtimeCounts.railways + runtimeCounts.greenAreas + runtimeCounts.waterAreas + runtimeCounts.pois;
+      if (runtimeFeatureCount > 0) {
+        const fileName = `${converted.chunk.chunkId}.json`;
+        const payload = JSON.stringify(converted.chunk);
+        const runtimePath = path.join(runtimeDir, fileName);
+        fs.writeFileSync(runtimePath, payload);
+        const sha256 = crypto.createHash('sha256').update(payload).digest('hex');
+        const counts = converted.chunk.counts;
+        const total = counts.buildings + counts.roads + counts.railways + counts.greenAreas + counts.waterAreas + counts.pois;
+        runtimeFeatureTotals.buildings += counts.buildings;
+        runtimeFeatureTotals.enterableBuildings += counts.enterableBuildings;
+        runtimeFeatureTotals.roads += counts.roads;
+        runtimeFeatureTotals.railways += counts.railways;
+        runtimeFeatureTotals.greenAreas += counts.greenAreas;
+        runtimeFeatureTotals.waterAreas += counts.waterAreas;
+        runtimeFeatureTotals.pois += counts.pois;
+        runtimeManifestChunks.push({
+          chunkId: converted.chunk.chunkId,
+          regionId: opts.regionId,
+          city: converted.chunk.city,
+          district: converted.chunk.district,
+          displayName: converted.chunk.displayName,
+          bounds: converted.chunk.bounds,
+          r2Key: `atlas/world/${opts.datasetVersion}/${opts.regionId}/chunks/${fileName}`,
+          apiUrl: `/api/world/chunks/${opts.datasetVersion}/${opts.regionId}/chunks/${fileName}`,
+          sha256,
+          sizeBytes: Buffer.byteLength(payload),
+          counts: {
+            buildings: counts.buildings,
+            enterableBuildings: counts.enterableBuildings,
+            roads: counts.roads,
+            railways: counts.railways,
+            greenAreas: counts.greenAreas,
+            waterAreas: counts.waterAreas,
+            pois: counts.pois,
+            total,
+          },
+          processingState: 'READY_LOCAL',
+        });
+        runtimeEmittedCount++;
+      }
+    }
+    if (!opts.emitChunks) fs.rmSync(spoolDir, { recursive: true, force: true });
+  }
+
+  if (opts.emitRuntimeChunks) {
+    const chunkBounds = [...chunkMap.values()];
+    const rawBounds = chunkBounds.reduce(
+      (acc, entry) => ({
+        south: Math.min(acc.south, entry.gridY * CHUNK_GRID_DEG),
+        west: Math.min(acc.west, entry.gridX * CHUNK_GRID_DEG),
+        north: Math.max(acc.north, (entry.gridY + 1) * CHUNK_GRID_DEG),
+        east: Math.max(acc.east, (entry.gridX + 1) * CHUNK_GRID_DEG),
+      }),
+      { south: Number.POSITIVE_INFINITY, west: Number.POSITIVE_INFINITY, north: Number.NEGATIVE_INFINITY, east: Number.NEGATIVE_INFINITY }
+    );
+    const bounds = chunkBounds.length > 0
+      ? {
+          south: Number(rawBounds.south.toFixed(6)),
+          west: Number(rawBounds.west.toFixed(6)),
+          north: Number(rawBounds.north.toFixed(6)),
+          east: Number(rawBounds.east.toFixed(6)),
+        }
+      : { south: 0, west: 0, north: 0, east: 0 };
+    const pmtilesAssets: PmtilesAssetEntry[] = pmtilesMeta
+      ? [{
+          regionId: opts.regionId,
+          assetKind: 'custom-osm',
+          pmtilesUrl: pmtilesMeta.publicApiUrl,
+          r2Key: pmtilesMeta.r2Key,
+          sizeBytes: pmtilesMeta.sizeBytes,
+          sha256: pmtilesMeta.sha256,
+          sourceTimestamp: opts.osmTimestamp ?? generatedAt,
+          minZoom: 4,
+          maxZoom: 15,
+          vectorLayers: [opts.regionId],
+          publicationState: 'READY_LOCAL',
+        }]
+      : [];
+    const regionManifest: RegionReleaseManifest = {
+      manifestVersion: '2.3.0',
+      worldVersion: opts.datasetVersion,
+      regionId: opts.regionId,
+      datasetVersion: opts.datasetVersion,
+      sourceTimestamp: opts.osmTimestamp ?? generatedAt,
+      sourceLicence: 'ODbL 1.0',
+      attribution: '© OpenStreetMap contributors',
+      bounds,
+      processingState: 'READY_LOCAL',
+      publicationState: 'READY_LOCAL',
+      coverageComplete: opts.coverageComplete === true,
+      featureCounts: {
+        buildings: runtimeFeatureTotals.buildings,
+        enterableBuildings: runtimeFeatureTotals.enterableBuildings,
+        roads: runtimeFeatureTotals.roads,
+        railways: runtimeFeatureTotals.railways,
+        greenAreas: runtimeFeatureTotals.greenAreas,
+        waterAreas: runtimeFeatureTotals.waterAreas,
+        pois: runtimeFeatureTotals.pois,
+        places: counts.places,
+        settlements: counts.settlements,
+        total: runtimeFeatureTotals.buildings + runtimeFeatureTotals.roads + runtimeFeatureTotals.railways + runtimeFeatureTotals.greenAreas + runtimeFeatureTotals.waterAreas + runtimeFeatureTotals.pois,
+      },
+      chunks: runtimeManifestChunks,
+      pmtilesAssets,
+      updatedAt: generatedAt,
+    };
+    fs.writeFileSync(
+      path.join(manifestsDir, 'region_manifest.json'),
+      JSON.stringify(regionManifest, null, 2)
+    );
+  }
+
+  const indexPath = path.join(manifestsDir, 'chunk_index.jsonl');
+  const idxStream = fs.createWriteStream(indexPath, { encoding: 'utf8' });
+  const sortedEntries = Array.from(chunkMap.values()).sort((a, b) => b.total - a.total);
+  for (const e of sortedEntries) {
+    idxStream.write(JSON.stringify(e) + '\n');
+  }
+  await new Promise<void>((resolve) => idxStream.end(() => resolve()));
+
   const report: RegionValidationReport = {
     regionId: opts.regionId,
     datasetVersion: opts.datasetVersion,
-    generatedAt: new Date().toISOString(),
+    generatedAt,
     sourceFile: opts.inputPath,
     counts: {
       ...counts,
@@ -347,7 +583,7 @@ export async function processCanonicalGeoJsonSeq(opts: {
     chunkGridDeg: CHUNK_GRID_DEG,
     pmtiles: pmtilesMeta,
     sampleChunks: sortedEntries.slice(0, 10),
-    emittedChunkFiles: openStreams.size + runtimeEmittedCount,
+    emittedChunkFiles: (opts.emitChunks ? chunkMap.size : 0) + runtimeEmittedCount,
   };
 
   fs.writeFileSync(path.join(manifestsDir, 'validation_report.json'), JSON.stringify(report, null, 2));
@@ -389,12 +625,14 @@ if (isEntry) {
   const pmtilesPath = getArg(args, '--pmtiles');
   const emitChunks = args.includes('--emit-chunks');
   const emitRuntimeChunks = args.includes('--emit-runtime-chunks');
-  const maxChunksRaw = getArg(args, '--max-chunks');
-  const maxChunks = maxChunksRaw ? Number(maxChunksRaw) : undefined;
+  const coverageComplete = args.includes('--coverage-complete');
+  const osmTimestamp = getArg(args, '--osm-timestamp');
+  const maxOpenFilesRaw = getArg(args, '--max-open-files') ?? getArg(args, '--max-chunks');
+  const maxOpenFiles = maxOpenFilesRaw ? Number(maxOpenFilesRaw) : undefined;
 
   if ((regionArg !== 'england' && regionArg !== 'scotland') || !inputPath || !outDir) {
     console.error(
-      'Usage: npx tsx scripts/geography/build-gameplay-chunks.ts --region <england|scotland> --input <canonical.geojsonseq> --out <dir> [--version v1] [--pmtiles <file>] [--emit-chunks] [--emit-runtime-chunks] [--max-chunks N]'
+      'Usage: npx tsx scripts/geography/build-gameplay-chunks.ts --region <england|scotland> --input <canonical.geojsonseq> --out <dir> [--version v1] [--pmtiles <file>] [--emit-chunks] [--emit-runtime-chunks] [--max-open-files N]'
     );
     process.exit(1);
   }
@@ -407,7 +645,9 @@ if (isEntry) {
     pmtilesPath: pmtilesPath ? path.resolve(pmtilesPath) : undefined,
     emitChunks,
     emitRuntimeChunks,
-    maxChunks,
+    maxOpenFiles,
+    coverageComplete,
+    osmTimestamp,
   })
     .then((report) => {
       console.log(JSON.stringify(report, null, 2));

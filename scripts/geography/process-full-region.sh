@@ -13,6 +13,8 @@ INPUT_PBF="${2:?Input .osm.pbf path required}"
 OUT_ROOT="${3:-/data/out}"
 VERSION="${4:-v1}"
 EMIT_CHUNKS="${EMIT_CHUNKS:-0}"
+EMIT_RUNTIME_CHUNKS="${EMIT_RUNTIME_CHUNKS:-1}"
+MAX_OPEN_FILES="${MAX_OPEN_FILES:-64}"
 
 if [[ "$REGION" != "england" && "$REGION" != "scotland" ]]; then
   echo "ERROR: Invalid region '$REGION'. Expected 'england' or 'scotland'." >&2
@@ -48,6 +50,7 @@ node --version
 
 echo "=== [1/6] Validating PBF metadata & checksums ==="
 osmium fileinfo -e "$INPUT_PBF" > "${MANIFEST_DIR}/source_fileinfo.txt"
+OSM_TIMESTAMP="$(osmium fileinfo -g header.option.osmosis_replication_timestamp "$INPUT_PBF" 2>/dev/null || true)"
 md5sum "$INPUT_PBF" > "${MANIFEST_DIR}/source.md5"
 sha256sum "$INPUT_PBF" > "${MANIFEST_DIR}/source.sha256"
 
@@ -56,7 +59,7 @@ osmium tags-filter "$INPUT_PBF" \
   w/highway \
   w/building \
   w/railway n/railway \
-  w/waterway w/natural n/natural w/leisure \
+  w/waterway w/natural n/natural w/leisure w/landuse n/landuse \
   n/amenity w/amenity n/tourism w/tourism n/shop \
   n/place \
   -o "${WORK_DIR}/${REGION}-filtered.osm.pbf" --overwrite
@@ -93,15 +96,25 @@ CHUNK_ARGS=(
   --out "${OUT_ROOT}/${REGION}"
   --version "$VERSION"
   --pmtiles "$PMTILES_OUT"
+  --max-open-files "$MAX_OPEN_FILES"
 )
+if [[ -n "$OSM_TIMESTAMP" ]]; then
+  CHUNK_ARGS+=(--osm-timestamp "$OSM_TIMESTAMP")
+fi
 if [[ "$EMIT_CHUNKS" == "1" ]]; then
   CHUNK_ARGS+=(--emit-chunks)
+fi
+if [[ "$EMIT_RUNTIME_CHUNKS" == "1" ]]; then
+  CHUNK_ARGS+=(--emit-runtime-chunks --coverage-complete)
 fi
 
 if command -v tsx >/dev/null 2>&1 && [[ -f "${SCRIPT_DIR}/build-gameplay-chunks.ts" ]]; then
   tsx "${SCRIPT_DIR}/build-gameplay-chunks.ts" "${CHUNK_ARGS[@]}"
   if [[ -f "${SCRIPT_DIR}/validate-pmtiles.ts" ]]; then
     tsx "${SCRIPT_DIR}/validate-pmtiles.ts" "$PMTILES_OUT" > "${MANIFEST_DIR}/pmtiles_header_validation.json"
+  fi
+  if [[ "$EMIT_RUNTIME_CHUNKS" == "1" && -f "${SCRIPT_DIR}/build-world-release-manifest.ts" ]]; then
+    tsx "${SCRIPT_DIR}/build-world-release-manifest.ts" --out "$OUT_ROOT" --version "$VERSION"
   fi
 else
   echo "WARNING: tsx or build-gameplay-chunks.ts not found in ${SCRIPT_DIR}; skipping JS chunk index."

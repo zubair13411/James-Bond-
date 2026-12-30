@@ -10,8 +10,9 @@
 # Environment flags:
 #   MIN_RAM_MB   (default: 2048 for single regional extract; benchmarked per region)
 #   MIN_DISK_GB  (default: 10)
-#   EMIT_CHUNKS  (default: 1 for regional jobs, capped by MAX_CHUNKS)
-#   MAX_CHUNKS   (default: 500)
+#   EMIT_CHUNKS         (default: 1; preserves source NDJSON)
+#   EMIT_RUNTIME_CHUNKS (default: 1; writes runtime WorldChunkData JSON)
+#   MAX_OPEN_FILES      (default: 64; file-descriptor budget, not a chunk limit)
 #   FORCE_RERUN  (default: 0 — skips completed jobs whose checksum matches)
 
 set -euo pipefail
@@ -21,7 +22,8 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 MIN_RAM_MB="${MIN_RAM_MB:-2048}"
 MIN_DISK_GB="${MIN_DISK_GB:-10}"
 EMIT_CHUNKS="${EMIT_CHUNKS:-1}"
-MAX_CHUNKS="${MAX_CHUNKS:-500}"
+EMIT_RUNTIME_CHUNKS="${EMIT_RUNTIME_CHUNKS:-1}"
+MAX_OPEN_FILES="${MAX_OPEN_FILES:-${MAX_CHUNKS:-64}}"
 FORCE_RERUN="${FORCE_RERUN:-0}"
 
 check_resources() {
@@ -126,12 +128,14 @@ run_osmium_to_chunks() {
   local tmp_pbf="${job_dir}/tmp/${job_id}-filtered.osm.pbf"
   local seq_file="${job_dir}/tmp/${job_id}-canonical.geojsonseq"
   local time_log="${job_dir}/tmp/${job_id}-time.log"
+  local osm_timestamp
+  osm_timestamp="$(osmium fileinfo -g header.option.osmosis_replication_timestamp "$input_pbf" 2>/dev/null || true)"
   mkdir -p "${job_dir}/tmp" "${job_dir}/manifests"
 
   echo "=== Filtering OSM categories (${job_id}) ==="
   osmium tags-filter "$input_pbf" \
     w/highway w/building w/railway n/railway \
-    w/waterway w/natural n/natural w/leisure \
+    w/waterway w/natural n/natural w/leisure w/landuse n/landuse \
     n/amenity w/amenity n/tourism w/tourism n/shop n/place \
     -o "$tmp_pbf" --overwrite
 
@@ -148,10 +152,16 @@ run_osmium_to_chunks() {
     --input "$seq_file"
     --out "$job_dir"
     --version "$version"
-    --max-chunks "$MAX_CHUNKS"
+    --max-open-files "$MAX_OPEN_FILES"
   )
+  if [[ -n "$osm_timestamp" ]]; then
+    chunk_args+=(--osm-timestamp "$osm_timestamp")
+  fi
   if [[ "$EMIT_CHUNKS" == "1" ]]; then
     chunk_args+=(--emit-chunks)
+  fi
+  if [[ "$EMIT_RUNTIME_CHUNKS" == "1" ]]; then
+    chunk_args+=(--emit-runtime-chunks)
   fi
 
   if command -v /usr/bin/time >/dev/null 2>&1; then
