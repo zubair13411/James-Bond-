@@ -285,9 +285,9 @@ async function handleStaticChunkedPmtiles(
   request: Request,
   env: Env,
   worldVersion: string,
-  regionId: 'england' | 'scotland'
+  regionId: 'england' | 'scotland',
+  corsHeaders: Record<string, string>
 ): Promise<Response> {
-  const corsHeaders = buildCorsHeaders(request);
   if (request.method === 'OPTIONS') {
     return new Response(null, { status: 204, headers: corsHeaders });
   }
@@ -549,18 +549,6 @@ async function resolveAuthenticatedPlayer(
 }
 
 export async function handleWorkerRequest(request: Request, env: Env): Promise<Response> {
-  const staticPmtilesUrl = new URL(request.url);
-  if (staticPmtilesUrl.pathname.startsWith('/api/world/pmtiles-static/')) {
-    const routeSegments = staticPmtilesUrl.pathname.slice('/api/world/pmtiles-static/'.length).split('/').filter(Boolean);
-    if (routeSegments.length !== 2 || !isValidRegionId(routeSegments[1])) {
-      return new Response(JSON.stringify({ error: 'INVALID_STATIC_PMTILES_PATH' }), {
-        status: 400,
-        headers: { ...buildCorsHeaders(request), 'Content-Type': 'application/json; charset=utf-8' },
-      });
-    }
-    return handleStaticChunkedPmtiles(request, env, routeSegments[0], routeSegments[1]);
-  }
-
   const url = new URL(request.url);
   const { pathname } = url;
 
@@ -573,6 +561,14 @@ export async function handleWorkerRequest(request: Request, env: Env): Promise<R
   const host = request.headers.get('X-Forwarded-Host') ?? request.headers.get('Host') ?? url.host;
   const isPlayerRoute = pathname.startsWith('/api/player/') || pathname === '/api/saves';
   const corsHeaders = buildCorsHeaders(origin, host, allowedOrigins, isPlayerRoute);
+
+  if (pathname.startsWith('/api/world/pmtiles-static/')) {
+    const routeSegments = pathname.slice('/api/world/pmtiles-static/'.length).split('/').filter(Boolean);
+    if (routeSegments.length !== 2 || !isValidRegionId(routeSegments[1])) {
+      return json({ error: 'INVALID_STATIC_PMTILES_PATH' }, 400, corsHeaders);
+    }
+    return handleStaticChunkedPmtiles(request, env, routeSegments[0], routeSegments[1], corsHeaders);
+  }
 
   if (request.method === 'OPTIONS') {
     return new Response(null, { status: 204, headers: corsHeaders });
