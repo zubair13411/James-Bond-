@@ -65,6 +65,7 @@ function extractRepresentativeLonLat(geometry: { type: string; coordinates: unkn
       (point): point is [number, number] =>
         Array.isArray(point) && typeof point[0] === 'number' && typeof point[1] === 'number'
     );
+    if (points.length > 1 && points[0][0] === points[points.length - 1][0] && points[0][1] === points[points.length - 1][1]) points.pop();
     if (points.length < 3) return null;
     const sum = points.reduce<[number, number]>(
       (acc, point) => [acc[0] + point[0], acc[1] + point[1]],
@@ -82,6 +83,7 @@ function extractRepresentativeLonLat(geometry: { type: string; coordinates: unkn
       (point): point is [number, number] =>
         Array.isArray(point) && typeof point[0] === 'number' && typeof point[1] === 'number'
     );
+    if (points.length > 1 && points[0][0] === points[points.length - 1][0] && points[0][1] === points[points.length - 1][1]) points.pop();
     if (points.length < 3) return null;
     const sum = points.reduce<[number, number]>(
       (acc, point) => [acc[0] + point[0], acc[1] + point[1]],
