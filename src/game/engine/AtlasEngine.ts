@@ -77,7 +77,7 @@ import {
   syncVehicleRigVisuals,
 } from '../vehicle/vehicleModels';
 import { createParkedVehiclesForChunk, VehicleTrafficController } from '../vehicle/vehicleNavigation';
-import { VehicleWorldSpatialIndex, isVehicleFootprintInWater } from '../vehicle/roadSurface';
+import { VehicleWorldSpatialIndex } from '../vehicle/roadSurface';
 import { VehicleSurfaceEffects } from '../vehicle/vehicleSurfaceEffects';
 import {
   checkVehicleBuildingCollision,
