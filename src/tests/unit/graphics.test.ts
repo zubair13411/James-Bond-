@@ -161,6 +161,42 @@ test('day-cycle phase labels cover sunrise, morning, midday, afternoon, sunset, 
   assert.equal(getTimeOfDayLabel(23 * 60), 'Night');
 });
 
+test('legacy night-first launch settings migrate once without overwriting later manual choices', () => {
+  const originalDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  const storage = new Map<string, string>([
+    ['project_atlas_settings_v1', JSON.stringify({ gameTimeMinutes: 17 * 60 + 40, weather: 'fog' })],
+  ]);
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: {
+      getItem: (key: string) => storage.get(key) ?? null,
+      setItem: (key: string, value: string) => { storage.set(key, value); },
+    },
+  });
+
+  try {
+    const migrated = loadLocalSettings();
+    assert.equal(migrated.gameTimeMinutes, 8 * 60);
+    assert.equal(migrated.weather, 'clear');
+    assert.equal(storage.get('project_atlas_day_cycle_start_migration_v1'), 'applied');
+
+    storage.set('project_atlas_settings_v1', JSON.stringify({
+      ...migrated,
+      gameTimeMinutes: 19 * 60 + 10,
+      weather: 'fog',
+    }));
+    const laterChoice = loadLocalSettings();
+    assert.equal(laterChoice.gameTimeMinutes, 19 * 60 + 10);
+    assert.equal(laterChoice.weather, 'fog');
+  } finally {
+    if (originalDescriptor) {
+      Object.defineProperty(globalThis, 'localStorage', originalDescriptor);
+    } else {
+      delete (globalThis as typeof globalThis & { localStorage?: Storage }).localStorage;
+    }
+  }
+});
+
 test('computeAtmosphereState handles all 6 weather modes and time-of-day lighting curves', () => {
   for (const w of ['clear', 'cloudy', 'overcast', 'rain', 'fog', 'mist'] as const) {
     assert.equal(isValidWeatherMode(w), true);
