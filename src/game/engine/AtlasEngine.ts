@@ -14,7 +14,9 @@ import type {
   InteractionPrompt,
   NpcLodTier,
   NpcProfile,
+  OsmArea,
   OsmBuilding,
+  OsmRoad,
   RendererCapabilitiesInfo,
   StreamChunkState,
   WeatherMode,
@@ -75,6 +77,8 @@ import {
   syncVehicleRigVisuals,
 } from '../vehicle/vehicleModels';
 import { createParkedVehiclesForChunk, VehicleTrafficController } from '../vehicle/vehicleNavigation';
+import { findNearestRoadSurface } from '../vehicle/roadSurface';
+import { VehicleSurfaceEffects } from '../vehicle/vehicleSurfaceEffects';
 import {
   checkVehicleBuildingCollision,
   stepVehiclePhysics,
@@ -294,6 +298,7 @@ export class AtlasEngine {
   private vehicleRegistry = new VehicleRegistryManager();
   private trafficController = new VehicleTrafficController(32);
   private vehicleRigs = new Map<string, ArticulatedVehicleRig>();
+  private vehicleSurfaceEffects: VehicleSurfaceEffects | null = null;
   private indicatorBlinkAccum = 0;
   private dialogueCameraElapsed = 0;
   private dialogueSpeechUntilSec = 0;
@@ -320,6 +325,10 @@ export class AtlasEngine {
   private loadedChunkGroups = new Map<string, THREE.Group>();
   private streamedBuildingsByChunk = new Map<string, OsmBuilding[]>();
   private streamedRoadsByChunk = new Map<string, WorldChunkData['roads']>();
+  private streamedWaterAreasByChunk = new Map<string, OsmArea[]>();
+  private streamedSurfaceRoads: OsmRoad[] = [];
+  private streamedSurfaceWaterAreas: OsmArea[] = [];
+  private roadSurfaceRefreshAccum = 0;
   private ownedOsmIdsByChunk = new Map<string, ChunkOwnedOsmIds>();
   private renderedBuildingOsmIds = new Set<number>();
   private renderedRoadOsmIds = new Set<number>();
@@ -577,6 +586,8 @@ export class AtlasEngine {
 
     this.scene.add(this.exteriorGroup);
     this.scene.add(this.vehicleLayerGroup);
+    this.vehicleSurfaceEffects = new VehicleSurfaceEffects();
+    this.scene.add(this.vehicleSurfaceEffects.points);
     this.scene.add(this.interiorGroup);
     this.interiorGroup.visible = false;
 
@@ -883,6 +894,11 @@ export class AtlasEngine {
     return this.roadGraph;
   }
 
+  private rebuildVehicleSurfaceMap(): void {
+    this.streamedSurfaceRoads = Array.from(this.streamedRoadsByChunk.values()).flat();
+    this.streamedSurfaceWaterAreas = Array.from(this.streamedWaterAreasByChunk.values()).flat();
+  }
+
   private rebuildStreamedBuildingPool(): void {
     const merged: OsmBuilding[] = [];
     this.buildingGrid.clear();
@@ -925,6 +941,8 @@ export class AtlasEngine {
     this.loadedChunkIds.delete(chunkId);
     this.streamedBuildingsByChunk.delete(chunkId);
     this.streamedRoadsByChunk.delete(chunkId);
+    this.streamedWaterAreasByChunk.delete(chunkId);
+    this.rebuildVehicleSurfaceMap();
     this.roadGraph.removeChunk(chunkId);
     this.npcDestinationRegistry.removeChunk(chunkId);
     const removedVehicleIds = this.vehicleRegistry.unloadChunkVehicles(chunkId);
@@ -1007,6 +1025,8 @@ export class AtlasEngine {
     this.streamManager.markLoaded(chunk.chunkId, false);
     this.streamedBuildingsByChunk.set(chunk.chunkId, bDedup.unique);
     this.streamedRoadsByChunk.set(chunk.chunkId, rDedup.unique);
+    this.streamedWaterAreasByChunk.set(chunk.chunkId, wDedup.unique);
+    this.rebuildVehicleSurfaceMap();
     this.roadGraph.addRoads(rDedup.unique, chunk.chunkId);
     this.npcDestinationRegistry.registerChunk({
       ...chunk,
@@ -1217,6 +1237,10 @@ export class AtlasEngine {
     this.loadedChunkGroups.clear();
     this.streamedBuildingsByChunk.clear();
     this.streamedRoadsByChunk.clear();
+    this.streamedWaterAreasByChunk.clear();
+    this.streamedSurfaceRoads = [];
+    this.streamedSurfaceWaterAreas = [];
+    this.roadSurfaceRefreshAccum = 0;
     this.parkedTrafficRefreshAccum = 0;
     this.ownedOsmIdsByChunk.clear();
     this.renderedBuildingOsmIds.clear();
@@ -1312,6 +1336,8 @@ export class AtlasEngine {
     this.streamManager.markLoaded(chunk.chunkId, true);
     this.streamedBuildingsByChunk.set(chunk.chunkId, bDedup.unique);
     this.streamedRoadsByChunk.set(chunk.chunkId, rDedup.unique);
+    this.streamedWaterAreasByChunk.set(chunk.chunkId, wDedup.unique);
+    this.rebuildVehicleSurfaceMap();
     this.roadGraph.addRoads(rDedup.unique, chunk.chunkId);
     this.npcDestinationRegistry.clear();
     this.npcDestinationRegistry.registerChunk(chunk);
@@ -4474,6 +4500,17 @@ export class AtlasEngine {
     const bound = this.loadedChunkIds.size > 1 ? 660 : 280;
     const activeVehicle = this.vehicleRegistry.getActivePlayerVehicle();
 
+    // Resolve the real OSM road beneath each nearby vehicle at a modest cadence,
+    // so tyre grip, suspension rumble, surface sound and dust match the actual road.
+    this.roadSurfaceRefreshAccum += dt;
+    if (this.roadSurfaceRefreshAccum >= 0.18) {
+      this.roadSurfaceRefreshAccum = 0;
+      for (const vehicle of this.vehicleRegistry.getAllVehicles()) {
+        const match = findNearestRoadSurface(vehicle.x, vehicle.z, this.streamedSurfaceRoads, 11);
+        if (match) vehicle.roadSurface = match.surface;
+      }
+    }
+
     if (!this.activeInterior) {
       this.trafficController.stepTraffic({
         dt,
@@ -4510,7 +4547,9 @@ export class AtlasEngine {
         this.buildingGrid,
         this.vehicleRegistry.getAllVehicles(),
         bound,
-        dt
+        dt,
+        this.streamedSurfaceWaterAreas,
+        this.streamedSurfaceRoads
       );
       this.player.x = activeVehicle.x;
       this.player.y = 0;
@@ -4519,8 +4558,10 @@ export class AtlasEngine {
       this.player.vz = -Math.cos(activeVehicle.yaw) * activeVehicle.speedMps;
       this.player.yaw = activeVehicle.yaw;
       this.audio.updateVehicleAudio(true, activeVehicle.speedMps, throttle, stepRes.brakingHard);
+      this.audio.updateRoadSurfaceAudio(activeVehicle.roadSurface, activeVehicle.speedMps, this.settings.weather);
     } else {
       this.audio.updateVehicleAudio(false, 0, 0, false);
+      this.audio.updateRoadSurfaceAudio('asphalt', 0, this.settings.weather);
       // On-foot character controller with smooth acceleration, gravity & jumping
       const isRunning = frame.sprint;
       const moveSpeed = isRunning ? 7.6 : 4.2;
@@ -4638,6 +4679,7 @@ export class AtlasEngine {
       }
       syncVehicleRigVisuals(rig, v, blinkOn);
     }
+    this.vehicleSurfaceEffects?.update(dt, this.vehicleRegistry.getAllVehicles(), this.settings.weather, this.camera.position);
 
     // Player-centered streaming evaluation (throttled ~4Hz for zero frame jitter)
     if (!this.activeInterior) {
@@ -5073,6 +5115,8 @@ export class AtlasEngine {
     this.clearAllVehicleRigs();
     this.vehicleRegistry.clear();
     this.disposeGroupChildren(this.interiorGroup);
+    this.vehicleSurfaceEffects?.dispose();
+    this.vehicleSurfaceEffects = null;
     if (this.rainLines) {
       this.rainLines.geometry.dispose();
       (this.rainLines.material as THREE.Material).dispose();
