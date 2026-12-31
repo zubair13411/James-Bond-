@@ -850,7 +850,7 @@ export function createArticulatedVehicleRig(
       spokes.instanceMatrix.needsUpdate = true;
       const caliper = new THREE.Mesh(
         trackGeo(new THREE.BoxGeometry(0.075, wheelRadius * 0.34, wheelRadius * 0.20)),
-        new THREE.MeshStandardMaterial({ color: 0x8d2424, metalness: 0.38, roughness: 0.42 })
+        trackMat(new THREE.MeshStandardMaterial({ color: 0x8d2424, metalness: 0.38, roughness: 0.42 }))
       );
       caliper.position.set(0.12, -wheelRadius * 0.12, wheelRadius * 0.28);
       spinGroup.add(tire, brakeDisc, rim, rimRing, spokes, caliper);
