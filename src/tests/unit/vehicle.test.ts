@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import type { OsmBuilding } from '../../shared/types/atlas';
+import type { OsmArea, OsmBuilding, OsmRoad } from '../../shared/types/atlas';
 import { RoadNavigationGraph } from '../../geospatial/roadGraph';
 import { polygonBounds2D, SpatialHashGrid } from '../../geospatial/spatialIndex';
 import { LONDON_CHUNK } from '../../geospatial/worldRegistry';
@@ -29,6 +29,14 @@ import {
   resolveSafeVehicleExitPosition,
   stepVehiclePhysics,
 } from '../../game/vehicle/vehiclePhysics';
+import {
+  findNearestRoadSurface,
+  getRoadSurfaceProfile,
+  getSurfaceParticleStrength,
+  isPointInWaterArea,
+  isVehicleFootprintInWater,
+  normalizeRoadSurface,
+} from '../../game/vehicle/roadSurface';
 import {
   VEHICLE_PAINT_OPTIONS,
   VEHICLE_TRIM_FINISHES,
@@ -173,6 +181,122 @@ test('reference car physics profiles have model-specific dimensions and performa
   assert.ok(heritage.maxForwardSpeedMps < m4.maxForwardSpeedMps);
   assert.notEqual(amg.wheelBaseMeters, m4.wheelBaseMeters);
   assert.notEqual(bugatti.halfWidthMeters, heritage.halfWidthMeters);
+});
+
+test('OSM road surfaces provide distinct grip, rumble, dust and wet spray profiles', () => {
+  assert.equal(normalizeRoadSurface('asphalt'), 'asphalt');
+  assert.equal(normalizeRoadSurface('paving_stones'), 'paving-stones');
+  assert.equal(normalizeRoadSurface('sett'), 'cobblestone');
+  assert.equal(normalizeRoadSurface('fine_gravel'), 'gravel');
+  assert.equal(normalizeRoadSurface('mud'), 'mud');
+
+  const asphalt = getRoadSurfaceProfile('asphalt');
+  const cobbles = getRoadSurfaceProfile('cobblestone');
+  const gravel = getRoadSurfaceProfile('gravel');
+  const mud = getRoadSurfaceProfile('mud');
+  assert.ok(asphalt.grip > cobbles.grip);
+  assert.ok(cobbles.roughness > asphalt.roughness * 5);
+  assert.ok(gravel.dust > asphalt.dust * 10);
+  assert.ok(mud.grip < gravel.grip);
+  assert.ok(getSurfaceParticleStrength('gravel', 'clear').dust > 0.5);
+  assert.ok(getSurfaceParticleStrength('asphalt', 'rain').spray > 0.2);
+  assert.equal(getSurfaceParticleStrength('gravel', 'rain').dust < 0.05, true);
+
+  const road: OsmRoad = {
+    id: 'road-cobble-test',
+    osmId: 91001,
+    name: null,
+    highway: 'residential',
+    width: 6,
+    surface: 'sett',
+    points: [[-30, 0], [30, 0]],
+    coordinates: [],
+    bridge: false,
+  };
+  const nearest = findNearestRoadSurface(0, 1.4, [road]);
+  assert.ok(nearest);
+  assert.equal(nearest.surface, 'cobblestone');
+  assert.equal(nearest.isBridge, false);
+});
+
+test('vehicle footprint collides with mapped river polygons and waterway ribbons but respects holes and bridges', () => {
+  const river: OsmArea = {
+    id: 'river-test',
+    osmId: 91002,
+    name: 'Test river',
+    kind: 'river',
+    footprint: [[-12, -15], [12, -15], [12, -5], [-12, -5]],
+    points: [[-12, -15], [12, -15], [12, -5], [-12, -5]],
+  };
+  assert.equal(isPointInWaterArea(0, -8, [river]), true);
+  assert.equal(isPointInWaterArea(0, 0, [river]), false);
+  assert.equal(isVehicleFootprintInWater(0, -7, 0, 0.98, 2.32, [river]), true);
+
+  const riverRibbon: OsmArea = {
+    id: 'river-ribbon-test',
+    osmId: 91003,
+    name: null,
+    kind: 'river',
+    points: [[-25, -5], [25, -5]],
+  };
+  assert.equal(isPointInWaterArea(0, -10, [riverRibbon]), true);
+  assert.equal(isVehicleFootprintInWater(0, -10, 0, 0.9, 2, [riverRibbon]), true);
+
+  const courtyardWater: OsmArea = {
+    id: 'water-with-island-hole',
+    osmId: 91004,
+    name: null,
+    kind: 'lake',
+    footprint: [[-12, -12], [12, -12], [12, 12], [-12, 12]],
+    holes: [[[-4, -4], [4, -4], [4, 4], [-4, 4]]],
+  };
+  assert.equal(isPointInWaterArea(0, 0, [courtyardWater]), false);
+  assert.equal(isVehicleFootprintInWater(0, 0, 0, 0.35, 0.7, [courtyardWater]), false);
+
+  const bridge: OsmRoad = {
+    id: 'bridge-test',
+    osmId: 91005,
+    name: 'Mapped bridge',
+    highway: 'primary',
+    width: 7,
+    surface: 'asphalt',
+    points: [[0, 20], [0, -20]],
+    coordinates: [],
+    bridge: true,
+  };
+  assert.equal(isVehicleFootprintInWater(0, -8, 0, 0.98, 2.32, [river], [bridge]), false);
+});
+
+test('player vehicle stops at the mapped river edge instead of driving through water', () => {
+  const manager = new VehicleRegistryManager();
+  const car = manager.ensurePlayerSedan(LONDON_CHUNK.chunkId, 0, 0, 0);
+  manager.enterVehicle(car.id, 'player');
+  const water: OsmArea = {
+    id: 'river-ahead',
+    osmId: 91006,
+    name: null,
+    kind: 'river',
+    footprint: [[-20, -16], [20, -16], [20, -5], [-20, -5]],
+    points: [[-20, -16], [20, -16], [20, -5], [-20, -5]],
+  };
+  const grid = buildGrid([]);
+  let collidedWater = false;
+  for (let i = 0; i < 90; i++) {
+    const outcome = stepVehiclePhysics(
+      car,
+      { throttle: 1, brake: 0, steer: 0, handbrake: false },
+      grid,
+      [],
+      500,
+      1 / 30,
+      [water],
+      []
+    );
+    collidedWater = collidedWater || outcome.collidedWater;
+  }
+  assert.equal(collidedWater, true);
+  assert.ok(car.z > -5 + car.physics.halfLengthMeters * 0.8, 'the car must stop before its front enters the river');
+  assert.equal(car.speedMps, 0);
 });
 
 test('vehicle registry prevents duplicate spawns, enforces single occupancy, and cleans chunk unload', () => {
