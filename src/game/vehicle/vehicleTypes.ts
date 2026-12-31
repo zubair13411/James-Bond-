@@ -22,6 +22,17 @@ export type VehicleCategory =
   | 'train'
   | 'ferry';
 
+export type VehicleModelId =
+  | 'executive-sedan'
+  | 'city-hatchback'
+  | 'london-taxi'
+  | 'service-van'
+  | 'amg-gt-r'
+  | 'bmw-m4-competition'
+  | 'bmw-m4'
+  | 'bugatti-brouillard'
+  | 'heritage-silver-gt';
+
 export type VehicleControlOwner = 'player' | 'npc' | 'none';
 export type VehicleTransmissionGear = 'P' | 'R' | 'N' | 'D';
 export type VehicleCameraMode = 'chase' | 'far-chase' | 'hood';
@@ -70,6 +81,8 @@ export const VEHICLE_PAINT_OPTIONS: VehiclePaintOption[] = [
   { id: 'midnight', label: 'Thames Navy', hex: 0x1b355e, roughness: 0.40, metalness: 0.22 },
   { id: 'burgundy', label: 'Caledonia Wine', hex: 0x6b222e, roughness: 0.42, metalness: 0.18 },
   { id: 'heritage-gold', label: 'London Taxi Gold', hex: 0xd7a52b, roughness: 0.3, metalness: 0.54 },
+  { id: 'cold-steel', label: 'Cold Steel Silver', hex: 0xc5cbd1, roughness: 0.23, metalness: 0.72 },
+  { id: 'verde-metallic', label: 'Verde Metallic', hex: 0x91a92c, roughness: 0.24, metalness: 0.62 },
 ];
 
 export const VEHICLE_WHEEL_FINISHES: VehicleFinishOption[] = [
@@ -116,7 +129,7 @@ export interface VehiclePhysicsInput {
 
 export interface VehicleEntityState {
   id: string;
-  modelId: 'executive-sedan' | 'city-hatchback' | 'london-taxi' | 'service-van';
+  modelId: VehicleModelId;
   displayName: string;
   category: VehicleCategory;
   chunkId: string;
@@ -172,7 +185,7 @@ export interface VehicleComponentReport {
 export interface PersistedVehicleRecord {
   schemaVersion: '1.0.0';
   id: string;
-  modelId: VehicleEntityState['modelId'];
+  modelId: VehicleModelId;
   displayName: string;
   category: VehicleCategory;
   chunkId: string;
@@ -233,6 +246,24 @@ export function createDefaultCustomization(paintId = 'graphite'): VehicleCustomi
     trimHex: trim.hex,
     spoilerEnabled: false,
   };
+}
+
+export function createDefaultPhysicsConfigForModel(modelId: VehicleModelId, category: VehicleCategory = 'sedan'): VehiclePhysicsConfig {
+  const base = createDefaultPhysicsConfig(category);
+  switch (modelId) {
+    case 'amg-gt-r':
+      return { ...base, massKg: 1705, wheelBaseMeters: 2.63, trackWidthMeters: 1.68, wheelRadiusMeters: 0.36, halfWidthMeters: 1.01, halfLengthMeters: 2.34, maxForwardSpeedMps: 58, maxReverseSpeedMps: 8, accelForceMps2: 10.2, brakeDecelMps2: 23, reverseAccelMps2: 6.2, rollingResistance: 0.48, aeroDrag: 0.012, maxSteerAngleRad: 0.51, steerSpeedRadPerSec: 2.95 };
+    case 'bmw-m4-competition':
+      return { ...base, massKg: 1725, wheelBaseMeters: 2.86, trackWidthMeters: 1.68, wheelRadiusMeters: 0.36, halfWidthMeters: 1.02, halfLengthMeters: 2.31, maxForwardSpeedMps: 56, maxReverseSpeedMps: 8, accelForceMps2: 9.6, brakeDecelMps2: 22, reverseAccelMps2: 6.0, rollingResistance: 0.5, aeroDrag: 0.0125, maxSteerAngleRad: 0.5, steerSpeedRadPerSec: 2.9 };
+    case 'bmw-m4':
+      return { ...base, massKg: 1680, wheelBaseMeters: 2.86, trackWidthMeters: 1.67, wheelRadiusMeters: 0.35, halfWidthMeters: 1.0, halfLengthMeters: 2.29, maxForwardSpeedMps: 54, maxReverseSpeedMps: 8, accelForceMps2: 9.3, brakeDecelMps2: 21.5, reverseAccelMps2: 5.8, rollingResistance: 0.52, aeroDrag: 0.013, maxSteerAngleRad: 0.5, steerSpeedRadPerSec: 2.85 };
+    case 'bugatti-brouillard':
+      return { ...base, massKg: 1980, wheelBaseMeters: 2.71, trackWidthMeters: 1.74, wheelRadiusMeters: 0.37, halfWidthMeters: 1.06, halfLengthMeters: 2.43, maxForwardSpeedMps: 72, maxReverseSpeedMps: 8, accelForceMps2: 11.4, brakeDecelMps2: 24, reverseAccelMps2: 6.3, rollingResistance: 0.52, aeroDrag: 0.0105, maxSteerAngleRad: 0.47, steerSpeedRadPerSec: 2.65 };
+    case 'heritage-silver-gt':
+      return { ...base, massKg: 1540, wheelBaseMeters: 2.58, trackWidthMeters: 1.62, wheelRadiusMeters: 0.34, halfWidthMeters: 0.99, halfLengthMeters: 2.42, maxForwardSpeedMps: 48, maxReverseSpeedMps: 7, accelForceMps2: 7.8, brakeDecelMps2: 18.5, reverseAccelMps2: 5.3, rollingResistance: 0.66, aeroDrag: 0.016, maxSteerAngleRad: 0.45, steerSpeedRadPerSec: 2.45 };
+    default:
+      return base;
+  }
 }
 
 export function createDefaultPhysicsConfig(category: VehicleCategory): VehiclePhysicsConfig {
