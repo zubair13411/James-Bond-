@@ -23,6 +23,7 @@ import { VehicleRegistryManager } from '../../game/vehicle/vehicleManager';
 import {
   createArticulatedVehicleRig,
   disposeVehicleRig,
+  resolveVehicleVisualSpec,
 } from '../../game/vehicle/vehicleModels';
 
 test('cinematic post-processing stays opt-in and is disabled on software rendering', () => {
@@ -99,6 +100,64 @@ test('screen velocity converts current/previous NDC positions into half-range mo
     [0.2, -0.4],
   );
   assert.deepEqual(computeScreenVelocity([0.1, 0.2], [0.1, 0.2]), [0, 0]);
+});
+
+test('reference-inspired sports vehicles use distinct sculpted shells, glass cabins, LED details and forged wheels', () => {
+  const registry = new VehicleRegistryManager();
+  const base = registry.ensurePlayerSedan('vehicle-visual-test', 0, 0, 0, false);
+  const variants = [
+    { modelId: 'amg-gt-r', style: 'amg-gt-r' },
+    { modelId: 'bmw-m4', style: 'bmw-m4' },
+    { modelId: 'bugatti-brouillard', style: 'bugatti-brouillard' },
+    { modelId: 'classic-corvette', style: 'classic-corvette' },
+  ] as const;
+  const resolvedStyles = new Set<string>();
+
+  for (const [index, variant] of variants.entries()) {
+    const vehicle = {
+      ...base,
+      id: `visual-test-${index}`,
+      modelId: variant.modelId,
+      displayName: variant.style,
+      category: 'sedan' as const,
+      customization: { ...base.customization },
+      lighting: { ...base.lighting },
+      suspension: { ...base.suspension },
+      physics: { ...base.physics },
+    };
+    const spec = resolveVehicleVisualSpec(vehicle);
+    assert.equal(spec.style, variant.style);
+    assert.ok(spec.bodyLength > 4.4 && spec.bodyLength < 4.9);
+    assert.ok(spec.bodyWidth > 1.9 && spec.bodyWidth < 2.1);
+    resolvedStyles.add(spec.style);
+
+    const rig = createArticulatedVehicleRig(vehicle);
+    try {
+      assert.equal(rig.root.userData.vehicleVisualStyle, variant.style);
+      assert.equal(rig.root.userData.visualSource, 'project-original-parametric-threejs');
+      assert.equal(rig.report.wheelCount, 4);
+
+      const body = rig.root.getObjectByName('vehicle-body-shell') as THREE.Mesh;
+      const cabin = rig.root.getObjectByName('vehicle-roof-and-cabin-shell') as THREE.Mesh;
+      const windshield = rig.root.getObjectByName('vehicle-curved-front-windshield') as THREE.Mesh;
+      const rearGlass = rig.root.getObjectByName('vehicle-fastback-rear-glass') as THREE.Mesh;
+      const headlamp = rig.root.getObjectByName('vehicle-led-headlamp') as THREE.Mesh;
+      const forgedWheel = rig.root.getObjectByName('forged-multi-spoke-alloy') as THREE.InstancedMesh;
+
+      assert.ok(body?.isMesh && body.geometry.type === 'ExtrudeGeometry', 'body must be a curved extruded silhouette, not a box');
+      assert.ok(cabin?.isMesh && cabin.geometry.type === 'ExtrudeGeometry', 'roof/cabin must use a sculpted side profile');
+      assert.ok(windshield?.isMesh && rearGlass?.isMesh, 'front and rear glazing must exist as separate surfaces');
+      assert.ok(headlamp?.isMesh, 'front LED signatures must be modeled');
+      assert.ok(forgedWheel?.isInstancedMesh && forgedWheel.count === 10, 'each wheel must carry ten instanced alloy spokes');
+      assert.ok(rig.root.getObjectByName('vehicle-signature-front-grille'));
+      assert.ok(rig.root.getObjectByName('vehicle-carbon-side-skirt'));
+      assert.ok(rig.wheels.every((wheel) => wheel.spinGroup.children.length >= 5));
+    } finally {
+      disposeVehicleRig(rig);
+    }
+  }
+
+  assert.equal(resolvedStyles.size, variants.length, 'each reference car must resolve to a distinct visual profile');
 });
 
 test('left-hand two-bone IK reaches the actual right-hand-drive door handle', () => {
