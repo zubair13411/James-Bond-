@@ -135,10 +135,12 @@ const TRAFFIC_MODELS: Array<{
   name: string;
   paintIds: string[];
 }> = [
+  { modelId: 'amg-gt-r', category: 'sedan', name: 'AMG GT R', paintIds: ['graphite', 'midnight'] },
+  { modelId: 'bmw-m4', category: 'sedan', name: 'BMW M4 Competition', paintIds: ['silver', 'graphite'] },
+  { modelId: 'bugatti-brouillard', category: 'sedan', name: 'Brouillard Hypercar', paintIds: ['racing-green', 'graphite'] },
+  { modelId: 'classic-corvette', category: 'sedan', name: 'Classic Corvette', paintIds: ['silver', 'heritage-gold'] },
   { modelId: 'executive-sedan', category: 'sedan', name: 'Executive Saloon', paintIds: ['silver', 'midnight', 'graphite'] },
-  { modelId: 'executive-sedan', category: 'sedan', name: 'Private Hire Saloon', paintIds: ['midnight', 'silver'] },
   { modelId: 'city-hatchback', category: 'hatchback', name: 'City Hatchback', paintIds: ['burgundy', 'racing-green', 'silver'] },
-  { modelId: 'city-hatchback', category: 'hatchback', name: 'Compact Delivery Car', paintIds: ['silver', 'graphite'] },
   { modelId: 'london-taxi', category: 'taxi', name: 'Metropolitan Black Cab', paintIds: ['graphite'] },
   { modelId: 'london-taxi', category: 'taxi', name: 'London Heritage Gold Taxi', paintIds: ['heritage-gold'] },
   { modelId: 'service-van', category: 'service', name: 'Local Service Van', paintIds: ['silver', 'graphite'] },
