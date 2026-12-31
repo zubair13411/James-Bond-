@@ -20,6 +20,7 @@ import type {
 import {
   createDefaultCustomization,
   createDefaultPhysicsConfig,
+  createDefaultPhysicsConfigForModel,
 } from './vehicleTypes';
 
 function hashStr(str: string): number {
@@ -129,16 +130,17 @@ export interface TrafficSimulationContext {
   buildingGrid: SpatialHashGrid<OsmBuilding>;
 }
 
-const TRAFFIC_MODELS: Array<{
+export const TRAFFIC_MODELS: Array<{
   modelId: VehicleEntityState['modelId'];
   category: VehicleCategory;
   name: string;
   paintIds: string[];
 }> = [
-  { modelId: 'executive-sedan', category: 'sedan', name: 'Executive Saloon', paintIds: ['silver', 'midnight', 'graphite'] },
-  { modelId: 'executive-sedan', category: 'sedan', name: 'Private Hire Saloon', paintIds: ['midnight', 'silver'] },
-  { modelId: 'city-hatchback', category: 'hatchback', name: 'City Hatchback', paintIds: ['burgundy', 'racing-green', 'silver'] },
-  { modelId: 'city-hatchback', category: 'hatchback', name: 'Compact Delivery Car', paintIds: ['silver', 'graphite'] },
+  { modelId: 'amg-gt-r', category: 'sedan', name: 'AMG GT R', paintIds: ['graphite', 'midnight'] },
+  { modelId: 'bmw-m4-competition', category: 'sedan', name: 'BMW M4 Competition', paintIds: ['silver', 'cold-steel'] },
+  { modelId: 'bmw-m4', category: 'sedan', name: 'BMW M4', paintIds: ['cold-steel', 'graphite'] },
+  { modelId: 'bugatti-brouillard', category: 'sedan', name: 'Bugatti Brouillard', paintIds: ['verde-metallic', 'racing-green'] },
+  { modelId: 'heritage-silver-gt', category: 'sedan', name: 'Cold Steel Heritage GT', paintIds: ['cold-steel', 'silver'] },
   { modelId: 'london-taxi', category: 'taxi', name: 'Metropolitan Black Cab', paintIds: ['graphite'] },
   { modelId: 'london-taxi', category: 'taxi', name: 'London Heritage Gold Taxi', paintIds: ['heritage-gold'] },
   { modelId: 'service-van', category: 'service', name: 'Local Service Van', paintIds: ['silver', 'graphite'] },
@@ -280,7 +282,7 @@ export function createParkedVehiclesForChunk(
       const spec = TRAFFIC_MODELS[seed % TRAFFIC_MODELS.length];
       const paintId = spec.paintIds[(seed >>> 3) % spec.paintIds.length];
       const yaw = Math.atan2(-sample.tangentX, -sample.tangentZ);
-      const physics = createDefaultPhysicsConfig(spec.category);
+      const physics = createDefaultPhysicsConfigForModel(spec.modelId, spec.category);
       spawned.push({
         id: `parked_${chunk.chunkId}_${road.osmId}_${slot}`,
         modelId: spec.modelId,
