@@ -123,10 +123,12 @@ const previewUrl = process.env.PREVIEW_URL || 'http://127.0.0.1:4173';
 const directUrl = new URL(previewUrl);
 directUrl.searchParams.set('autostart', '1');
 directUrl.searchParams.delete('cinematic');
+directUrl.searchParams.set('debugPlayer', '1');
 
 const cinematicUrl = new URL(previewUrl);
 cinematicUrl.searchParams.set('autostart', '1');
 cinematicUrl.searchParams.set('cinematic', '1');
+cinematicUrl.searchParams.set('debugPlayer', '1');
 
 const diagnostics = {
   checkedAt: new Date().toISOString(),
@@ -215,7 +217,13 @@ async function runCase(url, mode, forceSoftwareGpuAcceptance) {
     if (snapshot.canvasCount > 0) break;
   }
 
-  await page.waitForTimeout(18000);
+  await page.waitForTimeout(10000);
+  const playerDebug = await Promise.race([
+    page.evaluate(() => (window).__ATLAS_PLAYER_DEBUG ?? null)
+      .catch((error) => ({ inspectionError: String(error).slice(0, 700) })),
+    new Promise((resolve) => setTimeout(() => resolve({ inspectionTimedOut: true }), 5000)),
+  ]);
+  diagnostics[`${mode}PlayerDebug`] = playerDebug;
   const frame = await inspectCanvasFrame(page, mode);
   const pageState = await page.evaluate(() => ({
     title: document.title,
@@ -232,16 +240,27 @@ async function runCase(url, mode, forceSoftwareGpuAcceptance) {
     httpStatus: response?.status() ?? null,
     gameplayStarted: !/\bNew Game\b/.test(pageState.bodyText || ''),
     bodyText: pageState.bodyText,
+    playerDebug,
     ...frame,
     canvasScreenshot: undefined,
     visualPass: hasVisibleWorld(frame),
   };
 }
 
+async function persistDiagnostics() {
+  await fs.writeFile(
+    'artifacts/advanced-rendering-webgl-smoke.json',
+    JSON.stringify(diagnostics, null, 2),
+    'utf8',
+  );
+}
+
 try {
   diagnostics.browser = await browser.version();
   diagnostics.directRender = await runCase(directUrl, 'direct', false);
+  await persistDiagnostics();
   diagnostics.cinematicRender = await runCase(cinematicUrl, 'cinematic', true);
+  await persistDiagnostics();
 
   const shaderOrRuntimeErrors = diagnostics.consoleErrors.filter(({ message }) =>
     /shader error|glsl|webglrenderer.*error|three\.webgl.*error|gl_invalid|invalid_operation|program not valid|context lost/i.test(message)
@@ -263,11 +282,7 @@ try {
       ? 'PASS'
       : 'FAIL';
 
-  await fs.writeFile(
-    'artifacts/advanced-rendering-webgl-smoke.json',
-    JSON.stringify(diagnostics, null, 2),
-    'utf8',
-  );
+  await persistDiagnostics();
   console.log(JSON.stringify(diagnostics, null, 2));
   if (diagnostics.result !== 'PASS') process.exitCode = 1;
 } finally {
