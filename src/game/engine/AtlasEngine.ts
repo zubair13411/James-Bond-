@@ -4551,7 +4551,7 @@ export class AtlasEngine {
       const speedHoriz = Math.hypot(this.player.vx, this.player.vz);
       const wasMoving = this.player.moving;
       this.player.moving = speedHoriz > 0.12;
-      if (this.player.moving && !wasMoving) this.playerLocomotionTransitionUntilSec = this.elapsedSec + 0.58;
+      if (this.player.moving !== wasMoving) this.playerLocomotionTransitionUntilSec = this.elapsedSec + 0.58;
       if (this.player.moving) {
         const dx = this.player.vx * dt;
         const dz = this.player.vz * dt;
@@ -4608,7 +4608,9 @@ export class AtlasEngine {
         });
       } else {
         updateHumanRigAnimation(this.playerRig, {
-          state: this.elapsedSec < this.playerGestureUntilSec ? 'greet' : 'idle',
+          state: this.elapsedSec < this.playerLocomotionTransitionUntilSec
+            ? 'transition'
+            : this.elapsedSec < this.playerGestureUntilSec ? 'greet' : 'idle',
           time: this.elapsedSec,
           deltaSeconds: dt,
           talkIntensity: 0,
