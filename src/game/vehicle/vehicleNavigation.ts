@@ -19,7 +19,6 @@ import type {
 } from './vehicleTypes';
 import {
   createDefaultCustomization,
-  createDefaultPhysicsConfig,
   createDefaultPhysicsConfigForModel,
 } from './vehicleTypes';
 
