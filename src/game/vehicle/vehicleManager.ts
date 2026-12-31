@@ -132,8 +132,8 @@ export class VehicleRegistryManager {
 
     const sedan: VehicleEntityState = {
       id: PLAYER_PRIMARY_VEHICLE_ID,
-      modelId: 'executive-sedan',
-      displayName: 'Executive Sedan',
+      modelId: 'amg-gt-r',
+      displayName: 'AMG GT R',
       category: 'sedan',
       chunkId,
       persistent: true,
