@@ -77,7 +77,7 @@ import {
   syncVehicleRigVisuals,
 } from '../vehicle/vehicleModels';
 import { createParkedVehiclesForChunk, VehicleTrafficController } from '../vehicle/vehicleNavigation';
-import { findNearestRoadSurface } from '../vehicle/roadSurface';
+import { findNearestRoadSurface, isVehicleFootprintInWater } from '../vehicle/roadSurface';
 import { VehicleSurfaceEffects } from '../vehicle/vehicleSurfaceEffects';
 import {
   checkVehicleBuildingCollision,
@@ -1370,9 +1370,16 @@ export class AtlasEngine {
     // Place primary player sedan nearby on clear open street edge (off buildings)
     const carCandX = spawn.x - Math.cos(spawn.yaw) * 3.0 - Math.sin(spawn.yaw) * 4.5;
     const carCandZ = spawn.z + Math.sin(spawn.yaw) * 3.0 - Math.cos(spawn.yaw) * 4.5;
-    const carBlocked = checkVehicleBuildingCollision(carCandX, carCandZ, spawn.yaw, 0.98, 2.32, this.buildingGrid);
-    const carX = carBlocked ? spawn.x + 3.2 : carCandX;
-    const carZ = carBlocked ? spawn.z - 4.2 : carCandZ;
+    const candidateBlocked =
+      Boolean(checkVehicleBuildingCollision(carCandX, carCandZ, spawn.yaw, 0.98, 2.32, this.buildingGrid)) ||
+      isVehicleFootprintInWater(carCandX, carCandZ, spawn.yaw, 0.98, 2.32, this.streamedSurfaceWaterAreas, this.streamedSurfaceRoads);
+    const fallbackCarX = spawn.x + 3.2;
+    const fallbackCarZ = spawn.z - 4.2;
+    const fallbackBlocked =
+      Boolean(checkVehicleBuildingCollision(fallbackCarX, fallbackCarZ, spawn.yaw, 0.98, 2.32, this.buildingGrid)) ||
+      isVehicleFootprintInWater(fallbackCarX, fallbackCarZ, spawn.yaw, 0.98, 2.32, this.streamedSurfaceWaterAreas, this.streamedSurfaceRoads);
+    const carX = !candidateBlocked ? carCandX : !fallbackBlocked ? fallbackCarX : spawn.x;
+    const carZ = !candidateBlocked ? carCandZ : !fallbackBlocked ? fallbackCarZ : spawn.z;
     const headlightsNeeded =
       this.settings.gameTimeMinutes >= 1020 ||
       this.settings.gameTimeMinutes < 390 ||
@@ -1392,8 +1399,13 @@ export class AtlasEngine {
     this.refreshParkedTraffic();
 
     // Denser AI traffic follows connected OSM drivable roads; avoid exact overlaps with parked vehicles.
+    const liveTrafficChunk: WorldChunkData = {
+      ...chunk,
+      roads: this.streamedSurfaceRoads,
+      waterAreas: this.streamedSurfaceWaterAreas,
+    };
     const trafficCars = this.trafficController.createTrafficVehiclesForChunk(
-      chunk,
+      liveTrafficChunk,
       this.roadGraph,
       this.buildingGrid,
       spawn.x,
@@ -3723,6 +3735,7 @@ export class AtlasEngine {
     const trafficChunk: WorldChunkData = {
       ...this.activeChunk,
       roads: loadedRoads,
+      waterAreas: this.streamedSurfaceWaterAreas,
     };
     const parkedCars = createParkedVehiclesForChunk(
       trafficChunk,
