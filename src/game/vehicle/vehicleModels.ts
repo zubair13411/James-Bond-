@@ -416,15 +416,20 @@ export function createArticulatedVehicleRig(
   const root = new THREE.Group();
   root.name = vehicle.id;
 
-  const isHatch = vehicle.category === 'hatchback';
-  const isTaxi = vehicle.category === 'taxi';
-  const isVan = vehicle.modelId === 'service-van';
-  const bodyLen = isVan ? 4.72 : isHatch ? 3.95 : isTaxi ? 4.58 : 4.55;
-  const bodyWidth = isVan ? 1.92 : isHatch ? 1.78 : isTaxi ? 1.94 : 1.9;
+  const visualSpec = resolveVehicleVisualSpec(vehicle);
+  const style = visualSpec.style;
+  const isHatch = style === 'city-hatchback';
+  const isTaxi = style === 'london-taxi';
+  const isVan = style === 'service-van';
+  const bodyLen = visualSpec.bodyLength;
+  const bodyWidth = visualSpec.bodyWidth;
   const wheelRadius = vehicle.physics.wheelRadiusMeters;
-  const axleZFront = -bodyLen * 0.315;
-  const axleZRear = bodyLen * 0.315;
-  const trackHalf = bodyWidth * 0.49;
+  const axleZFront = -bodyLen * visualSpec.axleRatio;
+  const axleZRear = bodyLen * visualSpec.axleRatio;
+  const trackHalf = bodyWidth * 0.47;
+  root.userData.vehicleModelId = vehicle.modelId;
+  root.userData.vehicleVisualStyle = style;
+  root.userData.visualSource = 'project-original-parametric-threejs';
 
   if (contactShadowTex) {
     const sh = new THREE.Mesh(
@@ -447,48 +452,121 @@ export function createArticulatedVehicleRig(
   const chassisTiltGroup = new THREE.Group();
   root.add(chassisTiltGroup);
 
-  // Lower body shell + sculpted bonnet + rear deck
+  // Sculpted lower shell: smooth side silhouette with rolled fenders and a tapered bonnet.
   const lowerBody = new THREE.Mesh(
-    trackGeo(new THREE.BoxGeometry(bodyWidth, 0.54, bodyLen)),
+    trackGeo(createSideExtrudeGeometry(makeBodySideProfile(style, bodyLen), bodyWidth, 0.045)),
     bodyMat
   );
-  lowerBody.position.y = 0.56;
+  lowerBody.name = 'vehicle-body-shell';
   lowerBody.castShadow = true;
   lowerBody.receiveShadow = true;
 
   const frontBumper = new THREE.Mesh(
-    trackGeo(new THREE.BoxGeometry(bodyWidth * 0.98, 0.22, 0.14)),
+    trackGeo(new THREE.SphereGeometry(1, 24, 14)),
     trimMat
   );
-  frontBumper.position.set(0, 0.38, -bodyLen * 0.5 - 0.03);
+  frontBumper.name = 'vehicle-front-bumper';
+  frontBumper.scale.set(bodyWidth * 0.47, 0.105, 0.105);
+  frontBumper.position.set(0, 0.40, -bodyLen * 0.5 - 0.005);
 
   const rearBumper = new THREE.Mesh(
-    trackGeo(new THREE.BoxGeometry(bodyWidth * 0.98, 0.22, 0.14)),
+    trackGeo(new THREE.SphereGeometry(1, 24, 14)),
     trimMat
   );
-  rearBumper.position.set(0, 0.38, bodyLen * 0.5 + 0.03);
+  rearBumper.name = 'vehicle-rear-bumper';
+  rearBumper.scale.set(bodyWidth * 0.47, 0.10, 0.11);
+  rearBumper.position.set(0, 0.40, bodyLen * 0.5 + 0.005);
 
-  const cabinLen = isVan ? 2.25 : isHatch ? 2.15 : isTaxi ? 2.35 : 2.15;
+  const cabinLen = isVan ? 2.25 : isHatch ? 2.15 : isTaxi ? 2.35 : 2.35;
   const cabinZ = isVan ? -0.42 : isHatch ? 0.28 : 0.14;
-  const cabinHeight = isVan ? 0.88 : isTaxi ? 0.62 : 0.52;
+  const cabinHeight = isVan ? 0.88 : isTaxi ? 0.68 : style === 'bugatti-brouillard' ? 0.56 : 0.72;
   const cabin = new THREE.Mesh(
-    trackGeo(new THREE.BoxGeometry(bodyWidth * 0.84, cabinHeight, cabinLen)),
+    trackGeo(createSideExtrudeGeometry(
+      makeCabinSideProfile(style, bodyLen),
+      bodyWidth * visualSpec.cabinWidthRatio,
+      0.018
+    )),
     bodyMat
   );
-  cabin.position.set(0, 0.83 + cabinHeight * 0.5, cabinZ);
+  cabin.name = 'vehicle-roof-and-cabin-shell';
   cabin.castShadow = true;
+  cabin.receiveShadow = true;
+
+  const sideGlassShapes = createVehicleSideWindows(style);
+  const sideGlassX = bodyWidth * visualSpec.cabinWidthRatio * 0.5 - 0.014;
+  for (const side of [-1, 1] as const) {
+    sideGlassShapes.forEach((shape, index) => {
+      const glassPane = new THREE.Mesh(
+        trackGeo(createSideExtrudeGeometry(shape, 0.018, 0.002)),
+        glassMat
+      );
+      glassPane.name = index === 0 ? 'vehicle-front-side-glass' : 'vehicle-rear-quarter-glass';
+      glassPane.position.x = side * sideGlassX;
+      glassPane.castShadow = false;
+      cabin.add(glassPane);
+    });
+  }
 
   const windshield = new THREE.Mesh(
-    trackGeo(new THREE.BoxGeometry(bodyWidth * 0.8, cabinHeight * 0.76, cabinLen + 0.05)),
+    trackGeo(new THREE.PlaneGeometry(bodyWidth * 0.70, isVan ? 0.70 : 0.58)),
     glassMat
   );
-  windshield.position.set(0, 0.83 + cabinHeight * 0.48, cabinZ);
-
-  const grille = new THREE.Mesh(
-    trackGeo(new THREE.BoxGeometry(bodyWidth * 0.48, 0.22, 0.07)),
-    trimMat
+  windshield.name = 'vehicle-curved-front-windshield';
+  windshield.position.set(0, isVan ? 1.22 : style === 'bugatti-brouillard' ? 1.10 : 1.18, -bodyLen * 0.23);
+  windshield.rotation.x = 0.54;
+  const rearWindow = new THREE.Mesh(
+    trackGeo(new THREE.PlaneGeometry(bodyWidth * 0.66, isVan ? 0.62 : 0.50)),
+    glassMat
   );
-  grille.position.set(0, 0.56, -bodyLen * 0.5 - 0.02);
+  rearWindow.name = 'vehicle-fastback-rear-glass';
+  rearWindow.position.set(0, isVan ? 1.22 : 1.15, bodyLen * 0.23);
+  rearWindow.rotation.x = -0.48;
+
+  const carbonMat = trackMat(new THREE.MeshStandardMaterial({
+    color: 0x11151a,
+    roughness: 0.38,
+    metalness: 0.48,
+  }));
+  const grille = new THREE.Group();
+  grille.name = 'vehicle-signature-front-grille';
+  const addGrilleOpening = (x: number, width: number, height: number, kind: 'rounded' | 'oval') => {
+    const openingShape = kind === 'oval'
+      ? new THREE.Shape()
+      : makeRoundedPanel(width, height, Math.min(width, height) * 0.22);
+    if (kind === 'oval') openingShape.absellipse(0, 0, width * 0.5, height * 0.5, 0, Math.PI * 2, false, 0);
+    const opening = new THREE.Mesh(
+      trackGeo(new THREE.ShapeGeometry(openingShape, 18)),
+      carbonMat
+    );
+    opening.position.set(x, 0.55, -bodyLen * 0.5 - 0.025);
+    opening.material = carbonMat;
+    grille.add(opening);
+
+    const slatCount = style === 'bmw-m4' ? 5 : style === 'bugatti-brouillard' ? 7 : 9;
+    const slatGeometry = trackGeo(new THREE.BoxGeometry(0.018, height * 0.72, 0.025));
+    for (let index = 0; index < slatCount; index++) {
+      const bar = new THREE.Mesh(slatGeometry, trimMat);
+      bar.position.set(
+        x - width * 0.36 + (width * 0.72 * index) / Math.max(1, slatCount - 1),
+        0.55,
+        -bodyLen * 0.5 - 0.041
+      );
+      grille.add(bar);
+    }
+  };
+
+  if (style === 'bmw-m4') {
+    addGrilleOpening(-bodyWidth * 0.16, 0.25, 0.34, 'rounded');
+    addGrilleOpening(bodyWidth * 0.16, 0.25, 0.34, 'rounded');
+  } else if (style === 'bugatti-brouillard') {
+    addGrilleOpening(0, bodyWidth * 0.32, 0.41, 'oval');
+  } else if (style === 'classic-corvette') {
+    addGrilleOpening(0, bodyWidth * 0.55, 0.20, 'oval');
+  } else {
+    addGrilleOpening(0, bodyWidth * 0.66, style === 'amg-gt-r' ? 0.33 : 0.26, 'rounded');
+  }
+
+  const windshieldTrimMat = trimMat;
 
   // Interior driver seat, dashboard & steering wheel
   const interiorFloor = new THREE.Mesh(
@@ -535,12 +613,68 @@ export function createArticulatedVehicleRig(
     chassisTiltGroup.add(cargoBody, roofRailA, roofRailB);
   }
 
+  // Model-specific fender lips, side vents, mirrors, handles and aerodynamic trim.
+  const addScaledSphere = (name: string, material: THREE.Material, position: THREE.Vector3, scale: THREE.Vector3) => {
+    const mesh = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(1, 18, 12)), material);
+    mesh.name = name;
+    mesh.position.copy(position);
+    mesh.scale.copy(scale);
+    mesh.castShadow = true;
+    chassisTiltGroup.add(mesh);
+    return mesh;
+  };
+  const sideSkirtGeo = trackGeo(new THREE.BoxGeometry(0.08, 0.10, bodyLen * 0.62));
+  for (const side of [-1, 1] as const) {
+    const skirt = new THREE.Mesh(sideSkirtGeo, carbonMat);
+    skirt.name = 'vehicle-carbon-side-skirt';
+    skirt.position.set(side * (bodyWidth * 0.455), 0.36, 0.12);
+    chassisTiltGroup.add(skirt);
+
+    addScaledSphere(
+      'vehicle-side-mirror',
+      bodyMat,
+      new THREE.Vector3(side * (bodyWidth * 0.44), 1.12, -0.78),
+      new THREE.Vector3(0.14, 0.075, 0.20)
+    );
+    const mirrorStem = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.018, 0.025, 0.18, 8)), trimMat);
+    mirrorStem.position.set(side * (bodyWidth * 0.42), 1.05, -0.78);
+    mirrorStem.rotation.z = side * 0.72;
+    chassisTiltGroup.add(mirrorStem);
+
+    const handle = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.025, 0.035, 0.18)), trimMat);
+    handle.name = 'vehicle-flush-door-handle';
+    handle.position.set(side * (bodyWidth * 0.50), 0.78, 0.20);
+    chassisTiltGroup.add(handle);
+
+    if (style === 'amg-gt-r' || style === 'bugatti-brouillard' || style === 'bmw-m4') {
+      const vent = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.025, 0.18, 0.42)), carbonMat);
+      vent.name = 'vehicle-front-fender-vent';
+      vent.position.set(side * (bodyWidth * 0.485), 0.72, -bodyLen * 0.19);
+      chassisTiltGroup.add(vent);
+      for (let line = 0; line < 3; line++) {
+        const louvre = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.028, 0.012, 0.31)), trimMat);
+        louvre.position.set(side * (bodyWidth * 0.502), 0.67 + line * 0.045, -bodyLen * 0.19);
+        chassisTiltGroup.add(louvre);
+      }
+    }
+  }
+
+  // Hood creases catch the moving sun and studio reflections.
+  for (const side of [-1, 1] as const) {
+    addTube(trackGeo, chassisTiltGroup, trimMat, [
+      new THREE.Vector3(side * bodyWidth * 0.23, 0.835, -bodyLen * 0.43),
+      new THREE.Vector3(side * bodyWidth * 0.25, 0.87, -bodyLen * 0.28),
+      new THREE.Vector3(side * bodyWidth * 0.22, 0.88, -bodyLen * 0.08),
+    ], 0.012, 'vehicle-bonnet-crease');
+  }
+
   chassisTiltGroup.add(
     lowerBody,
     frontBumper,
     rearBumper,
     cabin,
     windshield,
+    rearWindow,
     grille,
     interiorFloor,
     dash,
@@ -575,12 +709,24 @@ export function createArticulatedVehicleRig(
   driverDoorPivot.add(driverDoorPanel, driverDoorGlass, driverDoorHandle);
   chassisTiltGroup.add(driverDoorPivot);
 
-  // Optional rear lip spoiler (toggleable via customization)
+  // Factory aero: the M4 reference has a fixed raised wing; custom spoiler remains toggleable.
+  if (style === 'bmw-m4') {
+    const wingTop = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(bodyWidth * 0.88, 0.055, 0.17)), carbonMat);
+    wingTop.name = 'bmw-m4-factory-rear-wing';
+    wingTop.position.set(0, 1.22, bodyLen * 0.40);
+    chassisTiltGroup.add(wingTop);
+    for (const side of [-1, 1]) {
+      const support = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.045, 0.34, 0.07)), carbonMat);
+      support.position.set(side * bodyWidth * 0.25, 1.05, bodyLen * 0.40);
+      chassisTiltGroup.add(support);
+    }
+  }
   const spoilerMesh = new THREE.Mesh(
-    trackGeo(new THREE.BoxGeometry(bodyWidth * 0.82, 0.07, 0.24)),
-    bodyMat
+    trackGeo(new THREE.BoxGeometry(bodyWidth * 0.82, 0.055, style === 'amg-gt-r' ? 0.16 : 0.22)),
+    carbonMat
   );
-  spoilerMesh.position.set(0, 0.89, bodyLen * 0.45);
+  spoilerMesh.name = 'vehicle-optional-spoiler';
+  spoilerMesh.position.set(0, 0.95, bodyLen * 0.45);
   spoilerMesh.visible = vehicle.customization.spoilerEnabled;
   chassisTiltGroup.add(spoilerMesh);
 
@@ -593,30 +739,59 @@ export function createArticulatedVehicleRig(
     chassisTiltGroup.add(taxiSign);
   }
 
-  // Headlights, taillights, reverse lights, and left/right indicators
-  const hlGeo = trackGeo(new THREE.BoxGeometry(0.3, 0.12, 0.07));
-  const tlGeo = trackGeo(new THREE.BoxGeometry(0.32, 0.1, 0.07));
-  const revGeo = trackGeo(new THREE.BoxGeometry(0.14, 0.08, 0.07));
-  const indGeo = trackGeo(new THREE.BoxGeometry(0.12, 0.08, 0.07));
-
+  // Sculpted LED headlamps and model-specific rear light signatures.
   for (const side of [-1, 1] as const) {
-    const sx = side * (bodyWidth * 0.35);
-    const hl = new THREE.Mesh(hlGeo, headlightMat);
-    hl.position.set(sx, 0.62, -bodyLen * 0.5 - 0.02);
+    const sx = side * (bodyWidth * (style === 'bugatti-brouillard' ? 0.34 : 0.35));
+    const hl = new THREE.Mesh(
+      trackGeo(new THREE.SphereGeometry(1, 22, 14)),
+      headlightMat
+    );
+    hl.name = 'vehicle-led-headlamp';
+    hl.position.set(sx, style === 'bugatti-brouillard' ? 0.69 : 0.72, -bodyLen * 0.5 - 0.025);
+    hl.scale.set(style === 'classic-corvette' ? 0.16 : 0.24, 0.075, 0.045);
+    chassisTiltGroup.add(hl);
 
-    const tl = new THREE.Mesh(tlGeo, taillightMat);
-    tl.position.set(sx, 0.64, bodyLen * 0.5 + 0.02);
-
-    const rl = new THREE.Mesh(revGeo, reverseMat);
+    const rl = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(1, 16, 10)), reverseMat);
+    rl.name = 'vehicle-reverse-lamp';
     rl.position.set(sx * 0.68, 0.53, bodyLen * 0.5 + 0.025);
+    rl.scale.set(0.075, 0.035, 0.025);
+    chassisTiltGroup.add(rl);
 
     const indMat = side < 0 ? leftIndMat : rightIndMat;
-    const fInd = new THREE.Mesh(indGeo, indMat);
-    fInd.position.set(side * (bodyWidth * 0.45), 0.5, -bodyLen * 0.5 - 0.02);
-    const rInd = new THREE.Mesh(indGeo, indMat);
-    rInd.position.set(side * (bodyWidth * 0.45), 0.5, bodyLen * 0.5 + 0.02);
+    const fInd = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(1, 12, 8)), indMat);
+    fInd.position.set(side * (bodyWidth * 0.45), 0.56, -bodyLen * 0.48);
+    fInd.scale.set(0.065, 0.025, 0.025);
+    const rInd = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(1, 12, 8)), indMat);
+    rInd.position.set(side * (bodyWidth * 0.45), 0.56, bodyLen * 0.48);
+    rInd.scale.set(0.065, 0.025, 0.025);
+    chassisTiltGroup.add(fInd, rInd);
+  }
 
-    chassisTiltGroup.add(hl, tl, rl, fInd, rInd);
+  if (style === 'classic-corvette') {
+    for (const side of [-1, 1] as const) {
+      const roundTail = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(1, 20, 12)), taillightMat);
+      roundTail.name = 'corvette-round-rear-lamp';
+      roundTail.position.set(side * bodyWidth * 0.30, 0.68, bodyLen * 0.5 + 0.025);
+      roundTail.scale.set(0.105, 0.105, 0.035);
+      chassisTiltGroup.add(roundTail);
+    }
+  } else if (style === 'bugatti-brouillard') {
+    addTube(trackGeo, chassisTiltGroup, taillightMat, [
+      new THREE.Vector3(-bodyWidth * 0.37, 0.78, bodyLen * 0.5 + 0.025),
+      new THREE.Vector3(0, 0.74, bodyLen * 0.5 + 0.03),
+      new THREE.Vector3(bodyWidth * 0.37, 0.78, bodyLen * 0.5 + 0.025),
+    ], 0.028, 'bugatti-full-width-rear-led');
+  } else {
+    for (const side of [-1, 1] as const) {
+      const bars = style === 'bmw-m4' ? 3 : 1;
+      for (let line = 0; line < bars; line++) {
+        addTube(trackGeo, chassisTiltGroup, taillightMat, [
+          new THREE.Vector3(side * bodyWidth * 0.44, 0.68 + line * 0.045, bodyLen * 0.5 + 0.025),
+          new THREE.Vector3(side * bodyWidth * 0.28, 0.72 + line * 0.045, bodyLen * 0.5 + 0.03),
+          new THREE.Vector3(side * bodyWidth * 0.10, 0.70 + line * 0.045, bodyLen * 0.5 + 0.025),
+        ], style === 'bmw-m4' ? 0.016 : 0.026, 'vehicle-led-tail-strip');
+      }
+    }
   }
 
   // Forward soft ground headlight projection cones (zero extra SpotLight overhead!)
@@ -633,11 +808,15 @@ export function createArticulatedVehicleRig(
   chassisTiltGroup.add(headlightBeamGroup);
 
   // 4 Articulated Wheels (front steer + all spin on ground plane y = 0)
-  const tireGeo = trackGeo(new THREE.CylinderGeometry(wheelRadius, wheelRadius, 0.24, 18));
+  const tireGeo = trackGeo(new THREE.CylinderGeometry(wheelRadius, wheelRadius, 0.245, 28));
   tireGeo.rotateZ(Math.PI / 2);
-  const rimGeo = trackGeo(new THREE.CylinderGeometry(wheelRadius * 0.58, wheelRadius * 0.58, 0.255, 12));
+  const rimGeo = trackGeo(new THREE.CylinderGeometry(wheelRadius * 0.60, wheelRadius * 0.60, 0.255, 24));
   rimGeo.rotateZ(Math.PI / 2);
-  const spokeGeo = trackGeo(new THREE.BoxGeometry(0.265, wheelRadius * 1.05, 0.05));
+  const brakeDiscGeo = trackGeo(new THREE.CylinderGeometry(wheelRadius * 0.43, wheelRadius * 0.43, 0.13, 24));
+  brakeDiscGeo.rotateZ(Math.PI / 2);
+  const rimRingGeo = trackGeo(new THREE.TorusGeometry(wheelRadius * 0.59, 0.022, 8, 28));
+  rimRingGeo.rotateY(Math.PI / 2);
+  const spokeGeo = trackGeo(new THREE.BoxGeometry(0.045, wheelRadius * 0.76, 0.035));
 
   const wheels: ArticulatedWheel[] = [];
   for (const wx of [-trackHalf, trackHalf]) {
@@ -652,11 +831,29 @@ export function createArticulatedVehicleRig(
       const tire = new THREE.Mesh(tireGeo, tireMat);
       tire.castShadow = true;
       const rim = new THREE.Mesh(rimGeo, rimMat);
-      const spokeA = new THREE.Mesh(spokeGeo, rimMat);
-      const spokeB = new THREE.Mesh(spokeGeo, rimMat);
-      spokeB.rotation.x = Math.PI / 2;
-
-      spinGroup.add(tire, rim, spokeA, spokeB);
+      const brakeDisc = new THREE.Mesh(brakeDiscGeo, trimMat);
+      const rimRing = new THREE.Mesh(rimRingGeo, trimMat);
+      const spokes = new THREE.InstancedMesh(spokeGeo, rimMat, 10);
+      spokes.name = 'forged-multi-spoke-alloy';
+      const spokeTransform = new THREE.Object3D();
+      for (let spoke = 0; spoke < 10; spoke++) {
+        const angle = (spoke / 10) * Math.PI * 2;
+        spokeTransform.position.set(
+          0,
+          Math.sin(angle) * wheelRadius * 0.18,
+          Math.cos(angle) * wheelRadius * 0.18
+        );
+        spokeTransform.rotation.set(angle, 0, 0);
+        spokeTransform.updateMatrix();
+        spokes.setMatrixAt(spoke, spokeTransform.matrix);
+      }
+      spokes.instanceMatrix.needsUpdate = true;
+      const caliper = new THREE.Mesh(
+        trackGeo(new THREE.BoxGeometry(0.075, wheelRadius * 0.34, wheelRadius * 0.20)),
+        new THREE.MeshStandardMaterial({ color: 0x8d2424, metalness: 0.38, roughness: 0.42 })
+      );
+      caliper.position.set(0.12, -wheelRadius * 0.12, wheelRadius * 0.28);
+      spinGroup.add(tire, brakeDisc, rim, rimRing, spokes, caliper);
       steerPivot.add(spinGroup);
       root.add(steerPivot);
       wheels.push({ steerPivot, spinGroup, isFront });
