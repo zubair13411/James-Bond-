@@ -10,6 +10,7 @@ import {
 } from '../../geospatial/transforms';
 import { LONDON_CHUNK, EDINBURGH_CHUNK, UK_SETTLEMENTS } from '../../geospatial/worldRegistry';
 import { generateInteriorLayout } from '../../game/interiors/templates';
+import { createHumanRig, disposeHumanRig, updateHumanRigAnimation } from '../../game/world/models';
 import {
   formatGameClock,
   transitionMissionStatus,
@@ -22,6 +23,33 @@ import {
 import { INITIAL_MISSIONS } from '../../shared/constants/missions';
 import { createInitialInvestigationState, collectEvidence, solveInvestigationPuzzle } from '../../game/investigation';
 import { buildChunkGridPlan, GEOFABRIK_REGIONS } from '../../../scripts/geography/ingest-geofabrik';
+
+test('playable human rig keeps its world anchor and uses articulated heel-to-toe walk gait', () => {
+  const rig = createHumanRig({
+    coatColor: 0x1a1e24,
+    trouserColor: 0x111317,
+    isProtagonist: true,
+  });
+  try {
+    rig.root.position.set(24.5, 0, -17.25);
+    updateHumanRigAnimation(rig, {
+      state: 'walk',
+      time: 0.42,
+      deltaSeconds: 1 / 60,
+      playbackRate: 1.08,
+    });
+    rig.root.updateMatrixWorld(true);
+    assert.equal(rig.root.position.x, 24.5);
+    assert.equal(rig.root.position.z, -17.25);
+    assert.ok(Math.abs(rig.animationActions.walk.getEffectiveTimeScale() - 1.08) < 0.001);
+    const trackNames = rig.animationActions.walk.getClip().tracks.map((track) => track.name);
+    assert.ok(trackNames.some((name) => name.includes('leftCalf')));
+    assert.ok(trackNames.some((name) => name.includes('leftFoot')));
+    assert.ok(trackNames.some((name) => name.includes('rightArm')));
+  } finally {
+    disposeHumanRig(rig);
+  }
+});
 
 test('geospatial projection round-trips accurately for London and Edinburgh', () => {
   const origin = LONDON_CHUNK.origin;
