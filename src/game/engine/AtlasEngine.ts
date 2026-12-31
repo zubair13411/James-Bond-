@@ -2977,7 +2977,9 @@ export class AtlasEngine {
       if (result.id.startsWith('character-')) {
         this.highDetailCharacterTemplates.push(result.object);
         this.highDetailCharacterAnimationClips.push(result.animations ?? []);
-      } else if (result.id === 'vehicle-realistic-modern-sedan') {
+      } else if (result.id === 'vehicle-realistic-modern-sedan' && result.source === 'gltf') {
+        // A procedural fallback is only a placeholder and must never replace the
+        // individual sport-car silhouettes in the distant traffic LOD.
         this.highDetailVehicleTemplate = result.object;
       } else if (result.id === 'vehicle-london-double-decker' && result.source === 'gltf') {
         this.highDetailLondonBusTemplate = result.object;
@@ -4635,7 +4637,9 @@ export class AtlasEngine {
       this.updateVehicleDoorInteraction(dt);
     }
 
-    // Keep articulated vehicles near the player; distant traffic uses a static high-detail GLB LOD.
+    // Distant traffic uses an imported GLB only when a real vehicle asset loaded successfully.
+    // Without one, preserve the per-model sculpted procedural rig instead of swapping every car
+    // to the old generic box-sedan placeholder.
     for (const v of this.vehicleRegistry.getAllVehicles()) {
       const rig = this.ensureVehicleRig(v);
       const farVisual = v.occupancy === 'npc' && v.lod === 'FAR'
