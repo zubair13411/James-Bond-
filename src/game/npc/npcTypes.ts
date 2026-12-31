@@ -222,6 +222,14 @@ export interface DistrictPopulationProfile {
   roleWeights: Record<NpcCategory, number>;
 }
 
+export interface PedestrianObstacle {
+  id: string;
+  x: number;
+  z: number;
+  /** Ground-plane collision radius in metres. */
+  radius: number;
+}
+
 export interface NpcEntityState {
   id: string;
   profileId?: string;
