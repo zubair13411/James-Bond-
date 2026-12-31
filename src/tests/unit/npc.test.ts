@@ -21,10 +21,11 @@ import {
 } from '../../game/npc/npcSchedules';
 import { NpcDialogueEngine } from '../../game/npc/npcDialogue';
 import {
+  findCollidingPedestrianObstacleIndexed,
   getRegionNpcGreeting,
   NpcSimulationController,
 } from '../../game/npc/npcBrain';
-import type { NpcEntityState } from '../../game/npc/npcTypes';
+import type { NpcEntityState, PedestrianObstacle } from '../../game/npc/npcTypes';
 
 function makeNpcEntity(overrides: Partial<NpcEntityState> = {}): NpcEntityState {
   const id = overrides.id ?? 'npc-test-1';
@@ -337,6 +338,89 @@ test('NPC branching dialogue engine produces distinct trust, flag, memory, journ
     mem.getMemories(amb.id).every((m) => !m.persistent),
     true
   );
+});
+
+test('pedestrians collide with street fixtures and vehicles, then steer around static obstacles', () => {
+  const { roadGraph, destinationRegistry } = buildWorldFixture();
+  const buildingGrid = new SpatialHashGrid<OsmBuilding>(24);
+  const pedestrianObstacleGrid = new SpatialHashGrid<PedestrianObstacle>(16);
+  const start = roadGraph.getAllNodes().find((node) =>
+    !findCollidingBuildingIndexed(node.x, node.z, 0.9, buildingGrid)
+  );
+  assert.ok(start, 'test requires a valid open road-graph node');
+
+  const lampPost: PedestrianObstacle = {
+    id: 'test-lamp-post',
+    x: start.x + 2,
+    z: start.z,
+    radius: 0.48,
+  };
+  pedestrianObstacleGrid.insert(lampPost, {
+    minX: lampPost.x - lampPost.radius,
+    minZ: lampPost.z - lampPost.radius,
+    maxX: lampPost.x + lampPost.radius,
+    maxZ: lampPost.z + lampPost.radius,
+  });
+
+  const parkedCar: PedestrianObstacle = {
+    id: 'test-parked-car',
+    x: start.x + 12,
+    z: start.z,
+    radius: 2.35,
+  };
+  assert.equal(
+    findCollidingPedestrianObstacleIndexed(
+      parkedCar.x,
+      parkedCar.z,
+      0.48,
+      pedestrianObstacleGrid,
+      [parkedCar]
+    )?.id,
+    parkedCar.id,
+    'moving and parked vehicle hulls must be treated as solid pedestrian obstacles'
+  );
+
+  const sim = new NpcSimulationController();
+  const npc = makeNpcEntity({
+    id: 'npc-obstacle-avoidance',
+    x: start.x,
+    z: start.z,
+    baseSpeed: 1.35,
+    decisionCooldown: 10,
+  });
+  sim.registerEntity(npc);
+  npc.path = [[start.x, start.z], [start.x + 6, start.z]];
+  npc.pathIdx = 1;
+  npc.lifecycle = 'MOVING';
+  npc.waitTimer = 0;
+
+  const eventBus = new NpcEventBus();
+  const memoryStore = new NpcMemoryStore();
+  for (let tick = 0; tick < 90; tick++) {
+    sim.step({
+      dt: 0.1,
+      gameTimeMinutes: 660,
+      weather: 'clear',
+      playerX: start.x,
+      playerZ: start.z,
+      roadGraph,
+      buildingGrid,
+      pedestrianObstacleGrid,
+      dynamicObstacles: [],
+      destinationRegistry,
+      eventBus,
+      memoryStore,
+      maxPathfindsPerTick: 0,
+    });
+  }
+
+  const clearance = Math.hypot(npc.x - lampPost.x, npc.z - lampPost.z);
+  assert.ok(
+    clearance >= lampPost.radius + 0.48 - 0.02,
+    `pedestrian entered a lamp-post collision radius (clearance=${clearance.toFixed(3)}m)`
+  );
+  assert.ok(Math.abs(npc.z - start.z) > 0.2, 'pedestrian should visibly detour around the lamp post');
+  assert.ok(npc.x > lampPost.x + 0.7, 'pedestrian should continue its route after passing the obstacle');
 });
 
 test('NPC simulation controller: lifecycle, dedup, A* navigation, rain shelter, social exit, interrupt/recovery, LOD, persistence', () => {
