@@ -284,7 +284,7 @@ export function stepVehiclePhysics(
   vehicle.brakeInput = brake;
   vehicle.lighting.brakeLights =
     vehicle.engineRunning &&
-    (rawInput.handbrake || (brake > 0.05 && vehicle.speedMps > 0.2));
+    (collidedWater || rawInput.handbrake || (brake > 0.05 && vehicle.speedMps > 0.2));
   vehicle.lighting.reverseLights = vehicle.engineRunning && vehicle.gear === 'R';
   vehicle.lighting.tailLights = vehicle.lighting.headlights || vehicle.lighting.brakeLights;
 
