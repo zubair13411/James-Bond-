@@ -36,6 +36,7 @@ import {
   isPointInWaterArea,
   isVehicleFootprintInWater,
   normalizeRoadSurface,
+  VehicleWorldSpatialIndex,
 } from '../../game/vehicle/roadSurface';
 import {
   VEHICLE_PAINT_OPTIONS,
@@ -217,6 +218,67 @@ test('OSM road surfaces provide distinct grip, rumble, dust and wet spray profil
   assert.ok(nearest);
   assert.equal(nearest.surface, 'cobblestone');
   assert.equal(nearest.isBridge, false);
+});
+
+test('vehicle world spatial index limits road and water checks to nearby streamed features', () => {
+  const roads: OsmRoad[] = [];
+  for (let i = 0; i < 180; i++) {
+    const offset = 300 + i * 18;
+    roads.push({
+      id: `far-road-${i}`,
+      osmId: 92000 + i,
+      name: null,
+      highway: 'residential',
+      width: 6,
+      surface: 'gravel',
+      points: [[offset, offset], [offset + 14, offset]],
+      coordinates: [[0, 0], [0.0001, 0]],
+      bridge: false,
+    });
+  }
+  const nearbyRoad: OsmRoad = {
+    id: 'nearby-road',
+    osmId: 91999,
+    name: 'Nearby cobbled street',
+    highway: 'residential',
+    width: 6,
+    surface: 'sett',
+    points: [[-30, 0], [30, 0]],
+    coordinates: [[0, 0], [0.0001, 0]],
+    bridge: false,
+  };
+  roads.push(nearbyRoad);
+  const river: OsmArea = {
+    id: 'nearby-river-indexed',
+    osmId: 93001,
+    name: 'Nearby river',
+    kind: 'river',
+    coordinates: [],
+    points: [[-30, -12], [30, -12]],
+  };
+
+  const index = new VehicleWorldSpatialIndex(24);
+  index.rebuild(roads, [river]);
+  assert.ok(index.indexedRoadSegments >= 181);
+  assert.ok(index.getNearbyRoadCandidateCount(0, 0, 12) < 8, 'nearby query must not return the full 181-road dataset');
+  assert.equal(index.findNearestRoadSurface(0, 1).surface, 'cobblestone');
+  assert.equal(index.isPointInWater(0, -12), true);
+  assert.equal(index.isPointInWater(0, 0), false);
+  assert.equal(index.isVehicleFootprintInWater(0, -12, 0, 0.9, 2), true);
+
+  const bridge: OsmRoad = {
+    id: 'nearby-bridge',
+    osmId: 93002,
+    name: 'Bridge over water',
+    highway: 'primary',
+    width: 8,
+    surface: 'asphalt',
+    points: [[0, 18], [0, -30]],
+    coordinates: [[0, 0], [0.0002, 0]],
+    bridge: true,
+  };
+  index.rebuild([...roads, bridge], [river]);
+  assert.equal(index.isVehicleFootprintInWater(0, -12, 0, 0.9, 2), false);
 });
 
 test('vehicle footprint collides with mapped river polygons and waterway ribbons but respects holes and bridges', () => {
