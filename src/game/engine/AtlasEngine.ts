@@ -313,6 +313,9 @@ export class AtlasEngine {
   private dialogueSpeechBoundaryIndex = 0;
   private dialogueSpeechBoundaryAtSec = 0;
   private playerGestureUntilSec = 0;
+  private readonly playerDebugEnabled = typeof window !== 'undefined' &&
+    new URLSearchParams(window.location.search).get('debugPlayer') === '1';
+  private playerDebugRefreshAccum = 0;
   private playerLocomotionTransitionUntilSec = 0;
   private vehicleDoorInteraction: { vehicleId: string; elapsed: number; entered: boolean } | null = null;
   private smokeSourceAccum = 0;
@@ -5101,6 +5104,74 @@ export class AtlasEngine {
     const dt = Math.min(Math.max(rawDt, 0.001), maxStepDt);
 
     this.updateSimulation(dt);
+
+    // Opt-in diagnostics for avatar visibility and terrain height. This path
+    // is completely inactive unless the preview URL includes ?debugPlayer=1.
+    if (this.playerDebugEnabled) {
+      this.playerDebugRefreshAccum += Math.max(0, rawDt);
+      if (this.playerDebugRefreshAccum >= 0.5) {
+        this.playerDebugRefreshAccum = 0;
+        const rootWorld = this.playerRig.root.getWorldPosition(new THREE.Vector3());
+        const bounds = new THREE.Box3().setFromObject(this.playerRig.root);
+        const boundsSize = bounds.getSize(new THREE.Vector3());
+        const terrainHits: Array<{ name: string; y: number; distance: number }> = [];
+        if (!this.activeInterior) {
+          const ray = new THREE.Raycaster(
+            new THREE.Vector3(this.player.x, 500, this.player.z),
+            new THREE.Vector3(0, -1, 0),
+            0,
+            500
+          );
+          for (const hit of ray.intersectObjects(this.exteriorGroup.children, true).slice(0, 6)) {
+            terrainHits.push({
+              name: hit.object.name || hit.object.type,
+              y: Number(hit.point.y.toFixed(3)),
+              distance: Number(hit.distance.toFixed(3)),
+            });
+          }
+        }
+        let meshCount = 0;
+        let skinnedMeshCount = 0;
+        this.playerRig.root.traverse((object) => {
+          const mesh = object as THREE.Mesh;
+          if (mesh.isMesh) meshCount++;
+          if ((object as THREE.SkinnedMesh).isSkinnedMesh) skinnedMeshCount++;
+        });
+        (window as Window & { __ATLAS_PLAYER_DEBUG?: Record<string, unknown> }).__ATLAS_PLAYER_DEBUG = {
+          mode: this.mode,
+          cameraMode: this.settings.cameraMode,
+          activeVehicleId: this.vehicleRegistry.getActivePlayerVehicle()?.id ?? null,
+          player: {
+            x: Number(this.player.x.toFixed(3)),
+            y: Number(this.player.y.toFixed(3)),
+            z: Number(this.player.z.toFixed(3)),
+            yaw: Number(this.player.yaw.toFixed(3)),
+          },
+          root: {
+            visible: this.playerRig.root.visible,
+            parent: this.playerRig.root.parent?.type ?? null,
+            childCount: this.playerRig.root.children.length,
+            meshCount,
+            skinnedMeshCount,
+            x: Number(rootWorld.x.toFixed(3)),
+            y: Number(rootWorld.y.toFixed(3)),
+            z: Number(rootWorld.z.toFixed(3)),
+            boundsEmpty: bounds.isEmpty(),
+            boundsHeight: Number(boundsSize.y.toFixed(3)),
+            boundsMinY: Number(bounds.min.y.toFixed(3)),
+            boundsMaxY: Number(bounds.max.y.toFixed(3)),
+          },
+          camera: {
+            x: Number(this.camera.position.x.toFixed(3)),
+            y: Number(this.camera.position.y.toFixed(3)),
+            z: Number(this.camera.position.z.toFixed(3)),
+            distanceToPlayer: Number(this.camera.position.distanceTo(rootWorld).toFixed(3)),
+          },
+          terrainHits,
+        };
+      }
+    }
+
     if (this.postProcessing) {
       const activeVehicleForBlur = this.vehicleRegistry.getActivePlayerVehicle();
       const motionSpeed = activeVehicleForBlur
