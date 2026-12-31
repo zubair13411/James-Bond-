@@ -552,14 +552,14 @@ export function createArticulatedVehicleRig(
   // Opening driver door keeps the existing interaction/IK contract while the body panels stay sculpted.
   const driverDoorPivot = new THREE.Group();
   driverDoorPivot.name = 'driver-door-hinge';
-  driverDoorPivot.position.set(bodyWidth * 0.49, 0.62, cabinFront + 0.18);
-  const driverDoorPanel = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.045, 0.3, Math.max(0.82, cabinLength * 0.7))), bodyMat);
-  driverDoorPanel.position.set(0, 0.015, cabinLength * 0.34);
-  const driverDoorGlass = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.025, 0.2, cabinLength * 0.52)), glassMat);
-  driverDoorGlass.position.set(0.006, 0.25, cabinLength * 0.34);
-  const driverDoorHandle = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.025, 0.03, 0.13)), trimMat);
+  driverDoorPivot.position.set(bodyWidth * 0.49, 0.67, -0.66);
+  const driverDoorPanel = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.055, 0.42, 1.02)), bodyMat);
+  driverDoorPanel.position.set(0, -0.02, 0.48);
+  const driverDoorGlass = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.045, 0.25, 0.76)), glassMat);
+  driverDoorGlass.position.set(0.012, 0.255, 0.47);
+  const driverDoorHandle = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.035, 0.045, 0.15)), trimMat);
   driverDoorHandle.name = 'driver-door-handle';
-  driverDoorHandle.position.set(0.04, 0.13, cabinLength * 0.4);
+  driverDoorHandle.position.set(0.052, 0.175, 0.70);
   driverDoorHandle.userData.isDriverDoorHandle = true;
   driverDoorPivot.add(driverDoorPanel, driverDoorGlass, driverDoorHandle);
   chassisTiltGroup.add(driverDoorPivot);
