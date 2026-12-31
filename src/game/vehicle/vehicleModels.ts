@@ -202,19 +202,21 @@ export function createFarVehicleVisual(vehicle: VehicleEntityState): THREE.Group
   taillamps.instanceMatrix.needsUpdate = true;
   root.add(headlamps, taillamps);
 
+  const farExtraGeometries: THREE.BufferGeometry[] = [];
   if (style.defaultWing && vehicle.customization.spoilerEnabled) {
     const wing = new THREE.Mesh(
       new THREE.BoxGeometry(bodyWidth * 0.72, 0.055, 0.12),
       grilleMaterial
     );
     wing.name = 'far-rear-wing';
+    farExtraGeometries.push(wing.geometry);
     wing.position.set(0, 1.15, bodyLength * 0.42);
     root.add(wing);
   }
 
   root.userData.headlightMaterial = headlightMaterial;
   root.userData.taillightMaterial = tailMaterial;
-  root.userData.disposableFarGeometry = [body.geometry, cabin.geometry, grille.geometry, wheelGeo, lampGeo, tailGeo];
+  root.userData.disposableFarGeometry = [body.geometry, cabin.geometry, grille.geometry, wheelGeo, lampGeo, tailGeo, ...farExtraGeometries];
   root.userData.disposableFarMaterials = [
     bodyMaterial, glassMaterial, tireMaterial, grilleMaterial, headlightMaterial, tailMaterial,
   ];
