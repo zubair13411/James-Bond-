@@ -3,6 +3,7 @@ import type { OsmArea, OsmBuilding, OsmRoad } from '../../shared/types/atlas';
 import { findCollidingBuilding } from '../../geospatial/transforms';
 import type { RegionId } from '../../shared/types/atlas';
 import type { WorldMaterialLibrary } from './materials';
+import type { PedestrianObstacle } from '../npc/npcTypes';
 import { getCityIdentityProfile, type CityTreeSpecies } from './cityIdentity';
 
 export interface StreetSteamSystem {
@@ -23,6 +24,7 @@ export interface StreetEnvironmentResult {
   lampLightPositions: Array<[number, number]>;
   lampPlacements: Array<{ x: number; z: number; yaw: number }>;
   benchPlacements: Array<{ x: number; z: number; yaw: number }>;
+  pedestrianObstacles: PedestrianObstacle[];
   steamSystem: StreetSteamSystem | null;
 }
 
@@ -907,8 +909,18 @@ export function buildStreetEnvironmentForChunk(
     detailObjects.push(vents);
   }
 
+  const pedestrianObstacles: PedestrianObstacle[] = [
+    ...lampPlacements.map((p, index) => ({ id: `lamp-${index}`, x: p.x, z: p.z, radius: 0.42 })),
+    ...bollardPlacements.map((p, index) => ({ id: `bollard-${index}`, x: p.x, z: p.z, radius: 0.24 })),
+    ...benchPlacements.map((p, index) => ({ id: `bench-${index}`, x: p.x, z: p.z, radius: 1.02 })),
+    ...busStopPlacements.map((p, index) => ({ id: `bus-stop-${index}`, x: p.x, z: p.z, radius: 1.78 })),
+    ...trafficLightPlacements.map((p, index) => ({ id: `traffic-signal-${index}`, x: p.x, z: p.z, radius: 0.38 })),
+    ...streetSignPlacements.map((p, index) => ({ id: `street-sign-${index}`, x: p.x, z: p.z, radius: 0.3 })),
+    ...treePlacements.map((p, index) => ({ id: `tree-${index}`, x: p.x, z: p.z, radius: 0.38 * p.scale })),
+  ];
+
   const steamSystem = createStreetSteamSystem(steamEmitterPositions);
   if (steamSystem) group.add(steamSystem.points);
 
-  return { group, detailObjects, lampLightPositions, lampPlacements, benchPlacements, steamSystem };
+  return { group, detailObjects, lampLightPositions, lampPlacements, benchPlacements, pedestrianObstacles, steamSystem };
 }

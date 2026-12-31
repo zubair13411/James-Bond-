@@ -89,6 +89,7 @@ import { UnifiedInputManager } from '../input/inputManager';
 import { resolveScheduleBlock, type NpcScheduleBlock } from '../npc/scheduleTypes';
 import {
   NpcSimulationController,
+  findCollidingPedestrianObstacleIndexed,
   getRegionNpcGreeting,
 } from '../npc/npcBrain';
 import { NpcDestinationRegistry } from '../npc/npcDestinations';
@@ -102,6 +103,7 @@ import type {
   NpcDialogueSessionView,
   NpcEntityState,
   NpcPersistedRecord,
+  PedestrianObstacle,
 } from '../npc/npcTypes';
 import type { WorldDataProvider } from '../../geospatial/worldDataProvider';
 
@@ -246,6 +248,7 @@ export class AtlasEngine {
     streetGroup: THREE.Group;
     lamps: Array<{ x: number; z: number; yaw: number }>;
     benches: Array<{ x: number; z: number; yaw: number }>;
+    pedestrianObstacles: PedestrianObstacle[];
     steam: StreetSteamSystem | null;
     lampsAttached: boolean;
     benchesAttached: boolean;
@@ -326,6 +329,7 @@ export class AtlasEngine {
   private renderedWaterOsmIds = new Set<number>();
   private allStreamedBuildings: OsmBuilding[] = [];
   private buildingGrid = new SpatialHashGrid<OsmBuilding>(36);
+  private pedestrianObstacleGrid = new SpatialHashGrid<PedestrianObstacle>(18);
   private roadGraph = new RoadNavigationGraph();
   private streamManager: ChunkStreamManager;
   private streamCheckAccum = 0;
@@ -894,6 +898,21 @@ export class AtlasEngine {
     this.allStreamedBuildings = merged;
   }
 
+  private rebuildPedestrianObstacleGrid(): void {
+    this.pedestrianObstacleGrid.clear();
+    for (const batch of this.streetVisualBatches) {
+      for (const obstacle of batch.pedestrianObstacles) {
+        const radius = Math.max(0.1, obstacle.radius);
+        this.pedestrianObstacleGrid.insert(obstacle, {
+          minX: obstacle.x - radius,
+          minZ: obstacle.z - radius,
+          maxX: obstacle.x + radius,
+          maxZ: obstacle.z + radius,
+        });
+      }
+    }
+  }
+
   public unloadChunk(chunkId: string): boolean {
     if (chunkId === this.activeChunk.chunkId) return false;
     const grp = this.loadedChunkGroups.get(chunkId);
@@ -901,6 +920,7 @@ export class AtlasEngine {
     this.exteriorGroup.remove(grp);
     this.disposeGroupChildren(grp);
     this.streetVisualBatches = this.streetVisualBatches.filter((batch) => batch.chunkGroup !== grp);
+    this.rebuildPedestrianObstacleGrid();
     this.buildingVisualBatches = this.buildingVisualBatches.filter((batch) => batch.chunkGroup !== grp);
     this.loadedChunkGroups.delete(chunkId);
     this.loadedChunkIds.delete(chunkId);
@@ -1123,10 +1143,12 @@ export class AtlasEngine {
       streetGroup: streets.group,
       lamps: streets.lampPlacements,
       benches: streets.benchPlacements,
+      pedestrianObstacles: streets.pedestrianObstacles,
       steam: streets.steamSystem,
       lampsAttached: false,
       benchesAttached: false,
     });
+    this.rebuildPedestrianObstacleGrid();
     this.attachPhotorealisticStreetAssets();
     this.detailObjects.push(...streets.detailObjects);
     if (spawnLampLights) {
@@ -1183,6 +1205,7 @@ export class AtlasEngine {
     this.londonEnvironment = null;
     this.disposeGroupChildren(this.exteriorGroup);
     this.streetVisualBatches = [];
+    this.pedestrianObstacleGrid.clear();
     this.buildingVisualBatches = [];
     this.buildingLodAccum = 0;
     this.clearAllVehicleRigs();
@@ -1384,6 +1407,19 @@ export class AtlasEngine {
 
     const chunkProfiles = this.npcProfiles.filter((p) => p.chunkId === chunk.chunkId);
     const roadNodes = this.roadGraph.getAllNodes();
+    const spawnVehicleObstacles: PedestrianObstacle[] = this.vehicleRegistry.getAllVehicles()
+      .filter((vehicle) => vehicle.lifecycle === 'ACTIVE')
+      .map((vehicle) => ({
+        id: vehicle.id,
+        x: vehicle.x,
+        z: vehicle.z,
+        radius: Math.hypot(vehicle.physics.halfWidthMeters, vehicle.physics.halfLengthMeters) + 0.2,
+      }));
+    const isNpcSpawnBlocked = (x: number, z: number, radius: number): boolean =>
+      Boolean(
+        findCollidingBuildingIndexed(x, z, radius, this.buildingGrid) ||
+        findCollidingPedestrianObstacleIndexed(x, z, radius, this.pedestrianObstacleGrid, spawnVehicleObstacles)
+      );
     const roadPool = chunk.roads.filter(
       (r) => r.points.length >= 2 && Math.abs(r.points[0][0]) < 160 && Math.abs(r.points[0][1]) < 160
     );
@@ -1394,9 +1430,12 @@ export class AtlasEngine {
       const side = idx % 2 === 0 ? 3.2 : -3.2;
       const cx = spawn.x - Math.sin(spawn.yaw) * dist + Math.cos(spawn.yaw) * side;
       const cz = spawn.z - Math.cos(spawn.yaw) * dist - Math.sin(spawn.yaw) * side;
-      const blocked = findCollidingBuildingIndexed(cx, cz, 0.8, this.buildingGrid);
-      const safeX = blocked ? spawn.x + side : cx;
-      const safeZ = blocked ? spawn.z - 6 - idx * 4 : cz;
+      const blocked = isNpcSpawnBlocked(cx, cz, 0.58);
+      const fallbackNode = blocked
+        ? roadNodes.find((node) => !isNpcSpawnBlocked(node.x, node.z, 0.58))
+        : undefined;
+      const safeX = blocked ? (fallbackNode?.x ?? spawn.x + side) : cx;
+      const safeZ = blocked ? (fallbackNode?.z ?? spawn.z - 6 - idx * 4) : cz;
 
       const coatColor = idx === 0 ? 0x6e2f2b : idx === 1 ? 0x2c3645 : 0x3b4238;
       const hairColor = idx % 2 === 0 ? 0x38281c : 0x1c1816;
@@ -1500,8 +1539,8 @@ export class AtlasEngine {
       }
 
       // Guarantee spawn is strictly outside building footprints
-      if (findCollidingBuildingIndexed(sx, sz, 0.9, this.buildingGrid)) {
-        const alt = roadNodes.find((n) => !findCollidingBuildingIndexed(n.x, n.z, 0.9, this.buildingGrid));
+      if (isNpcSpawnBlocked(sx, sz, 0.58)) {
+        const alt = roadNodes.find((n) => !isNpcSpawnBlocked(n.x, n.z, 0.58));
         if (alt) {
           sx = alt.x;
           sz = alt.z;
@@ -4304,6 +4343,15 @@ export class AtlasEngine {
         playerZ: this.player.z,
         roadGraph: this.roadGraph,
         buildingGrid: this.buildingGrid,
+        pedestrianObstacleGrid: this.pedestrianObstacleGrid,
+        dynamicObstacles: this.vehicleRegistry.getAllVehicles()
+          .filter((vehicle) => vehicle.lifecycle === 'ACTIVE')
+          .map((vehicle) => ({
+            id: vehicle.id,
+            x: vehicle.x,
+            z: vehicle.z,
+            radius: Math.hypot(vehicle.physics.halfWidthMeters, vehicle.physics.halfLengthMeters) + 0.2,
+          })),
         destinationRegistry: this.npcDestinationRegistry,
         eventBus: this.npcEventBus,
         memoryStore: this.npcMemoryStore,
