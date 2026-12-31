@@ -212,7 +212,7 @@ test('far vehicle LOD keeps each reference-car silhouette with a bounded mesh co
         if ((object as THREE.Mesh).isMesh) renderMeshes.push(object as THREE.Mesh);
       });
       assert.ok(renderMeshes.length <= 7, `${modelId} far LOD must use no more than seven mesh draw calls`);
-      assert.ok(renderMeshes.some((mesh) => mesh.isInstancedMesh), 'wheels and lamps should be instanced batches');
+      assert.ok(proxy.children.some((object) => object instanceof THREE.InstancedMesh), 'wheels and lamps should be instanced batches');
       assert.ok(proxy.getObjectByName('far-body-silhouette'));
       assert.ok(proxy.getObjectByName('far-cabin-greenhouse'));
 
