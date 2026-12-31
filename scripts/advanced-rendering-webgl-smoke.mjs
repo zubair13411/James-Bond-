@@ -35,7 +35,16 @@ async function inspectCanvasFrame(page) {
     };
   });
 
-  const image = await canvas.screenshot({ animations: 'disabled' });
+  // WebGL canvases repaint continuously, so Playwright's element screenshot
+  // stability wait can time out even when the frame is rendering correctly.
+  // Read the current rendered canvas frame directly instead of waiting for a
+  // perpetually animated element to become visually stable.
+  const imageDataUrl = await canvas.evaluate((element) => {
+    const target = element;
+    if (!(target instanceof HTMLCanvasElement)) throw new Error('Expected a WebGL canvas element.');
+    return target.toDataURL('image/png');
+  });
+  const image = Buffer.from(imageDataUrl.slice(imageDataUrl.indexOf(',') + 1), 'base64');
   const png = PNG.sync.read(image);
   const bins = new Set();
   let sampled = 0;
