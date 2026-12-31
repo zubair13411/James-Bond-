@@ -8,12 +8,19 @@ async function inspectCanvasFrame(page) {
     return { canvasPresent: false, canvasVisual: null, canvasSize: null, webgl2: false };
   }
 
-  const canvasSize = await canvas.evaluate((element) => ({
-    width: element.width,
-    height: element.height,
-    cssWidth: element.clientWidth,
-    cssHeight: element.clientHeight,
-  }));
+  const canvasSize = await canvas.evaluate((element) => {
+    const rect = element.getBoundingClientRect();
+    return {
+      width: element.width,
+      height: element.height,
+      cssWidth: element.clientWidth,
+      cssHeight: element.clientHeight,
+      left: rect.left,
+      top: rect.top,
+      right: rect.right,
+      bottom: rect.bottom,
+    };
+  });
 
   const gpu = await canvas.evaluate((element) => {
     const gl = element.getContext('webgl2');
@@ -35,8 +42,31 @@ async function inspectCanvasFrame(page) {
     };
   });
 
-  const image = await canvas.screenshot({ animations: 'disabled' });
-  const png = PNG.sync.read(image);
+  // Do not screenshot the canvas locator directly: a live WebGL canvas is
+  // never visually stable, so Playwright's element-screenshot stability wait
+  // can time out even while frames are rendering correctly. Capture the viewport
+  // once, then crop the canvas rectangle out of that single frame.
+  const pageImage = await page.screenshot({
+    fullPage: false,
+    animations: 'disabled',
+    caret: 'hide',
+    timeout: 45000,
+  });
+  const fullFrame = PNG.sync.read(pageImage);
+  const viewport = page.viewportSize() ?? { width: fullFrame.width, height: fullFrame.height };
+  const scaleX = fullFrame.width / Math.max(1, viewport.width);
+  const scaleY = fullFrame.height / Math.max(1, viewport.height);
+  const left = Math.max(0, Math.min(fullFrame.width - 1, Math.floor(canvasSize.left * scaleX)));
+  const top = Math.max(0, Math.min(fullFrame.height - 1, Math.floor(canvasSize.top * scaleY)));
+  const right = Math.max(left + 1, Math.min(fullFrame.width, Math.ceil(canvasSize.right * scaleX)));
+  const bottom = Math.max(top + 1, Math.min(fullFrame.height, Math.ceil(canvasSize.bottom * scaleY)));
+  const png = new PNG({ width: right - left, height: bottom - top });
+  for (let y = 0; y < png.height; y++) {
+    const sourceStart = ((top + y) * fullFrame.width + left) * 4;
+    const sourceEnd = sourceStart + png.width * 4;
+    fullFrame.data.copy(png.data, y * png.width * 4, sourceStart, sourceEnd);
+  }
+  const image = PNG.sync.write(png);
   const bins = new Set();
   let sampled = 0;
   let nonDark = 0;
