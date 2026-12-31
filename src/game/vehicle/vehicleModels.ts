@@ -14,6 +14,247 @@ export interface ArticulatedWheel {
   isFront: boolean;
 }
 
+export type VehicleVisualStyle =
+  | 'amg-gt-r'
+  | 'bmw-m4'
+  | 'bugatti-brouillard'
+  | 'classic-corvette'
+  | 'city-hatchback'
+  | 'london-taxi'
+  | 'service-van';
+
+export interface VehicleVisualSpec {
+  style: VehicleVisualStyle;
+  bodyLength: number;
+  bodyWidth: number;
+  cabinWidthRatio: number;
+  axleRatio: number;
+  sport: boolean;
+}
+
+export function resolveVehicleVisualSpec(vehicle: VehicleEntityState): VehicleVisualSpec {
+  switch (vehicle.modelId) {
+    case 'amg-gt-r':
+      return { style: 'amg-gt-r', bodyLength: 4.55, bodyWidth: 1.97, cabinWidthRatio: 0.79, axleRatio: 0.34, sport: true };
+    case 'bmw-m4':
+      return { style: 'bmw-m4', bodyLength: 4.78, bodyWidth: 1.93, cabinWidthRatio: 0.78, axleRatio: 0.34, sport: true };
+    case 'bugatti-brouillard':
+      return { style: 'bugatti-brouillard', bodyLength: 4.62, bodyWidth: 2.02, cabinWidthRatio: 0.80, axleRatio: 0.34, sport: true };
+    case 'classic-corvette':
+      return { style: 'classic-corvette', bodyLength: 4.63, bodyWidth: 1.96, cabinWidthRatio: 0.78, axleRatio: 0.33, sport: true };
+    case 'service-van':
+      return { style: 'service-van', bodyLength: 4.72, bodyWidth: 1.92, cabinWidthRatio: 0.84, axleRatio: 0.315, sport: false };
+    case 'london-taxi':
+      return { style: 'london-taxi', bodyLength: 4.58, bodyWidth: 1.94, cabinWidthRatio: 0.83, axleRatio: 0.315, sport: false };
+    case 'city-hatchback':
+      return { style: 'city-hatchback', bodyLength: 3.95, bodyWidth: 1.80, cabinWidthRatio: 0.82, axleRatio: 0.32, sport: false };
+    case 'executive-sedan':
+    default:
+      // Existing saves receive the new BMW-inspired grand-touring silhouette.
+      return { style: 'bmw-m4', bodyLength: 4.62, bodyWidth: 1.91, cabinWidthRatio: 0.78, axleRatio: 0.34, sport: true };
+  }
+}
+
+function makeBodySideProfile(style: VehicleVisualStyle, length: number): THREE.Shape {
+  const s = new THREE.Shape();
+  const l = length;
+  s.moveTo(-l * 0.5, 0.31);
+  if (style === 'amg-gt-r') {
+    s.lineTo(-l * 0.49, 0.45);
+    s.quadraticCurveTo(-l * 0.44, 0.70, -l * 0.25, 0.78);
+    s.quadraticCurveTo(-l * 0.02, 0.86, l * 0.20, 0.82);
+    s.quadraticCurveTo(l * 0.43, 0.75, l * 0.49, 0.49);
+  } else if (style === 'bmw-m4') {
+    s.lineTo(-l * 0.49, 0.46);
+    s.quadraticCurveTo(-l * 0.40, 0.75, -l * 0.19, 0.82);
+    s.quadraticCurveTo(l * 0.06, 0.91, l * 0.30, 0.82);
+    s.quadraticCurveTo(l * 0.46, 0.75, l * 0.49, 0.48);
+  } else if (style === 'bugatti-brouillard') {
+    s.lineTo(-l * 0.49, 0.43);
+    s.quadraticCurveTo(-l * 0.38, 0.72, -l * 0.16, 0.76);
+    s.quadraticCurveTo(l * 0.10, 0.84, l * 0.34, 0.75);
+    s.quadraticCurveTo(l * 0.47, 0.70, l * 0.50, 0.46);
+  } else if (style === 'classic-corvette') {
+    s.lineTo(-l * 0.49, 0.43);
+    s.quadraticCurveTo(-l * 0.36, 0.73, -l * 0.10, 0.80);
+    s.quadraticCurveTo(l * 0.20, 0.87, l * 0.42, 0.70);
+    s.quadraticCurveTo(l * 0.50, 0.62, l * 0.50, 0.45);
+  } else if (style === 'city-hatchback') {
+    s.lineTo(-l * 0.49, 0.46);
+    s.quadraticCurveTo(-l * 0.39, 0.75, -l * 0.15, 0.82);
+    s.quadraticCurveTo(l * 0.18, 0.90, l * 0.43, 0.72);
+    s.lineTo(l * 0.50, 0.43);
+  } else {
+    s.lineTo(-l * 0.49, 0.46);
+    s.quadraticCurveTo(-l * 0.39, 0.70, -l * 0.18, 0.76);
+    s.quadraticCurveTo(l * 0.18, 0.82, l * 0.44, 0.68);
+    s.lineTo(l * 0.50, 0.44);
+  }
+  s.lineTo(l * 0.50, 0.30);
+  s.quadraticCurveTo(0, 0.25, -l * 0.5, 0.31);
+  s.closePath();
+  return s;
+}
+
+function makeCabinSideProfile(style: VehicleVisualStyle, length: number): THREE.Shape {
+  const s = new THREE.Shape();
+  if (style === 'amg-gt-r') {
+    s.moveTo(-length * 0.31, 0.80);
+    s.quadraticCurveTo(-length * 0.25, 1.14, -0.58, 1.43);
+    s.quadraticCurveTo(-0.40, 1.52, 0.36, 1.49);
+    s.quadraticCurveTo(0.95, 1.47, length * 0.34, 0.80);
+  } else if (style === 'bmw-m4') {
+    s.moveTo(-length * 0.31, 0.81);
+    s.quadraticCurveTo(-length * 0.26, 1.21, -0.64, 1.48);
+    s.quadraticCurveTo(-0.43, 1.57, 0.48, 1.54);
+    s.quadraticCurveTo(1.05, 1.50, length * 0.34, 0.81);
+  } else if (style === 'bugatti-brouillard') {
+    s.moveTo(-length * 0.30, 0.77);
+    s.quadraticCurveTo(-length * 0.23, 1.12, -0.57, 1.31);
+    s.quadraticCurveTo(-0.35, 1.40, 0.50, 1.37);
+    s.quadraticCurveTo(1.12, 1.34, length * 0.34, 0.76);
+  } else if (style === 'classic-corvette') {
+    s.moveTo(-length * 0.33, 0.79);
+    s.quadraticCurveTo(-length * 0.27, 1.17, -0.76, 1.42);
+    s.quadraticCurveTo(-0.47, 1.53, 0.35, 1.48);
+    s.quadraticCurveTo(1.02, 1.41, length * 0.36, 0.78);
+  } else if (style === 'city-hatchback') {
+    s.moveTo(-length * 0.35, 0.80);
+    s.quadraticCurveTo(-0.72, 1.35, -0.35, 1.45);
+    s.quadraticCurveTo(0.30, 1.48, 0.78, 1.38);
+    s.lineTo(length * 0.40, 0.80);
+  } else if (style === 'service-van') {
+    s.moveTo(-1.35, 0.81);
+    s.lineTo(-1.12, 1.62);
+    s.lineTo(0.78, 1.62);
+    s.lineTo(1.22, 0.81);
+  } else {
+    s.moveTo(-1.25, 0.80);
+    s.lineTo(-0.95, 1.38);
+    s.quadraticCurveTo(-0.38, 1.49, 0.62, 1.43);
+    s.lineTo(1.18, 0.80);
+  }
+  s.lineTo(-0.30, 0.78);
+  s.closePath();
+  return s;
+}
+
+function createSideExtrudeGeometry(shape: THREE.Shape, thickness: number, bevel = 0.025): THREE.ExtrudeGeometry {
+  const geometry = new THREE.ExtrudeGeometry(shape, {
+    depth: thickness,
+    bevelEnabled: bevel > 0,
+    bevelSegments: 3,
+    steps: 1,
+    bevelSize: bevel,
+    bevelThickness: bevel,
+    curveSegments: 14,
+  });
+  const position = geometry.getAttribute('position') as THREE.BufferAttribute;
+  for (let index = 0; index < position.count; index++) {
+    const longitudinal = position.getX(index);
+    const height = position.getY(index);
+    const width = position.getZ(index);
+    position.setXYZ(index, width - thickness * 0.5, height, longitudinal);
+  }
+  position.needsUpdate = true;
+  const indices = geometry.getIndex();
+  if (indices) {
+    for (let index = 0; index < indices.count; index += 3) {
+      const b = indices.getX(index + 1);
+      const d = indices.getX(index + 2);
+      indices.setX(index + 1, d);
+      indices.setX(index + 2, b);
+    }
+    indices.needsUpdate = true;
+  }
+  geometry.computeVertexNormals();
+  geometry.computeBoundingBox();
+  geometry.computeBoundingSphere();
+  return geometry;
+}
+
+function makeRoundedPanel(width: number, height: number, radius: number): THREE.Shape {
+  const s = new THREE.Shape();
+  const r = Math.min(radius, width * 0.5, height * 0.5);
+  s.moveTo(-width * 0.5 + r, -height * 0.5);
+  s.lineTo(width * 0.5 - r, -height * 0.5);
+  s.quadraticCurveTo(width * 0.5, -height * 0.5, width * 0.5, -height * 0.5 + r);
+  s.lineTo(width * 0.5, height * 0.5 - r);
+  s.quadraticCurveTo(width * 0.5, height * 0.5, width * 0.5 - r, height * 0.5);
+  s.lineTo(-width * 0.5 + r, height * 0.5);
+  s.quadraticCurveTo(-width * 0.5, height * 0.5, -width * 0.5, height * 0.5 - r);
+  s.lineTo(-width * 0.5, -height * 0.5 + r);
+  s.quadraticCurveTo(-width * 0.5, -height * 0.5, -width * 0.5 + r, -height * 0.5);
+  return s;
+}
+
+function createVehicleSideWindows(style: VehicleVisualStyle): THREE.Shape[] {
+  const front = new THREE.Shape();
+  if (style === 'amg-gt-r' || style === 'bugatti-brouillard') {
+    front.moveTo(-0.99, 1.00);
+    front.quadraticCurveTo(-0.86, 1.34, -0.55, 1.39);
+    front.lineTo(0.06, 1.38);
+    front.lineTo(0.06, 1.00);
+  } else if (style === 'classic-corvette') {
+    front.moveTo(-1.07, 0.99);
+    front.quadraticCurveTo(-0.88, 1.32, -0.56, 1.37);
+    front.lineTo(0.08, 1.36);
+    front.lineTo(0.08, 0.99);
+  } else if (style === 'city-hatchback') {
+    front.moveTo(-0.73, 1.00);
+    front.lineTo(-0.47, 1.35);
+    front.lineTo(0.02, 1.35);
+    front.lineTo(0.02, 1.00);
+  } else {
+    front.moveTo(-1.05, 1.00);
+    front.quadraticCurveTo(-0.87, 1.36, -0.56, 1.43);
+    front.lineTo(0.06, 1.42);
+    front.lineTo(0.06, 1.00);
+  }
+  front.closePath();
+
+  const rear = new THREE.Shape();
+  if (style === 'amg-gt-r' || style === 'bugatti-brouillard') {
+    rear.moveTo(0.14, 1.38);
+    rear.lineTo(0.48, 1.38);
+    rear.quadraticCurveTo(0.93, 1.34, 1.12, 1.00);
+    rear.lineTo(0.14, 1.00);
+  } else if (style === 'classic-corvette') {
+    rear.moveTo(0.14, 1.36);
+    rear.lineTo(0.48, 1.35);
+    rear.quadraticCurveTo(0.95, 1.28, 1.18, 0.99);
+    rear.lineTo(0.14, 0.99);
+  } else if (style === 'city-hatchback') {
+    rear.moveTo(0.12, 1.35);
+    rear.lineTo(0.55, 1.33);
+    rear.lineTo(0.87, 1.00);
+    rear.lineTo(0.12, 1.00);
+  } else {
+    rear.moveTo(0.15, 1.42);
+    rear.lineTo(0.52, 1.41);
+    rear.quadraticCurveTo(1.02, 1.32, 1.22, 1.00);
+    rear.lineTo(0.15, 1.00);
+  }
+  rear.closePath();
+  return [front, rear];
+}
+
+function addTube(
+  trackGeo: <T extends THREE.BufferGeometry>(geometry: T) => T,
+  parent: THREE.Object3D,
+  material: THREE.Material,
+  points: THREE.Vector3[],
+  radius: number,
+  name: string
+): THREE.Mesh {
+  const curve = new THREE.CatmullRomCurve3(points);
+  const mesh = new THREE.Mesh(trackGeo(new THREE.TubeGeometry(curve, 18, radius, 7, false)), material);
+  mesh.name = name;
+  mesh.castShadow = false;
+  parent.add(mesh);
+  return mesh;
+}
+
 export interface ArticulatedVehicleRig {
   root: THREE.Group;
   chassisTiltGroup: THREE.Group;
