@@ -11,6 +11,7 @@
 import type {
   NpcCategory,
   NpcLodTier,
+  PedestrianObstacle,
   OsmBuilding,
   RegionId,
   WeatherMode,
@@ -54,6 +55,39 @@ function deterministicHash(str: string): number {
   return h;
 }
 
+const NPC_COLLISION_RADIUS = 0.48;
+
+/**
+ * Returns the nearest static or moving obstacle whose ground-plane footprint
+ * overlaps a pedestrian's clearance circle.
+ */
+export function findCollidingPedestrianObstacleIndexed(
+  x: number,
+  z: number,
+  pedestrianRadius: number,
+  obstacleGrid?: SpatialHashGrid<PedestrianObstacle>,
+  dynamicObstacles: readonly PedestrianObstacle[] = []
+): PedestrianObstacle | null {
+  const candidates = new Set<PedestrianObstacle>(
+    obstacleGrid ? obstacleGrid.queryRadius(x, z, pedestrianRadius + 2.25) : []
+  );
+  for (const obstacle of dynamicObstacles) candidates.add(obstacle);
+
+  let nearest: PedestrianObstacle | null = null;
+  let nearestDistanceSq = Infinity;
+  for (const obstacle of candidates) {
+    const dx = x - obstacle.x;
+    const dz = z - obstacle.z;
+    const minDistance = pedestrianRadius + obstacle.radius;
+    const distanceSq = dx * dx + dz * dz;
+    if (distanceSq < minDistance * minDistance && distanceSq < nearestDistanceSq) {
+      nearest = obstacle;
+      nearestDistanceSq = distanceSq;
+    }
+  }
+  return nearest;
+}
+
 export interface NpcSimulationStepContext {
   dt: number;
   gameTimeMinutes: number;
@@ -62,6 +96,8 @@ export interface NpcSimulationStepContext {
   playerZ: number;
   roadGraph: RoadNavigationGraph;
   buildingGrid: SpatialHashGrid<OsmBuilding>;
+  pedestrianObstacleGrid?: SpatialHashGrid<PedestrianObstacle>;
+  dynamicObstacles?: readonly PedestrianObstacle[];
   destinationRegistry: NpcDestinationRegistry;
   eventBus: NpcEventBus;
   memoryStore: NpcMemoryStore;
@@ -331,7 +367,9 @@ export class NpcSimulationController {
     npc: NpcEntityState,
     dest: NpcDestination,
     roadGraph: RoadNavigationGraph,
-    buildingGrid: SpatialHashGrid<OsmBuilding>
+    buildingGrid: SpatialHashGrid<OsmBuilding>,
+    pedestrianObstacleGrid?: SpatialHashGrid<PedestrianObstacle>,
+    dynamicObstacles: readonly PedestrianObstacle[] = []
   ): Array<[number, number]> {
     const startNode = roadGraph.findNearestNode(npc.x, npc.z, 95, 'pedestrian');
     const goalNode = roadGraph.findNearestNode(dest.x, dest.z, 95, 'pedestrian');
@@ -344,7 +382,10 @@ export class NpcSimulationController {
           const n = roadGraph.getNode(nid);
           if (!n) continue;
           // Ensure waypoint stays outside solid building footprints
-          if (!findCollidingBuildingIndexed(n.x, n.z, 0.4, buildingGrid)) {
+          if (
+            !findCollidingBuildingIndexed(n.x, n.z, 0.72, buildingGrid) &&
+            !findCollidingPedestrianObstacleIndexed(n.x, n.z, NPC_COLLISION_RADIUS, pedestrianObstacleGrid, dynamicObstacles)
+          ) {
             pts.push([n.x, n.z]);
           }
         }
@@ -359,7 +400,10 @@ export class NpcSimulationController {
     if (dist > 3) {
       const approachX = dest.x - (dx / dist) * Math.min(8, dist * 0.25);
       const approachZ = dest.z - (dz / dist) * Math.min(8, dist * 0.25);
-      if (!findCollidingBuildingIndexed(approachX, approachZ, 0.5, buildingGrid)) {
+      if (
+        !findCollidingBuildingIndexed(approachX, approachZ, 0.72, buildingGrid) &&
+        !findCollidingPedestrianObstacleIndexed(approachX, approachZ, NPC_COLLISION_RADIUS, pedestrianObstacleGrid, dynamicObstacles)
+      ) {
         return [
           [npc.x, npc.z],
           [approachX, approachZ],
@@ -562,7 +606,16 @@ export class NpcSimulationController {
           const nx = npc.x + (dirX / dirLen) * stepDist;
           const nz = npc.z + (dirZ / dirLen) * stepDist;
 
-          if (!findCollidingBuildingIndexed(nx, nz, 0.55, ctx.buildingGrid)) {
+          const hitBuilding = findCollidingBuildingIndexed(nx, nz, 0.72, ctx.buildingGrid);
+          const hitStreetObstacle = findCollidingPedestrianObstacleIndexed(
+            nx,
+            nz,
+            NPC_COLLISION_RADIUS,
+            ctx.pedestrianObstacleGrid,
+            ctx.dynamicObstacles
+          );
+
+          if (!hitBuilding && !hitStreetObstacle) {
             npc.x = nx;
             npc.z = nz;
             npc.speed = moveSpeed;
@@ -571,8 +624,76 @@ export class NpcSimulationController {
             npc.yaw += normalizeAngleDiff(npc.targetYaw, npc.yaw) * Math.min(1, dt * 6.5);
             npc.walkPhase += stepDist * 3.1;
             npc.animation = speedMult > 1.15 && npc.behaviour === 'sheltering' ? 'run' : 'walk';
+          } else if (hitStreetObstacle) {
+            // Treat street furniture, tree trunks and active vehicles as solid
+            // footprints. Walk around the nearest obstruction instead of
+            // repeatedly clearing the route or passing through its mesh.
+            const awayX = npc.x - hitStreetObstacle.x;
+            const awayZ = npc.z - hitStreetObstacle.z;
+            const awayLength = Math.hypot(awayX, awayZ);
+            const angle = (deterministicHash(npc.id) % 6283) / 1000;
+            const normalX = awayLength > 0.001 ? awayX / awayLength : Math.cos(angle);
+            const normalZ = awayLength > 0.001 ? awayZ / awayLength : Math.sin(angle);
+            const safeRadius = hitStreetObstacle.radius + NPC_COLLISION_RADIUS + 0.035;
+            const baseX = awayLength < safeRadius ? hitStreetObstacle.x + normalX * safeRadius : npc.x;
+            const baseZ = awayLength < safeRadius ? hitStreetObstacle.z + normalZ * safeRadius : npc.z;
+            const tangentA = { x: -normalZ, z: normalX };
+            const tangentB = { x: normalZ, z: -normalX };
+            const forwardX = dirX / dirLen;
+            const forwardZ = dirZ / dirLen;
+            const scoreA = tangentA.x * forwardX + tangentA.z * forwardZ;
+            const scoreB = tangentB.x * forwardX + tangentB.z * forwardZ;
+            const tangentOptions = scoreA === scoreB
+              ? (deterministicHash(npc.id) % 2 === 0 ? [tangentA, tangentB] : [tangentB, tangentA])
+              : scoreA > scoreB ? [tangentA, tangentB] : [tangentB, tangentA];
+
+            let detoured = false;
+            for (const tangent of tangentOptions) {
+              let candidateX = baseX + tangent.x * stepDist;
+              let candidateZ = baseZ + tangent.z * stepDist;
+              const radialX = candidateX - hitStreetObstacle.x;
+              const radialZ = candidateZ - hitStreetObstacle.z;
+              const radialLength = Math.hypot(radialX, radialZ);
+              if (radialLength < safeRadius && radialLength > 0.001) {
+                candidateX = hitStreetObstacle.x + (radialX / radialLength) * safeRadius;
+                candidateZ = hitStreetObstacle.z + (radialZ / radialLength) * safeRadius;
+              }
+
+              const blockedByBuilding = findCollidingBuildingIndexed(candidateX, candidateZ, NPC_COLLISION_RADIUS, ctx.buildingGrid);
+              const blockedByOtherObstacle = findCollidingPedestrianObstacleIndexed(
+                candidateX,
+                candidateZ,
+                NPC_COLLISION_RADIUS,
+                ctx.pedestrianObstacleGrid,
+                ctx.dynamicObstacles
+              );
+              if (blockedByBuilding || blockedByOtherObstacle) continue;
+
+              const moveX = candidateX - npc.x;
+              const moveZ = candidateZ - npc.z;
+              const moveLength = Math.hypot(moveX, moveZ);
+              if (moveLength < 0.01) continue;
+              npc.x = candidateX;
+              npc.z = candidateZ;
+              npc.speed = moveSpeed * 0.82;
+              npc.lifecycle = 'MOVING';
+              npc.targetYaw = Math.atan2(-moveX, -moveZ);
+              npc.yaw += normalizeAngleDiff(npc.targetYaw, npc.yaw) * Math.min(1, dt * 6.5);
+              npc.walkPhase += moveLength * 3.1;
+              npc.animation = speedMult > 1.15 && npc.behaviour === 'sheltering' ? 'run' : 'walk';
+              detoured = true;
+              break;
+            }
+
+            if (!detoured) {
+              npc.speed = 0;
+              npc.lifecycle = 'IDLE';
+              npc.animation = 'idle';
+              npc.pathFailedCount = Math.min(5, npc.pathFailedCount + 1);
+              npc.decisionCooldown = Math.max(npc.decisionCooldown, 0.2);
+            }
           } else {
-            // Obstacle hit — force prompt replan without getting stuck
+            // Building footprint hit — discard this route and replan around it.
             npc.path = [];
             npc.pathIdx = 0;
             npc.pathFailedCount = Math.min(5, npc.pathFailedCount + 1);
@@ -596,7 +717,14 @@ export class NpcSimulationController {
         const dest = ctx.destinationRegistry.getById(decision.destinationId);
         if (dest) {
           pathfindsUsed++;
-          const path = this.planPathToDestination(npc, dest, ctx.roadGraph, ctx.buildingGrid);
+          const path = this.planPathToDestination(
+            npc,
+            dest,
+            ctx.roadGraph,
+            ctx.buildingGrid,
+            ctx.pedestrianObstacleGrid,
+            ctx.dynamicObstacles
+          );
           if (path.length >= 2) {
             npc.path = path;
             npc.pathIdx = 1;
