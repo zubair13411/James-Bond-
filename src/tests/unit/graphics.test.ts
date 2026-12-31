@@ -192,7 +192,7 @@ test('legacy night-first launch settings migrate once without overwriting later 
     if (originalDescriptor) {
       Object.defineProperty(globalThis, 'localStorage', originalDescriptor);
     } else {
-      delete (globalThis as typeof globalThis & { localStorage?: Storage }).localStorage;
+      Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: undefined });
     }
   }
 });
