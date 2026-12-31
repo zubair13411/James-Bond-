@@ -4407,7 +4407,8 @@ export class AtlasEngine {
 
           const animationState: HumanAnimationState =
             entity.animation === 'run' ? 'run' :
-            entity.animation === 'walk' || entity.animation === 'turn' ? 'walk' :
+            entity.animation === 'turn' ? 'turn' :
+            entity.animation === 'walk' ? 'walk' :
             entity.animation === 'sit' ? 'sit' :
             entity.animation === 'greet' ? 'greet' :
             entity.animation === 'converse' ? 'converse' : 'idle';
