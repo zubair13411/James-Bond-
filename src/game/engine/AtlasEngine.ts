@@ -77,7 +77,7 @@ import {
   syncVehicleRigVisuals,
 } from '../vehicle/vehicleModels';
 import { createParkedVehiclesForChunk, VehicleTrafficController } from '../vehicle/vehicleNavigation';
-import { findNearestRoadSurface, isVehicleFootprintInWater } from '../vehicle/roadSurface';
+import { VehicleWorldSpatialIndex, isVehicleFootprintInWater } from '../vehicle/roadSurface';
 import { VehicleSurfaceEffects } from '../vehicle/vehicleSurfaceEffects';
 import {
   checkVehicleBuildingCollision,
@@ -329,6 +329,7 @@ export class AtlasEngine {
   private londonCollisionWaterAreas: OsmArea[] = [];
   private streamedSurfaceRoads: OsmRoad[] = [];
   private streamedSurfaceWaterAreas: OsmArea[] = [];
+  private vehicleWorldIndex = new VehicleWorldSpatialIndex(32);
   private roadSurfaceRefreshAccum = 0;
   private ownedOsmIdsByChunk = new Map<string, ChunkOwnedOsmIds>();
   private renderedBuildingOsmIds = new Set<number>();
@@ -901,6 +902,7 @@ export class AtlasEngine {
       ...Array.from(this.streamedWaterAreasByChunk.values()).flat(),
       ...this.londonCollisionWaterAreas,
     ];
+    this.vehicleWorldIndex.rebuild(this.streamedSurfaceRoads, this.streamedSurfaceWaterAreas);
   }
 
   private rebuildStreamedBuildingPool(): void {
@@ -1245,6 +1247,7 @@ export class AtlasEngine {
     this.streamedWaterAreasByChunk.clear();
     this.streamedSurfaceRoads = [];
     this.streamedSurfaceWaterAreas = [];
+    this.vehicleWorldIndex.rebuild([], []);
     this.roadSurfaceRefreshAccum = 0;
     this.parkedTrafficRefreshAccum = 0;
     this.ownedOsmIdsByChunk.clear();
@@ -1378,12 +1381,12 @@ export class AtlasEngine {
     const carCandZ = spawn.z + Math.sin(spawn.yaw) * 3.0 - Math.cos(spawn.yaw) * 4.5;
     const candidateBlocked =
       Boolean(checkVehicleBuildingCollision(carCandX, carCandZ, spawn.yaw, 0.98, 2.32, this.buildingGrid)) ||
-      isVehicleFootprintInWater(carCandX, carCandZ, spawn.yaw, 0.98, 2.32, this.streamedSurfaceWaterAreas, this.streamedSurfaceRoads);
+      this.vehicleWorldIndex.isVehicleFootprintInWater(carCandX, carCandZ, spawn.yaw, 0.98, 2.32);
     const fallbackCarX = spawn.x + 3.2;
     const fallbackCarZ = spawn.z - 4.2;
     const fallbackBlocked =
       Boolean(checkVehicleBuildingCollision(fallbackCarX, fallbackCarZ, spawn.yaw, 0.98, 2.32, this.buildingGrid)) ||
-      isVehicleFootprintInWater(fallbackCarX, fallbackCarZ, spawn.yaw, 0.98, 2.32, this.streamedSurfaceWaterAreas, this.streamedSurfaceRoads);
+      this.vehicleWorldIndex.isVehicleFootprintInWater(fallbackCarX, fallbackCarZ, spawn.yaw, 0.98, 2.32);
     const carX = !candidateBlocked ? carCandX : !fallbackBlocked ? fallbackCarX : spawn.x;
     const carZ = !candidateBlocked ? carCandZ : !fallbackBlocked ? fallbackCarZ : spawn.z;
     const headlightsNeeded =
@@ -4522,10 +4525,18 @@ export class AtlasEngine {
     // Resolve the real OSM road beneath each nearby vehicle at a modest cadence,
     // so tyre grip, suspension rumble, surface sound and dust match the actual road.
     this.roadSurfaceRefreshAccum += dt;
-    if (this.roadSurfaceRefreshAccum >= 0.18) {
+    if (this.roadSurfaceRefreshAccum >= 0.42) {
       this.roadSurfaceRefreshAccum = 0;
-      for (const vehicle of this.vehicleRegistry.getAllVehicles()) {
-        const match = findNearestRoadSurface(vehicle.x, vehicle.z, this.streamedSurfaceRoads, 11);
+      // Only resolve surfaces for nearby moving traffic. The static road index
+      // limits each query to local segments; parked/far vehicles need no per-frame scan.
+      const vehicles = this.vehicleRegistry.getAllVehicles();
+      const nearbyRadiusSq = 92 * 92;
+      for (const vehicle of vehicles) {
+        if (vehicle.parked || vehicle.lifecycle !== 'ACTIVE') continue;
+        const dx = vehicle.x - this.player.x;
+        const dz = vehicle.z - this.player.z;
+        if (dx * dx + dz * dz > nearbyRadiusSq) continue;
+        const match = this.vehicleWorldIndex.findNearestRoadSurface(vehicle.x, vehicle.z, 12);
         if (match) vehicle.roadSurface = match.surface;
       }
     }
@@ -4543,6 +4554,7 @@ export class AtlasEngine {
         buildingGrid: this.buildingGrid,
         waterAreas: this.streamedSurfaceWaterAreas,
         roads: this.streamedSurfaceRoads,
+        worldIndex: this.vehicleWorldIndex,
       });
     }
     if (!this.activeInterior) {
@@ -4570,7 +4582,8 @@ export class AtlasEngine {
         bound,
         dt,
         this.streamedSurfaceWaterAreas,
-        this.streamedSurfaceRoads
+        this.streamedSurfaceRoads,
+        this.vehicleWorldIndex
       );
       this.player.x = activeVehicle.x;
       this.player.y = 0;
