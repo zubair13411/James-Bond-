@@ -476,6 +476,40 @@ test('100STYLE captured waving gesture retargets body, head and both arm chains 
   }
 });
 
+test('idle root rotation selects a pivot-turn clip instead of a walk cycle', () => {
+  const rig = createHumanRig({
+    coatColor: 0x26313a,
+    trouserColor: 0x17191e,
+  });
+
+  try {
+    updateHumanRigAnimation(rig, {
+      state: 'idle',
+      time: 0,
+      deltaSeconds: 1 / 60,
+    });
+    assert.equal(rig.activeAnimation, 'idle');
+
+    rig.root.rotation.y = 0.28;
+    updateHumanRigAnimation(rig, {
+      state: 'idle',
+      time: 1 / 60,
+      deltaSeconds: 1 / 60,
+    });
+    assert.equal(rig.activeAnimation, 'turn');
+    assert.ok(rig.animationActions.turn.isRunning(), 'turn-in-place action must be active');
+
+    updateHumanRigAnimation(rig, {
+      state: 'walk',
+      time: 2 / 60,
+      deltaSeconds: 1 / 60,
+    });
+    assert.equal(rig.activeAnimation, 'walk', 'moving characters must return to the walk cycle');
+  } finally {
+    disposeHumanRig(rig);
+  }
+});
+
 test('dialogue text maps to weighted fallback mouth shapes', () => {
   assert.equal(sampleTextViseme('a', 0.05, 1), 'open');
   assert.equal(sampleTextViseme('i', 0.05, 1), 'wide');
@@ -557,6 +591,18 @@ test('every production humanoid rig contains a complete head-to-feet body on bot
         );
       }
       assert.ok(rig.skinnedMeshes.length >= 20, 'complete body should contain torso, head, face, arm and leg meshes');
+      if (!isProtagonist) {
+        for (const detailName of [
+          'npc-ear-left', 'npc-ear-right', 'npc-cheek-left', 'npc-cheek-right',
+          'npc-nose-bridge', 'npc-chin', 'npc-hair-strand-1',
+          'npc-shirt-front', 'npc-shirt-placket', 'npc-shirt-button-1',
+        ]) {
+          assert.ok(
+            rig.skinnedMeshes.some((mesh) => mesh.name === detailName),
+            `NPC visual detail pass is missing ${detailName}`
+          );
+        }
+      }
       for (const mesh of rig.skinnedMeshes) {
         const positions = mesh.geometry.getAttribute('position');
         const indices = mesh.geometry.getAttribute('skinIndex');
@@ -583,6 +629,11 @@ test('humanoid bone rig blends locomotion, conversational gestures, gaze and fac
   assert.equal(rig.skeleton.bones.length, 12);
   assert.equal(rig.animationActions.transition.loop, THREE.LoopOnce);
   assert.equal(rig.animationActions.transition.getClip().duration, 0.58);
+  assert.equal(rig.animationActions.turn.loop, THREE.LoopRepeat);
+  assert.equal(rig.animationActions.turn.getClip().duration, 0.9);
+  assert.ok(rig.animationActions.walk.getClip().tracks.some((track) => track.name === 'leftFoot.rotation[x]'));
+  assert.ok(rig.animationActions.run.getClip().tracks.some((track) => track.name === 'rightFoot.rotation[x]'));
+  assert.ok(rig.animationActions.turn.getClip().tracks.some((track) => track.name === 'leftFoot.rotation[y]'));
   assert.equal(rig.animationActions.sit.getClip().duration, 3.6);
   assert.equal(rig.animationActions.converse.getClip().duration, 3.2);
   assert.ok(rig.animationActions.converse.getClip().tracks.length >= 9);
