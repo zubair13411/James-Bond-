@@ -4731,7 +4731,7 @@ export class AtlasEngine {
         v.lod = distance < 45 ? 'NEAR' : distance < 80 ? 'MID' : 'FAR';
       }
 
-      if (v.lod === 'FAR') {
+      if (v.lod !== 'NEAR') {
         const rig = this.vehicleRigs.get(v.id);
         if (rig) rig.root.visible = false;
         const farVisual = this.ensureFarVehicleVisual(v);
