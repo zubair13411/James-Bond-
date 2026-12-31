@@ -225,6 +225,7 @@ test('vehicle footprint collides with mapped river polygons and waterway ribbons
     osmId: 91002,
     name: 'Test river',
     kind: 'river',
+    coordinates: [],
     footprint: [[-12, -15], [12, -15], [12, -5], [-12, -5]],
     points: [[-12, -15], [12, -15], [12, -5], [-12, -5]],
   };
@@ -250,6 +251,7 @@ test('vehicle footprint collides with mapped river polygons and waterway ribbons
     osmId: 91003,
     name: null,
     kind: 'river',
+    coordinates: [],
     points: [[-25, -5], [25, -5]],
   };
   assert.equal(isPointInWaterArea(0, -10, [riverRibbon]), true);
@@ -260,6 +262,7 @@ test('vehicle footprint collides with mapped river polygons and waterway ribbons
     osmId: 91004,
     name: null,
     kind: 'lake',
+    coordinates: [],
     footprint: [[-12, -12], [12, -12], [12, 12], [-12, 12]],
     holes: [[[-4, -4], [4, -4], [4, 4], [-4, 4]]],
   };
@@ -289,6 +292,7 @@ test('player vehicle stops at the mapped river edge instead of driving through w
     osmId: 91006,
     name: null,
     kind: 'river',
+    coordinates: [],
     footprint: [[-20, -16], [20, -16], [20, -5], [-20, -5]],
     points: [[-20, -16], [20, -16], [20, -5], [-20, -5]],
   };
