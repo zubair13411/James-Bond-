@@ -49,6 +49,7 @@ test('custom cinematic passes use raw materials so Three.js does not redeclare b
       assert.match(material.vertexShader, /in vec3 position;/);
     }
     assert.match(raymarchMaterial.vertexShader, /in vec2 uv;/);
+    assert.match(raymarchMaterial.fragmentShader, /precision highp sampler3D;/, 'WebGL2 requires an explicit sampler3D precision declaration.');
     assert.match(blurMaterial.vertexShader, /in vec2 uv;/);
     assert.match(velocityMaterial.vertexShader, /in vec4 skinIndex;/);
     assert.match(velocityMaterial.vertexShader, /in vec4 skinWeight;/);
