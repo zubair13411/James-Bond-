@@ -72,8 +72,11 @@ import {
   applyCustomizationToRig,
   type ArticulatedVehicleRig,
   createArticulatedVehicleRig,
+  createFarVehicleVisual,
+  disposeFarVehicleVisual,
   disposeVehicleRig,
   setDriverDoorOpen,
+  syncFarVehicleVisual,
   syncVehicleRigVisuals,
 } from '../vehicle/vehicleModels';
 import { createParkedVehiclesForChunk, VehicleTrafficController } from '../vehicle/vehicleNavigation';
@@ -296,7 +299,7 @@ export class AtlasEngine {
   private playerRig: ArticulatedHuman;
   private vehicleLayerGroup = new THREE.Group();
   private vehicleRegistry = new VehicleRegistryManager();
-  private trafficController = new VehicleTrafficController(32);
+  private trafficController = new VehicleTrafficController(24);
   private vehicleRigs = new Map<string, ArticulatedVehicleRig>();
   private vehicleSurfaceEffects: VehicleSurfaceEffects | null = null;
   private indicatorBlinkAccum = 0;
@@ -1425,7 +1428,7 @@ export class AtlasEngine {
     );
     for (const tv of trafficCars) {
       this.vehicleRegistry.registerVehicle(tv);
-      this.ensureVehicleRig(tv);
+      // Avoid constructing full-detail rigs for traffic that begins outside the near bubble.
     }
 
     // Spawn living NPCs along real OSM streets & story profiles
@@ -3695,10 +3698,13 @@ export class AtlasEngine {
     this.interiorGroup.add(visual);
   }
 
-  private ensureFarVehicleVisual(_vehicle: VehicleEntityState): THREE.Group | null {
-    // Keep each car's own model identity at every distance. The old shared sedan GLB
-    // replaced every far-LOD taxi, van and sports car with the same generic silhouette.
-    return null;
+  private ensureFarVehicleVisual(vehicle: VehicleEntityState): THREE.Group {
+    const existing = this.farVehicleVisuals.get(vehicle.id);
+    if (existing) return existing;
+    const visual = createFarVehicleVisual(vehicle);
+    this.farVehicleVisuals.set(vehicle.id, visual);
+    this.vehicleLayerGroup.add(visual);
+    return visual;
   }
 
   private refreshParkedTraffic(): void {
@@ -3721,6 +3727,7 @@ export class AtlasEngine {
       const farVisual = this.farVehicleVisuals.get(vehicle.id);
       if (farVisual) {
         this.vehicleLayerGroup.remove(farVisual);
+        disposeFarVehicleVisual(farVisual);
         this.farVehicleVisuals.delete(vehicle.id);
       }
       this.vehicleRegistry.removeVehicle(vehicle.id);
@@ -3728,7 +3735,7 @@ export class AtlasEngine {
 
     const currentVehicles = this.vehicleRegistry.getAllVehicles();
     const parkedCount = currentVehicles.filter((vehicle) => vehicle.id.startsWith('parked_')).length;
-    const remainingBudget = Math.max(0, 84 - parkedCount);
+    const remainingBudget = Math.max(0, 48 - parkedCount);
     if (remainingBudget === 0 || this.streamedRoadsByChunk.size === 0) return;
 
     // All stored adjacent roads have already been reprojected to the active world origin.
@@ -3759,7 +3766,7 @@ export class AtlasEngine {
     );
     for (const parkedCar of parkedCars) {
       this.vehicleRegistry.registerVehicle(parkedCar);
-      this.ensureVehicleRig(parkedCar);
+      // Visuals are created lazily from the current distance LOD in the frame loop.
     }
   }
 
@@ -3780,6 +3787,7 @@ export class AtlasEngine {
     this.vehicleRigs.clear();
     for (const visual of this.farVehicleVisuals.values()) {
       this.vehicleLayerGroup.remove(visual);
+      disposeFarVehicleVisual(visual);
     }
     this.farVehicleVisuals.clear();
   }
@@ -4714,19 +4722,32 @@ export class AtlasEngine {
       this.updateVehicleDoorInteraction(dt);
     }
 
-    // Keep each articulated vehicle's model-matched silhouette at every distance.
-    for (const v of this.vehicleRegistry.getAllVehicles()) {
-      const rig = this.ensureVehicleRig(v);
-      const farVisual = v.occupancy === 'npc' && v.lod === 'FAR'
-        ? this.ensureFarVehicleVisual(v)
-        : this.farVehicleVisuals.get(v.id);
-      const useFarVisual = Boolean(v.occupancy === 'npc' && v.lod === 'FAR' && farVisual);
-      rig.root.visible = !useFarVisual;
-      if (farVisual) {
-        farVisual.visible = useFarVisual;
-        farVisual.position.set(v.x, v.y, v.z);
-        farVisual.rotation.y = v.yaw + Math.PI;
+    // Distance-based visuals: near cars keep the articulated full-detail rig;
+    // far traffic and parked cars use a model-specific batched proxy with ~5 draw calls.
+    const vehiclesForVisuals = this.vehicleRegistry.getAllVehicles();
+    for (const v of vehiclesForVisuals) {
+      if (v.parked) {
+        const distance = Math.hypot(v.x - this.player.x, v.z - this.player.z);
+        v.lod = distance < 45 ? 'NEAR' : distance < 80 ? 'MID' : 'FAR';
       }
+
+      if (v.lod === 'FAR') {
+        const rig = this.vehicleRigs.get(v.id);
+        if (rig) rig.root.visible = false;
+        const farVisual = this.ensureFarVehicleVisual(v);
+        farVisual.visible = true;
+        syncFarVehicleVisual(farVisual, v);
+        continue;
+      }
+
+      const oldFarVisual = this.farVehicleVisuals.get(v.id);
+      if (oldFarVisual) {
+        this.vehicleLayerGroup.remove(oldFarVisual);
+        disposeFarVehicleVisual(oldFarVisual);
+        this.farVehicleVisuals.delete(v.id);
+      }
+      const rig = this.ensureVehicleRig(v);
+      rig.root.visible = true;
       syncVehicleRigVisuals(rig, v, blinkOn);
     }
     this.vehicleSurfaceEffects?.update(dt, this.vehicleRegistry.getAllVehicles(), this.settings.weather, this.camera.position);
