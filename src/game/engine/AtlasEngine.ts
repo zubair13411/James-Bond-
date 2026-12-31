@@ -212,7 +212,6 @@ export class AtlasEngine {
     actions: Map<string, THREE.AnimationAction>;
     activeAction: THREE.AnimationAction | null;
   }>();
-  private highDetailVehicleTemplate: THREE.Object3D | null = null;
   private highDetailLondonBusTemplate: THREE.Object3D | null = null;
   private highDetailBuildingTemplate: THREE.Object3D | null = null;
   private highDetailResidentialTemplate: THREE.Object3D | null = null;
@@ -2908,7 +2907,6 @@ export class AtlasEngine {
     // passed a full-body mesh/rig audit and previously replaced complete NPC rigs at FAR LOD.
     // Keep the same complete, tested procedural humanoid rig visible at every distance.
     const assetIds = [
-      'vehicle-realistic-modern-sedan',
       'vehicle-london-double-decker',
       'building-realistic-city',
       'building-victorian-townhouse',
@@ -2977,8 +2975,6 @@ export class AtlasEngine {
       if (result.id.startsWith('character-')) {
         this.highDetailCharacterTemplates.push(result.object);
         this.highDetailCharacterAnimationClips.push(result.animations ?? []);
-      } else if (result.id === 'vehicle-realistic-modern-sedan') {
-        this.highDetailVehicleTemplate = result.object;
       } else if (result.id === 'vehicle-london-double-decker' && result.source === 'gltf') {
         this.highDetailLondonBusTemplate = result.object;
       } else if (result.id === 'building-realistic-city') {
@@ -3652,18 +3648,10 @@ export class AtlasEngine {
     this.interiorGroup.add(visual);
   }
 
-  private ensureFarVehicleVisual(vehicle: VehicleEntityState): THREE.Group | null {
-    if (vehicle.occupancy !== 'npc' || !this.highDetailVehicleTemplate) return null;
-    const existing = this.farVehicleVisuals.get(vehicle.id);
-    if (existing) return existing;
-
-    const visual = this.createNormalizedAssetVisual(this.highDetailVehicleTemplate, 4.45, true);
-    if (visual.children.length === 0) return null;
-    visual.name = `vehicle-high-detail-lod-${vehicle.id}`;
-    visual.visible = false;
-    this.farVehicleVisuals.set(vehicle.id, visual);
-    this.vehicleLayerGroup.add(visual);
-    return visual;
+  private ensureFarVehicleVisual(_vehicle: VehicleEntityState): THREE.Group | null {
+    // Keep each car's own model identity at every distance. The old shared sedan GLB
+    // replaced every far-LOD taxi, van and sports car with the same generic silhouette.
+    return null;
   }
 
   private refreshParkedTraffic(): void {
@@ -4635,7 +4623,7 @@ export class AtlasEngine {
       this.updateVehicleDoorInteraction(dt);
     }
 
-    // Keep articulated vehicles near the player; distant traffic uses a static high-detail GLB LOD.
+    // Keep each articulated vehicle's model-matched silhouette at every distance.
     for (const v of this.vehicleRegistry.getAllVehicles()) {
       const rig = this.ensureVehicleRig(v);
       const farVisual = v.occupancy === 'npc' && v.lod === 'FAR'
