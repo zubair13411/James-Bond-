@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { OsmRoad, RegionId } from '../../shared/types/atlas';
+import type { OsmArea, OsmRoad, RegionId } from '../../shared/types/atlas';
 import { latLonToLocal } from '../../geospatial/transforms';
 
 export const LONDON_SHOWCASE_ANCHORS = {
@@ -24,6 +24,8 @@ type RouteSample = { x: number; z: number; yaw: number };
 
 export interface LondonEnvironmentController {
   group: THREE.Group;
+  /** Exact Thames centerline used by the rendered 94 m river mesh, for vehicle collision. */
+  getCollisionWaterAreas(): OsmArea[];
   update(deltaSeconds: number): void;
   /** Replace the procedural fallback bus while preserving its live road-route transform. */
   replaceBusModel(template: THREE.Object3D): boolean;
@@ -1215,8 +1217,20 @@ export function buildLondonEnvironment(options: {
 
   let boatClock = 0;
   let busClock = 8;
+  const thamesCollisionArea: OsmArea = {
+    id: 'london-thames-water-collision',
+    osmId: -51000001,
+    name: 'River Thames',
+    kind: 'thames-river',
+    coordinates: [],
+    points: thamesRoute.map((point) => [point.x, point.z] as [number, number]),
+  };
+
   return {
     group,
+    getCollisionWaterAreas(): OsmArea[] {
+      return [thamesCollisionArea];
+    },
     replaceBusModel(template: THREE.Object3D): boolean {
       if (!bus) return false;
       const visual = template.clone(true);
