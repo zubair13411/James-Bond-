@@ -2,7 +2,7 @@ import { chromium } from 'playwright';
 import { PNG } from 'pngjs';
 import fs from 'node:fs/promises';
 
-async function inspectCanvasFrame(page) {
+async function inspectCanvasFrame(page, mode) {
   const canvas = page.locator('[data-testid="atlas-3d-canvas"] canvas').first();
   if ((await canvas.count()) === 0) {
     return { canvasPresent: false, canvasVisual: null, canvasSize: null, webgl2: false };
@@ -47,6 +47,7 @@ async function inspectCanvasFrame(page) {
   // can time out even while frames are rendering correctly. Capture the viewport
   // once, then crop the canvas rectangle out of that single frame.
   const pageImage = await page.screenshot({
+    path: `artifacts/advanced-rendering-${mode}-preview.png`,
     fullPage: false,
     animations: 'disabled',
     caret: 'hide',
@@ -215,18 +216,13 @@ async function runCase(url, mode, forceSoftwareGpuAcceptance) {
   }
 
   await page.waitForTimeout(18000);
-  const frame = await inspectCanvasFrame(page);
+  const frame = await inspectCanvasFrame(page, mode);
   const pageState = await page.evaluate(() => ({
     title: document.title,
     bodyText: (document.body?.innerText || '').slice(0, 1600),
     canvasCount: document.querySelectorAll('[data-testid="atlas-3d-canvas"] canvas').length,
   }));
 
-  await page.screenshot({
-    path: `artifacts/advanced-rendering-${mode}-preview.png`,
-    fullPage: false,
-    animations: 'disabled',
-  });
   if (frame.canvasScreenshot) {
     await fs.writeFile(`artifacts/advanced-rendering-${mode}-canvas.png`, frame.canvasScreenshot);
   }
