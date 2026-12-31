@@ -9,13 +9,15 @@
  * Pure TypeScript (zero Three.js / DOM dependencies).
  */
 
-import type { OsmBuilding } from '../../shared/types/atlas';
+import type { OsmArea, OsmBuilding, OsmRoad } from '../../shared/types/atlas';
 import type { SpatialHashGrid } from '../../geospatial/spatialIndex';
 import { findCollidingBuildingIndexed } from '../../geospatial/transforms';
+import { getRoadSurfaceProfile, isVehicleFootprintInWater } from './roadSurface';
 import type { VehicleEntityState, VehiclePhysicsInput } from './vehicleTypes';
 
 export interface VehicleStepOutcome {
   collidedBuilding: boolean;
+  collidedWater: boolean;
   collidedVehicleId: string | null;
   brakingHard: boolean;
   speedDeltaMps: number;
@@ -56,7 +58,9 @@ export function stepVehiclePhysics(
   buildingGrid: SpatialHashGrid<OsmBuilding>,
   otherVehicles: ReadonlyArray<VehicleEntityState>,
   worldBoundMeters: number,
-  dtRaw: number
+  dtRaw: number,
+  waterAreas: readonly OsmArea[] = [],
+  roads: readonly OsmRoad[] = []
 ): VehicleStepOutcome {
   const dtTotal = Math.min(Math.max(dtRaw, 0.001), 0.1);
   const substeps = Math.max(1, Math.ceil(dtTotal / MAX_PHYSICS_SUBSTEP_SEC));
@@ -69,7 +73,10 @@ export function stepVehiclePhysics(
   const initialSpeed = vehicle.speedMps;
 
   let collidedBuilding = false;
+  let collidedWater = false;
   let collidedVehicleId: string | null = null;
+  const surfaceProfile = getRoadSurfaceProfile(vehicle.roadSurface);
+
   let brakingHard = false;
 
   for (let s = 0; s < substeps; s++) {
@@ -88,7 +95,7 @@ export function stepVehiclePhysics(
     // 2. Longitudinal forces (engine / brake / reverse / handbrake / drag / rolling resistance)
     const massScale = 1580 / Math.max(700, p.massKg);
     let longAccel = 0;
-    const surfaceGrip = vehicle.roadSurface === 'cobblestone' || vehicle.roadSurface === 'gravel' ? 0.88 : 1.0;
+    const surfaceGrip = surfaceProfile.grip;
 
     if (rawInput.handbrake) {
       vehicle.handbrakeEngaged = true;
@@ -174,8 +181,16 @@ export function stepVehiclePhysics(
       p.halfLengthMeters,
       buildingGrid
     );
+    const hitWater = !hitBuilding && isVehicleFootprintInWater(
+      candX, candZ, vehicle.yaw, p.halfWidthMeters, p.halfLengthMeters, waterAreas, roads
+    );
 
-    if (!hitBuilding) {
+    if (hitWater) {
+      collidedWater = true;
+      vehicle.speedMps = 0;
+      vehicle.suspension.verticalBounceM = 0;
+      vehicle.lighting.brakeLights = true;
+    } else if (!hitBuilding) {
       let blockedByVehicle = false;
       for (const other of otherVehicles) {
         if (other.id === vehicle.id || other.lifecycle === 'DISPOSED') continue;
@@ -257,8 +272,12 @@ export function stepVehiclePhysics(
     const suspBlend = 1 - Math.exp(-9 * dt);
     vehicle.suspension.pitchRad += (targetPitch - vehicle.suspension.pitchRad) * suspBlend;
     vehicle.suspension.rollRad += (targetRoll - vehicle.suspension.rollRad) * suspBlend;
+    const surfaceRumble = surfaceProfile.roughness * Math.min(1, Math.abs(vehicle.speedMps) / 7);
     vehicle.suspension.verticalBounceM =
-      Math.abs(vehicle.speedMps) > 0.5 ? Math.sin(vehicle.wheelSpinRad * 0.5) * 0.004 : 0;
+      Math.abs(vehicle.speedMps) > 0.5
+        ? Math.sin(vehicle.wheelSpinRad * (2.1 + surfaceProfile.roughness * 2.4)) *
+          (0.0035 + surfaceRumble * 0.027)
+        : 0;
   }
 
   vehicle.throttleInput = throttle;
@@ -271,6 +290,7 @@ export function stepVehiclePhysics(
 
   return {
     collidedBuilding,
+    collidedWater,
     collidedVehicleId,
     brakingHard,
     speedDeltaMps: vehicle.speedMps - initialSpeed,
