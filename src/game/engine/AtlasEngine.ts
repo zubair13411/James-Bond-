@@ -4522,6 +4522,8 @@ export class AtlasEngine {
         allVehicles: this.vehicleRegistry.getAllVehicles(),
         roadGraph: this.roadGraph,
         buildingGrid: this.buildingGrid,
+        waterAreas: this.streamedSurfaceWaterAreas,
+        roads: this.streamedSurfaceRoads,
       });
     }
     if (!this.activeInterior) {
