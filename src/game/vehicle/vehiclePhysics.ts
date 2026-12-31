@@ -12,7 +12,7 @@
 import type { OsmArea, OsmBuilding, OsmRoad } from '../../shared/types/atlas';
 import type { SpatialHashGrid } from '../../geospatial/spatialIndex';
 import { findCollidingBuildingIndexed } from '../../geospatial/transforms';
-import { getRoadSurfaceProfile, isVehicleFootprintInWater } from './roadSurface';
+import { getRoadSurfaceProfile, isVehicleFootprintInWater, type VehicleWorldSpatialIndex } from './roadSurface';
 import type { VehicleEntityState, VehiclePhysicsInput } from './vehicleTypes';
 
 export interface VehicleStepOutcome {
@@ -60,7 +60,8 @@ export function stepVehiclePhysics(
   worldBoundMeters: number,
   dtRaw: number,
   waterAreas: readonly OsmArea[] = [],
-  roads: readonly OsmRoad[] = []
+  roads: readonly OsmRoad[] = [],
+  worldIndex?: VehicleWorldSpatialIndex
 ): VehicleStepOutcome {
   const dtTotal = Math.min(Math.max(dtRaw, 0.001), 0.1);
   const substeps = Math.max(1, Math.ceil(dtTotal / MAX_PHYSICS_SUBSTEP_SEC));
@@ -181,9 +182,9 @@ export function stepVehiclePhysics(
       p.halfLengthMeters,
       buildingGrid
     );
-    const hitWater = !hitBuilding && isVehicleFootprintInWater(
-      candX, candZ, vehicle.yaw, p.halfWidthMeters, p.halfLengthMeters, waterAreas, roads
-    );
+    const hitWater = !hitBuilding && (worldIndex
+      ? worldIndex.isVehicleFootprintInWater(candX, candZ, vehicle.yaw, p.halfWidthMeters, p.halfLengthMeters)
+      : isVehicleFootprintInWater(candX, candZ, vehicle.yaw, p.halfWidthMeters, p.halfLengthMeters, waterAreas, roads));
 
     if (hitWater) {
       collidedWater = true;
