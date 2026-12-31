@@ -1,5 +1,6 @@
 import type { OsmArea, OsmRoad, WeatherMode } from '../../shared/types/atlas';
 import { distanceToSegmentSq, pointInPolygonWithHoles } from '../../geospatial/transforms';
+import { polygonBounds2D, SpatialHashGrid } from '../../geospatial/spatialIndex';
 
 export type RoadSurfaceId =
   | 'asphalt'
@@ -169,6 +170,175 @@ export function isVehicleFootprintInWater(
     }
   }
   return false;
+}
+
+interface IndexedRoadSegment {
+  road: OsmRoad;
+  a: [number, number];
+  b: [number, number];
+}
+
+interface IndexedWaterFeature {
+  area: OsmArea;
+  a?: [number, number];
+  b?: [number, number];
+  halfWidthMeters: number;
+  polygon: boolean;
+}
+
+/**
+ * Static spatial acceleration for road and river queries.
+ * Build only when a streamed chunk is added/removed; frame updates query nearby
+ * road segments and water features instead of walking every OSM object.
+ */
+export class VehicleWorldSpatialIndex {
+  private readonly roadGrid: SpatialHashGrid<IndexedRoadSegment>;
+  private readonly waterGrid: SpatialHashGrid<IndexedWaterFeature>;
+
+  constructor(cellSizeMeters = 32) {
+    const cellSize = Math.max(16, Math.min(96, cellSizeMeters));
+    this.roadGrid = new SpatialHashGrid<IndexedRoadSegment>(cellSize);
+    this.waterGrid = new SpatialHashGrid<IndexedWaterFeature>(cellSize * 1.5);
+  }
+
+  public rebuild(roads: readonly OsmRoad[], waterAreas: readonly OsmArea[]): void {
+    this.roadGrid.clear();
+    this.waterGrid.clear();
+
+    for (const road of roads) {
+      if (road.isPedestrian || road.isCycleway || !road.points || road.points.length < 2) continue;
+      const padding = Math.max(2.5, (Number.isFinite(road.width) ? road.width : 5) * 0.5 + 1.5);
+      for (let i = 0; i < road.points.length - 1; i++) {
+        const a = road.points[i];
+        const b = road.points[i + 1];
+        if (!a || !b || Math.hypot(b[0] - a[0], b[1] - a[1]) < 0.05) continue;
+        const segment: IndexedRoadSegment = { road, a, b };
+        this.roadGrid.insert(segment, {
+          minX: Math.min(a[0], b[0]) - padding,
+          minZ: Math.min(a[1], b[1]) - padding,
+          maxX: Math.max(a[0], b[0]) + padding,
+          maxZ: Math.max(a[1], b[1]) + padding,
+        });
+      }
+    }
+
+    for (const area of waterAreas) {
+      if (area.footprint && area.footprint.length >= 3) {
+        const feature: IndexedWaterFeature = {
+          area,
+          halfWidthMeters: 0,
+          polygon: true,
+        };
+        this.waterGrid.insert(feature, polygonBounds2D(area.footprint, 0.5));
+        continue;
+      }
+      if (!area.points || area.points.length < 2) continue;
+      const halfWidth = waterwayHalfWidth(area.kind);
+      for (let i = 0; i < area.points.length - 1; i++) {
+        const a = area.points[i];
+        const b = area.points[i + 1];
+        if (!a || !b) continue;
+        const feature: IndexedWaterFeature = {
+          area,
+          a,
+          b,
+          halfWidthMeters: halfWidth,
+          polygon: false,
+        };
+        this.waterGrid.insert(feature, {
+          minX: Math.min(a[0], b[0]) - halfWidth - 0.5,
+          minZ: Math.min(a[1], b[1]) - halfWidth - 0.5,
+          maxX: Math.max(a[0], b[0]) + halfWidth + 0.5,
+          maxZ: Math.max(a[1], b[1]) + halfWidth + 0.5,
+        });
+      }
+    }
+  }
+
+  public get indexedRoadSegments(): number {
+    return this.roadGrid.size;
+  }
+
+  public get indexedWaterFeatures(): number {
+    return this.waterGrid.size;
+  }
+
+  public getNearbyRoadCandidateCount(x: number, z: number, radiusMeters = 10): number {
+    return this.roadGrid.queryRadius(x, z, radiusMeters).length;
+  }
+
+  public findNearestRoadSurface(
+    x: number,
+    z: number,
+    maxDistanceMeters = 10
+  ): RoadSurfaceMatch | null {
+    let best: RoadSurfaceMatch | null = null;
+    let bestDistanceSq = maxDistanceMeters * maxDistanceMeters;
+    for (const segment of this.roadGrid.queryRadius(x, z, maxDistanceMeters)) {
+      const distanceSq = distanceToSegmentSq(x, z, segment.a[0], segment.a[1], segment.b[0], segment.b[1]);
+      if (distanceSq >= bestDistanceSq) continue;
+      const road = segment.road;
+      bestDistanceSq = distanceSq;
+      best = {
+        surface: normalizeRoadSurface(road.surface),
+        distanceMeters: Math.sqrt(distanceSq),
+        roadId: road.sourceRoadId ?? road.id,
+        isBridge: Boolean(road.bridge),
+        widthMeters: Math.max(1.5, Number.isFinite(road.width) ? road.width : 5),
+      };
+    }
+    if (!best) return null;
+    return best.distanceMeters <= Math.max(3.5, best.widthMeters * 0.5 + 2.25) ? best : null;
+  }
+
+  public isPointInWater(x: number, z: number, boundaryPaddingMeters = 0): boolean {
+    for (const feature of this.waterGrid.queryRadius(x, z, Math.max(0.5, boundaryPaddingMeters + 0.25))) {
+      const area = feature.area;
+      if (feature.polygon) {
+        const outer = area.footprint;
+        if (!outer || outer.length < 3) continue;
+        if (pointInPolygonWithHoles(x, z, outer, area.holes)) return true;
+        if (boundaryPaddingMeters > 0) {
+          for (let i = 0; i < outer.length; i++) {
+            const a = outer[i];
+            const b = outer[(i + 1) % outer.length];
+            if (distanceToSegmentSq(x, z, a[0], a[1], b[0], b[1]) <= boundaryPaddingMeters ** 2) return true;
+          }
+        }
+      } else if (feature.a && feature.b) {
+        const radius = feature.halfWidthMeters + boundaryPaddingMeters;
+        if (distanceToSegmentSq(x, z, feature.a[0], feature.a[1], feature.b[0], feature.b[1]) <= radius * radius) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  public isVehicleFootprintInWater(
+    x: number,
+    z: number,
+    yaw: number,
+    halfWidth: number,
+    halfLength: number
+  ): boolean {
+    const bridge = this.findNearestRoadSurface(x, z, Math.max(8, halfWidth + 5));
+    if (bridge?.isBridge && bridge.distanceMeters <= bridge.widthMeters * 0.5 + halfWidth + 1.5) return false;
+
+    const forwardX = -Math.sin(yaw);
+    const forwardZ = -Math.cos(yaw);
+    const rightX = Math.cos(yaw);
+    const rightZ = -Math.sin(yaw);
+    // Nine samples cover the corners, side midpoints and centre of the vehicle hull.
+    for (const along of [-1, 0, 1]) {
+      for (const across of [-1, 0, 1]) {
+        const px = x + forwardX * halfLength * along + rightX * halfWidth * across;
+        const pz = z + forwardZ * halfLength * along + rightZ * halfWidth * across;
+        if (this.isPointInWater(px, pz, 0.28)) return true;
+      }
+    }
+    return false;
+  }
 }
 
 /** Wet roads shed spray rather than dry dust; rough dry surfaces throw stronger dust plumes. */
