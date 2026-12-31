@@ -232,6 +232,19 @@ test('vehicle footprint collides with mapped river polygons and waterway ribbons
   assert.equal(isPointInWaterArea(0, 0, [river]), false);
   assert.equal(isVehicleFootprintInWater(0, -7, 0, 0.98, 2.32, [river]), true);
 
+  // The Thames collision shape matches the same 94 m centreline mesh seen in London.
+  const thames: OsmArea = {
+    id: 'london-thames-water-collision',
+    osmId: -51000001,
+    name: 'River Thames',
+    kind: 'thames-river',
+    coordinates: [],
+    points: [[-100, 0], [100, 0]],
+  };
+  assert.equal(isPointInWaterArea(0, -30, [thames]), true);
+  assert.equal(isPointInWaterArea(0, -48, [thames]), false);
+  assert.equal(isVehicleFootprintInWater(0, -30, 0, 0.98, 2.32, [thames]), true);
+
   const riverRibbon: OsmArea = {
     id: 'river-ribbon-test',
     osmId: 91003,
