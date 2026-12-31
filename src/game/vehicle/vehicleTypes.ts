@@ -116,7 +116,7 @@ export interface VehiclePhysicsInput {
 
 export interface VehicleEntityState {
   id: string;
-  modelId: 'executive-sedan' | 'city-hatchback' | 'london-taxi' | 'service-van';
+  modelId: 'executive-sedan' | 'city-hatchback' | 'london-taxi' | 'service-van' | 'amg-gt-r' | 'bmw-m4' | 'bugatti-brouillard' | 'classic-corvette';
   displayName: string;
   category: VehicleCategory;
   chunkId: string;
