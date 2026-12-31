@@ -1077,7 +1077,7 @@ export class AtlasEngine {
         roads,
         buildings,
         this.materials.grass,
-        36
+        144
       );
       if (terrainResult) {
         targetGroup.add(terrainResult.group);
