@@ -326,6 +326,7 @@ export class AtlasEngine {
   private streamedBuildingsByChunk = new Map<string, OsmBuilding[]>();
   private streamedRoadsByChunk = new Map<string, WorldChunkData['roads']>();
   private streamedWaterAreasByChunk = new Map<string, OsmArea[]>();
+  private londonCollisionWaterAreas: OsmArea[] = [];
   private streamedSurfaceRoads: OsmRoad[] = [];
   private streamedSurfaceWaterAreas: OsmArea[] = [];
   private roadSurfaceRefreshAccum = 0;
@@ -896,7 +897,10 @@ export class AtlasEngine {
 
   private rebuildVehicleSurfaceMap(): void {
     this.streamedSurfaceRoads = Array.from(this.streamedRoadsByChunk.values()).flat();
-    this.streamedSurfaceWaterAreas = Array.from(this.streamedWaterAreasByChunk.values()).flat();
+    this.streamedSurfaceWaterAreas = [
+      ...Array.from(this.streamedWaterAreasByChunk.values()).flat(),
+      ...this.londonCollisionWaterAreas,
+    ];
   }
 
   private rebuildStreamedBuildingPool(): void {
@@ -1222,6 +1226,7 @@ export class AtlasEngine {
     this.worldOrigin = { lat: chunk.origin.lat, lon: chunk.origin.lon };
     this.londonEnvironment?.dispose();
     this.londonEnvironment = null;
+    this.londonCollisionWaterAreas = [];
     this.disposeGroupChildren(this.exteriorGroup);
     this.streetVisualBatches = [];
     this.pedestrianObstacleGrid.clear();
@@ -1287,6 +1292,7 @@ export class AtlasEngine {
       originLon: this.worldOrigin.lon,
       roads: chunk.roads,
     });
+    this.londonCollisionWaterAreas = this.londonEnvironment?.getCollisionWaterAreas() ?? [];
     if (this.londonEnvironment) {
       this.exteriorGroup.add(this.londonEnvironment.group);
       if (this.highDetailLondonBusTemplate) {
@@ -5126,6 +5132,7 @@ export class AtlasEngine {
     disposeHumanRig(this.playerRig);
     this.londonEnvironment?.dispose();
     this.londonEnvironment = null;
+    this.londonCollisionWaterAreas = [];
     this.disposeGroupChildren(this.exteriorGroup);
     this.clearAllVehicleRigs();
     this.vehicleRegistry.clear();
