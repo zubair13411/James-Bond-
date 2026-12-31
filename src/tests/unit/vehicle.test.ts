@@ -15,8 +15,14 @@ import {
   getDrivableRoadEdges,
   getHighwaySpeedLimitMps,
   planVehicleRoadRoute,
+  TRAFFIC_MODELS,
   VehicleTrafficController,
 } from '../../game/vehicle/vehicleNavigation';
+import {
+  createArticulatedVehicleRig,
+  disposeVehicleRig,
+  getVehicleDesignProfile,
+} from '../../game/vehicle/vehicleModels';
 import {
   checkVehicleBuildingCollision,
   resolveSafeVehicleExitPosition,
@@ -28,6 +34,7 @@ import {
   VEHICLE_WHEEL_FINISHES,
   createDefaultCustomization,
   createDefaultPhysicsConfig,
+  createDefaultPhysicsConfigForModel,
 } from '../../game/vehicle/vehicleTypes';
 
 function buildGrid(buildings: OsmBuilding[]): SpatialHashGrid<OsmBuilding> {
@@ -87,12 +94,93 @@ test('vehicle types & physics presets provide realistic differentiated specs', (
   assert.equal(goldCab.paintHex, 0xd7a52b);
 });
 
+test('five user reference cars build distinct sculpted 3D bodies instead of box-shaped shells', () => {
+  const manager = new VehicleRegistryManager();
+  const starter = manager.ensurePlayerSedan(LONDON_CHUNK.chunkId, 0, 0, 0);
+  assert.equal(starter.modelId, 'amg-gt-r');
+  assert.equal(starter.displayName, 'AMG GT R');
+
+  const modelIds = [
+    'amg-gt-r',
+    'bmw-m4-competition',
+    'bmw-m4',
+    'bugatti-brouillard',
+    'heritage-silver-gt',
+  ] as const;
+  const expectedProfiles = [
+    ['amg-gt-r', 'amg-vertical', 'swept'],
+    ['bmw-m4-competition', 'bmw-kidney', 'angular'],
+    ['bmw-m4', 'bmw-kidney', 'angular'],
+    ['bugatti-brouillard', 'bugatti-horseshoe', 'slim'],
+    ['heritage-silver-gt', 'heritage-oval', 'round'],
+  ] as const;
+
+  for (let i = 0; i < modelIds.length; i++) {
+    const modelId = modelIds[i];
+    const profile = getVehicleDesignProfile({ modelId, category: 'sedan' });
+    assert.equal(profile.id, expectedProfiles[i][0]);
+    assert.equal(profile.grilleStyle, expectedProfiles[i][1]);
+    assert.equal(profile.headlightStyle, expectedProfiles[i][2]);
+
+    const vehicle = {
+      ...starter,
+      id: `reference-car-${modelId}`,
+      modelId,
+      displayName: profile.id,
+      category: 'sedan' as const,
+      customization: createDefaultCustomization(
+        modelId === 'bugatti-brouillard' ? 'verde-metallic' :
+        modelId === 'heritage-silver-gt' ? 'cold-steel' :
+        modelId === 'amg-gt-r' ? 'graphite' : 'silver'
+      ),
+      physics: createDefaultPhysicsConfigForModel(modelId, 'sedan'),
+    };
+    const rig = createArticulatedVehicleRig(vehicle);
+
+    try {
+      const body = rig.root.getObjectByName('vehicle-body-shell') as THREE.Mesh | undefined;
+      const cabin = rig.root.getObjectByName('vehicle-sculpted-cabin-roof') as THREE.Mesh | undefined;
+      assert.ok(body?.isMesh);
+      assert.ok(cabin?.isMesh);
+      assert.equal(body.geometry.type, 'BufferGeometry', 'main body must use a sculpted loft mesh, not BoxGeometry');
+      assert.equal(cabin.geometry.type, 'BufferGeometry', 'cabin must have a sloped roof/greenhouse mesh');
+      assert.ok(body.geometry.getAttribute('position').count > 80, 'body shell should contain a real profile mesh');
+      assert.ok(rig.root.getObjectByName('vehicle-headlight-left'));
+      assert.ok(rig.root.getObjectByName('vehicle-taillight-left'));
+      assert.ok(rig.root.getObjectByName('rear-carbon-diffuser'));
+      assert.equal(rig.wheels.length, 4);
+      assert.equal(rig.report.wheelCount, 4);
+      assert.equal(rig.root.userData.vehicleStyle, modelId);
+      assert.ok(rig.materials.body.clearcoat >= 0.9, 'paint should use a clear-coated automotive finish');
+      assert.equal(Boolean(rig.spoilerMesh?.visible), profile.defaultWing);
+    } finally {
+      disposeVehicleRig(rig);
+    }
+  }
+
+  const requiredTrafficModels = modelIds.every((modelId) => TRAFFIC_MODELS.some((spec) => spec.modelId === modelId));
+  assert.equal(requiredTrafficModels, true, 'all five user reference cars must be eligible for ambient traffic');
+});
+
+test('reference car physics profiles have model-specific dimensions and performance', () => {
+  const amg = createDefaultPhysicsConfigForModel('amg-gt-r');
+  const m4 = createDefaultPhysicsConfigForModel('bmw-m4');
+  const bugatti = createDefaultPhysicsConfigForModel('bugatti-brouillard');
+  const heritage = createDefaultPhysicsConfigForModel('heritage-silver-gt');
+  assert.ok(amg.maxForwardSpeedMps > m4.maxForwardSpeedMps);
+  assert.ok(bugatti.maxForwardSpeedMps > amg.maxForwardSpeedMps);
+  assert.ok(heritage.maxForwardSpeedMps < m4.maxForwardSpeedMps);
+  assert.notEqual(amg.wheelBaseMeters, m4.wheelBaseMeters);
+  assert.notEqual(bugatti.halfWidthMeters, heritage.halfWidthMeters);
+});
+
 test('vehicle registry prevents duplicate spawns, enforces single occupancy, and cleans chunk unload', () => {
   const manager = new VehicleRegistryManager();
   const s1 = manager.ensurePlayerSedan(LONDON_CHUNK.chunkId, 4, 8, 0.2);
   const s2 = manager.ensurePlayerSedan(LONDON_CHUNK.chunkId, 5, 9, 0.2);
   assert.equal(s1, s2);
   assert.equal(manager.size, 1);
+  assert.equal(s1.modelId, 'amg-gt-r');
 
   assert.equal(manager.enterVehicle(PLAYER_PRIMARY_VEHICLE_ID, 'player'), true);
   // Second driver attempt rejected while already occupied
