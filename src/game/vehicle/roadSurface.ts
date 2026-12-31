@@ -24,8 +24,8 @@ export interface RoadSurfaceProfile {
 }
 
 const ROAD_SURFACES: Record<RoadSurfaceId, RoadSurfaceProfile> = {
-  asphalt: { id: 'asphalt', label: 'Asphalt', grip: 1, roughness: 0.035, dust: 0.025, rollingNoise: 0.12 },
-  concrete: { id: 'concrete', label: 'Concrete', grip: 0.97, roughness: 0.075, dust: 0.045, rollingNoise: 0.2 },
+  asphalt: { id: 'asphalt', label: 'Asphalt', grip: 1, roughness: 0.09, dust: 0.06, rollingNoise: 0.16 },
+  concrete: { id: 'concrete', label: 'Concrete', grip: 0.97, roughness: 0.12, dust: 0.075, rollingNoise: 0.24 },
   'paving-stones': { id: 'paving-stones', label: 'Paving stones', grip: 0.88, roughness: 0.32, dust: 0.12, rollingNoise: 0.62 },
   cobblestone: { id: 'cobblestone', label: 'Cobblestone', grip: 0.78, roughness: 0.68, dust: 0.2, rollingNoise: 0.9 },
   gravel: { id: 'gravel', label: 'Gravel', grip: 0.72, roughness: 0.58, dust: 0.78, rollingNoise: 0.84 },
