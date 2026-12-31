@@ -35,7 +35,19 @@ async function inspectCanvasFrame(page) {
     };
   });
 
-  const image = await canvas.screenshot({ animations: 'disabled' });
+  // WebGL defaults to preserveDrawingBuffer=false, so canvas.toDataURL() can
+  // return a black back-buffer even while the browser compositor displays the
+  // correct live frame. Capture the visible compositor output, clipped to the
+  // canvas rectangle, and avoid Playwright's element-stability screenshot wait.
+  const canvasRect = await canvas.evaluate((element) => {
+    const rect = element.getBoundingClientRect();
+    return { x: rect.x, y: rect.y, width: rect.width, height: rect.height };
+  });
+  const image = await page.screenshot({
+    clip: canvasRect,
+    animations: 'disabled',
+    timeout: 30000,
+  });
   const png = PNG.sync.read(image);
   const bins = new Set();
   let sampled = 0;
