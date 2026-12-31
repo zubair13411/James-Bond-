@@ -156,7 +156,7 @@ export class VehicleSurfaceEffects {
       p.vz *= 1 - dt * 0.5;
       const life = Math.max(0, 1 - p.age / p.lifetime);
       const fadeIn = Math.min(1, p.age / 0.09);
-      p.alpha = life * fadeIn * (p.r > 0.65 && p.b > 0.65 ? 0.28 : 0.42);
+      p.alpha = life * fadeIn * (p.b > p.r * 0.9 ? 0.3 : 0.2);
     }
     this.writeBuffers();
   }
