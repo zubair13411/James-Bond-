@@ -7,6 +7,7 @@ import * as THREE from 'three';
 import {
   advanceGameTimeMinutes,
   computeAtmosphereState,
+  GAME_MINUTES_PER_REAL_SECOND,
   computeWetnessMaterialParams,
   isValidWeatherMode,
   resolveAutoGraphicsPreset,
@@ -28,7 +29,7 @@ import {
   validateAssetManifestEntry,
   type AssetManifestEntry,
 } from '../../game/assets/assetPipeline';
-import { DEFAULT_SETTINGS, loadLocalSettings, migrateSavePayload } from '../../game/state';
+import { DEFAULT_SETTINGS, getTimeOfDayLabel, loadLocalSettings, migrateSavePayload } from '../../game/state';
 import type { OsmBuilding } from '../../shared/types/atlas';
 import { createHumanRig, disposeHumanRig, sampleSpeechBoundaryViseme, sampleTextViseme, updateHumanRigAnimation } from '../../game/world/models';
 
@@ -137,12 +138,63 @@ test('resolveEffectiveGraphics enforces Software GL shadow safety and clamps ran
   assert.equal(res.viewDistance, 850);
 });
 
-test('game clock advances continuously through the full 24-hour cycle and wraps at midnight', () => {
-  assert.ok(Math.abs(advanceGameTimeMinutes(359.8, 1) - 360.4) < 1e-9);
-  assert.ok(Math.abs(advanceGameTimeMinutes(1439.8, 1) - 0.4) < 1e-9);
+test('game clock advances smoothly through a 60-minute full day and wraps at midnight', () => {
+  assert.equal(GAME_MINUTES_PER_REAL_SECOND, 0.4);
+  assert.ok(Math.abs(advanceGameTimeMinutes(359.8, 1) - 360.2) < 1e-9);
+  assert.ok(Math.abs(advanceGameTimeMinutes(1439.8, 1) - 0.2) < 1e-9);
+  assert.equal(advanceGameTimeMinutes(480, 60 * 60), 480, '60 real minutes must complete one in-game day');
+  assert.equal(advanceGameTimeMinutes(480, 30 * 60), 1200, '30 real minutes from 08:00 should reach 20:00');
   assert.equal(advanceGameTimeMinutes(420, 0), 420);
   assert.equal(advanceGameTimeMinutes(420, -5), 420);
-  assert.equal(advanceGameTimeMinutes(Number.NaN, 10), 6);
+  assert.equal(advanceGameTimeMinutes(Number.NaN, 10), 4);
+});
+
+test('day-cycle phase labels cover sunrise, morning, midday, afternoon, sunset, evening and night', () => {
+  assert.equal(DEFAULT_SETTINGS.gameTimeMinutes, 480);
+  assert.equal(DEFAULT_SETTINGS.weather, 'clear');
+  assert.equal(getTimeOfDayLabel(6 * 60), 'Sunrise');
+  assert.equal(getTimeOfDayLabel(8 * 60), 'Morning');
+  assert.equal(getTimeOfDayLabel(12 * 60), 'Midday');
+  assert.equal(getTimeOfDayLabel(15 * 60), 'Afternoon');
+  assert.equal(getTimeOfDayLabel(18 * 60), 'Sunset');
+  assert.equal(getTimeOfDayLabel(20 * 60), 'Evening');
+  assert.equal(getTimeOfDayLabel(23 * 60), 'Night');
+});
+
+test('legacy night-first launch settings migrate once without overwriting later manual choices', () => {
+  const originalDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  const storage = new Map<string, string>([
+    ['project_atlas_settings_v1', JSON.stringify({ gameTimeMinutes: 17 * 60 + 40, weather: 'fog' })],
+  ]);
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: {
+      getItem: (key: string) => storage.get(key) ?? null,
+      setItem: (key: string, value: string) => { storage.set(key, value); },
+    },
+  });
+
+  try {
+    const migrated = loadLocalSettings();
+    assert.equal(migrated.gameTimeMinutes, 8 * 60);
+    assert.equal(migrated.weather, 'clear');
+    assert.equal(storage.get('project_atlas_day_cycle_start_migration_v1'), 'applied');
+
+    storage.set('project_atlas_settings_v1', JSON.stringify({
+      ...migrated,
+      gameTimeMinutes: 19 * 60 + 10,
+      weather: 'fog',
+    }));
+    const laterChoice = loadLocalSettings();
+    assert.equal(laterChoice.gameTimeMinutes, 19 * 60 + 10);
+    assert.equal(laterChoice.weather, 'fog');
+  } finally {
+    if (originalDescriptor) {
+      Object.defineProperty(globalThis, 'localStorage', originalDescriptor);
+    } else {
+      Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: undefined });
+    }
+  }
 });
 
 test('computeAtmosphereState handles all 6 weather modes and time-of-day lighting curves', () => {
@@ -160,6 +212,8 @@ test('computeAtmosphereState handles all 6 weather modes and time-of-day lightin
 
   assert.ok(noonClear.dayFactor > 0.9);
   assert.ok(nightClear.nightFactor > 0.9);
+  assert.ok(nightClear.sunIntensity < 0.01, 'direct sunlight must be off at night');
+  assert.equal(noonClear.timePeriod, 'midday');
   assert.ok(nightClear.windowEmissiveIntensity > noonClear.windowEmissiveIntensity * 5);
   assert.ok(nightClear.lampLightIntensity > noonClear.lampLightIntensity);
   assert.ok(sunsetFog.twilightFactor > 0.7);

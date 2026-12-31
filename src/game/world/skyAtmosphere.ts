@@ -64,7 +64,7 @@ const SKY_FRAG = /* glsl */ `
 
     // Sun halo & disc scattering
     float sunDot = max(dot(dir, normalize(uSunDir)), 0.0);
-    float sunVis = (1.0 - uCloudDarkness * 0.78) * (1.0 - uNightFactor * 0.85);
+    float sunVis = (1.0 - uCloudDarkness * 0.78) * (1.0 - uNightFactor);
     col += uSunColor * pow(sunDot, 12.0) * 0.32 * sunVis;
     col += uSunColor * pow(sunDot, 220.0) * 1.15 * sunVis;
 
@@ -134,7 +134,7 @@ export function createSkyDome(): SkyDomeController {
       uniforms.uHorizonColor.value.setHex(params.skyHorizonHex);
       uniforms.uSunColor.value.setHex(params.sunHex);
       uniforms.uSunDir.value
-        .set(params.sunAzimuth * 1.0, Math.max(0.05, params.sunElevation), 0.58)
+        .set(params.sunAzimuth * 1.0, params.sunElevation, 0.58)
         .normalize();
       uniforms.uCloudCoverage.value = params.cloudCoverage;
       uniforms.uCloudDarkness.value = params.cloudDarkness;

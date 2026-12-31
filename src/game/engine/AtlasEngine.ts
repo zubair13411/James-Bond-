@@ -4028,7 +4028,7 @@ export class AtlasEngine {
     this.sunLight.intensity = atmo.sunIntensity;
     this.sunLight.position.set(
       atmo.sunAzimuth * 120,
-      Math.max(30, atmo.sunElevation * 120),
+      atmo.sunElevation * 120,
       38
     );
     const volumetricDensity =

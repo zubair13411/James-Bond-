@@ -35,8 +35,8 @@ export const DEFAULT_SETTINGS: GameSettings = {
   weatherEffectsEnabled: true,
   lightingQuality: 'high',
   cameraMode: 'third-person',
-  weather: 'fog',
-  gameTimeMinutes: 17 * 60 + 40, // 17:40 cinematic twilight
+  weather: 'clear',
+  gameTimeMinutes: 8 * 60, // 08:00 morning daylight start
   timePaused: false,
   subtitlesEnabled: true,
   textScale: 'default',
@@ -79,9 +79,10 @@ export function getTimeOfDayLabel(minutes: number): string {
   const norm = ((minutes % 1440) + 1440) % 1440;
   if (norm < 300 || norm >= 1260) return 'Night';
   if (norm < 420) return 'Sunrise';
-  if (norm < 720) return 'Morning';
+  if (norm < 630) return 'Morning';
+  if (norm < 870) return 'Midday';
   if (norm < 1020) return 'Afternoon';
-  if (norm < 1140) return 'Sunset';
+  if (norm < 1152) return 'Sunset';
   return 'Evening';
 }
 
@@ -211,7 +212,7 @@ export function migrateSavePayload(raw: unknown): SaveSlotPayload | null {
       obj.weather === 'fog' ||
       obj.weather === 'mist'
         ? obj.weather
-        : 'fog',
+        : DEFAULT_SETTINGS.weather,
     discoveredBuildingIds: Array.isArray(obj.discoveredBuildingIds)
       ? obj.discoveredBuildingIds.filter((id): id is string => typeof id === 'string')
       : [],
@@ -247,6 +248,7 @@ export function validateSavePayload(raw: unknown): SaveSlotPayload | null {
 
 const SAVE_STORAGE_KEY = 'project_atlas_saves_v1';
 const SETTINGS_STORAGE_KEY = 'project_atlas_settings_v1';
+const DAY_CYCLE_START_MIGRATION_KEY = 'project_atlas_day_cycle_start_migration_v1';
 
 export function loadLocalSaves(): SaveSlotPayload[] {
   try {
@@ -282,6 +284,19 @@ export function loadLocalSettings(): GameSettings {
     const raw = localStorage.getItem(SETTINGS_STORAGE_KEY);
     if (!raw) return { ...DEFAULT_SETTINGS, keyBindings: { ...DEFAULT_KEY_BINDINGS }, audio: { ...DEFAULT_SETTINGS.audio } };
     const parsed = JSON.parse(raw) as Partial<GameSettings>;
+    const needsLegacyDayStartMigration =
+      localStorage.getItem(DAY_CYCLE_START_MIGRATION_KEY) !== 'applied' &&
+      parsed.gameTimeMinutes === 17 * 60 + 40 &&
+      parsed.weather === 'fog';
+    if (needsLegacyDayStartMigration) {
+      // Replace only the original first-launch default; later manual time/weather choices remain untouched.
+      parsed.gameTimeMinutes = DEFAULT_SETTINGS.gameTimeMinutes;
+      parsed.weather = DEFAULT_SETTINGS.weather;
+      localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(parsed));
+    }
+    if (localStorage.getItem(DAY_CYCLE_START_MIGRATION_KEY) !== 'applied') {
+      localStorage.setItem(DAY_CYCLE_START_MIGRATION_KEY, 'applied');
+    }
     const renderScale =
       typeof parsed.renderScale === 'number' && Number.isFinite(parsed.renderScale)
         ? Math.max(0.5, Math.min(1.5, parsed.renderScale))

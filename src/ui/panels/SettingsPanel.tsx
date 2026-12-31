@@ -319,7 +319,7 @@ export function SettingsPanel({
 
             <div>
               <div className="flex items-center justify-between text-xs font-medium text-[#C6A667] mb-2.5">
-                <span>Time of Day</span>
+                <span>Automatic Day &amp; Night Cycle</span>
                 <span className="tabular-nums text-[#F1ECE2]">{formatGameClock(settings.gameTimeMinutes)}</span>
               </div>
               <input
@@ -331,6 +331,9 @@ export function SettingsPanel({
                 onChange={(e) => onChange({ ...settings, gameTimeMinutes: Number(e.target.value) })}
                 className="w-full accent-[#C6A667]"
               />
+              <p className="mt-2 text-[11px] leading-relaxed text-[#8F8A7F]">
+                Morning, midday, afternoon, sunset and night transition automatically. One full in-game day takes about 60 real-time minutes.
+              </p>
               <label className="mt-2.5 flex items-center gap-2 text-xs text-[#CFC7B8] cursor-pointer">
                 <input
                   type="checkbox"
