@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import * as THREE from 'three';
 import type { OsmBuilding } from '../../shared/types/atlas';
 import { RoadNavigationGraph } from '../../geospatial/roadGraph';
 import { polygonBounds2D, SpatialHashGrid } from '../../geospatial/spatialIndex';
