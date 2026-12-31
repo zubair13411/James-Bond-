@@ -13,6 +13,7 @@ import { checkVehicleBuildingCollision, resolveSafeVehicleExitPosition } from '.
 import {
   createDefaultCustomization,
   createDefaultPhysicsConfig,
+  createDefaultPhysicsConfigForModel,
   type PersistedVehicleRecord,
   type PublicTransportModeContract,
   VEHICLE_PAINT_OPTIONS,
@@ -132,8 +133,8 @@ export class VehicleRegistryManager {
 
     const sedan: VehicleEntityState = {
       id: PLAYER_PRIMARY_VEHICLE_ID,
-      modelId: 'executive-sedan',
-      displayName: 'Executive Sedan',
+      modelId: 'amg-gt-r',
+      displayName: 'AMG GT R',
       category: 'sedan',
       chunkId,
       persistent: true,
@@ -166,7 +167,7 @@ export class VehicleRegistryManager {
       },
       suspension: { pitchRad: 0, rollRad: 0, verticalBounceM: 0 },
       customization: createDefaultCustomization('graphite'),
-      physics: createDefaultPhysicsConfig('sedan'),
+      physics: createDefaultPhysicsConfigForModel('amg-gt-r', 'sedan'),
       routeNodeIds: [],
       routeIndex: 0,
       targetSpeedMps: 0,
@@ -439,6 +440,14 @@ export class VehicleRegistryManager {
       const yaw = typeof rec.yaw === 'number' && Number.isFinite(rec.yaw) ? rec.yaw : 0;
 
       const v = this.vehicles.get(rec.id) ?? this.ensurePlayerSedan(activeChunkId, x, z, yaw, Boolean(rec.headlights));
+      // Migrate legacy primary-sedan saves to the new AMG GT R launch vehicle.
+      // Non-primary saved vehicles retain their stored model identity.
+      if (rec.id === PLAYER_PRIMARY_VEHICLE_ID && (rec.modelId === 'executive-sedan' || rec.modelId === 'city-hatchback')) {
+        v.modelId = 'amg-gt-r';
+        v.displayName = 'AMG GT R';
+        v.category = 'sedan';
+        v.physics = createDefaultPhysicsConfigForModel('amg-gt-r', 'sedan');
+      }
       const p = v.physics;
       const blocked =
         checkVehicleBuildingCollision(x, z, yaw, p.halfWidthMeters, p.halfLengthMeters, buildingGrid) ||
