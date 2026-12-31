@@ -6,7 +6,7 @@ import * as THREE from 'three';
  * and vehicles, while keeping triangle budgets lean for WebGL performance.
  */
 
-export type HumanAnimationState = 'idle' | 'walk' | 'run' | 'transition' | 'sit' | 'converse' | 'greet';
+export type HumanAnimationState = 'idle' | 'walk' | 'run' | 'turn' | 'transition' | 'sit' | 'converse' | 'greet';
 
 export type FacialViseme = 'rest' | 'open' | 'wide' | 'round' | 'closed';
 
@@ -47,6 +47,8 @@ export interface ArticulatedHuman {
   mouthMesh: THREE.Mesh | null;
   jawMesh: THREE.Mesh | null;
   blinkOffset: number;
+  lastRootYaw: number;
+  hasRootYawSample: boolean;
 }
 
 export function sampleTextViseme(text: string, elapsedSeconds: number, durationSeconds: number): FacialViseme {
@@ -278,14 +280,14 @@ export function createHumanRig(options: {
   });
   const skinMat = new THREE.MeshPhysicalMaterial({
     color: options.skinColor ?? 0xd8b499,
-    roughness: 0.64,
+    roughness: 0.56,
     metalness: 0.0,
-    sheen: 0.16,
-    sheenRoughness: 0.56,
-    clearcoat: 0.035,
-    clearcoatRoughness: 0.48,
-    ior: 1.38,
-    specularIntensity: 0.28,
+    sheen: 0.24,
+    sheenRoughness: 0.72,
+    clearcoat: 0.045,
+    clearcoatRoughness: 0.52,
+    ior: 1.4,
+    specularIntensity: 0.34,
   });
   const shoeMat = new THREE.MeshPhysicalMaterial({
     color: 0x161618,
@@ -294,12 +296,17 @@ export function createHumanRig(options: {
     clearcoat: 0.34,
     clearcoatRoughness: 0.28,
   });
-  const hairMat = new THREE.MeshStandardMaterial({
+  const hairMat = new THREE.MeshPhysicalMaterial({
     color: options.hairColor ?? 0x26211e,
-    roughness: 0.9,
+    roughness: 0.66,
+    metalness: 0.0,
+    clearcoat: 0.12,
+    clearcoatRoughness: 0.5,
+    sheen: 0.12,
+    sheenRoughness: 0.6,
   });
   const trimMat = new THREE.MeshStandardMaterial({
-    color: options.isProtagonist ? 0x262a31 : 0x1e1c1a,
+    color: options.isProtagonist ? 0x262a31 : (options.accentColor ?? 0x1e1c1a),
     roughness: 0.72,
     metalness: 0.08,
   });
@@ -472,6 +479,85 @@ export function createHumanRig(options: {
     mouthMesh.rotation.z = Math.PI / 2;
     mouthMesh.position.set(0, 0.775, -0.13);
     faceRoot.add(nose, jawMesh, mouthMesh);
+
+    // Bring NPC close-ups up to the protagonist's visual standard: layered facial
+    // planes, ears, sideburns and directional hair strands instead of a smooth cap.
+    const noseBridge = new THREE.Mesh(new THREE.SphereGeometry(0.018, 12, 10), skinMat);
+    noseBridge.name = 'npc-nose-bridge';
+    noseBridge.position.set(0, 0.835, -0.132);
+    noseBridge.scale.set(0.72, 1.35, 0.78);
+    const chin = new THREE.Mesh(new THREE.SphereGeometry(0.038, 14, 10), skinMat);
+    chin.name = 'npc-chin';
+    chin.scale.set(1.0, 0.7, 0.6);
+    chin.position.set(0, 0.775, -0.105);
+    faceRoot.add(noseBridge, chin);
+
+    for (const side of [-1, 1]) {
+      const ear = new THREE.Mesh(new THREE.SphereGeometry(0.031, 12, 10), skinMat);
+      ear.name = side < 0 ? 'npc-ear-left' : 'npc-ear-right';
+      ear.position.set(side * 0.119, 0.835, -0.004);
+      ear.scale.set(0.8, 1.0, 0.62);
+
+      const cheek = new THREE.Mesh(new THREE.SphereGeometry(0.038, 12, 10), skinMat);
+      cheek.name = side < 0 ? 'npc-cheek-left' : 'npc-cheek-right';
+      cheek.position.set(side * 0.064, 0.812, -0.075);
+      cheek.scale.set(0.88, 0.72, 0.54);
+
+      const sideburn = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.09, 0.07), hairMat);
+      sideburn.name = side < 0 ? 'npc-sideburn-left' : 'npc-sideburn-right';
+      sideburn.position.set(side * 0.105, 0.79, 0.005);
+      faceRoot.add(ear, cheek, sideburn);
+    }
+
+    const hairLockPaths = [
+      [[-0.09, 0.925, 0.015], [-0.075, 0.98, -0.012], [-0.035, 0.988, -0.055], [-0.012, 0.96, -0.092]],
+      [[-0.055, 0.94, 0.032], [-0.03, 0.991, 0.005], [0.005, 0.994, -0.04], [0.028, 0.962, -0.087]],
+      [[-0.02, 0.944, 0.038], [0.01, 0.993, 0.012], [0.042, 0.986, -0.032], [0.055, 0.954, -0.078]],
+      [[0.022, 0.943, 0.034], [0.05, 0.985, 0.004], [0.083, 0.972, -0.034], [0.09, 0.93, -0.07]],
+    ];
+    hairLockPaths.forEach((path, index) => {
+      const curve = new THREE.CatmullRomCurve3(path.map(([x, y, z]) => new THREE.Vector3(x, y, z)));
+      const strand = new THREE.Mesh(new THREE.TubeGeometry(curve, 10, 0.008, 5, false), hairMat);
+      strand.name = `npc-hair-strand-${index + 1}`;
+      strand.castShadow = true;
+      faceRoot.add(strand);
+    });
+
+    // Lightweight tailored layers give civilians a shirt front, collar, seam and
+    // buttons while preserving the role- and city-specific coat/trouser palette.
+    const npcShirtMat = new THREE.MeshPhysicalMaterial({
+      color: 0xe3dfd5,
+      roughness: 0.82,
+      metalness: 0.0,
+      sheen: 0.1,
+      sheenRoughness: 0.88,
+    });
+    const shirtFront = new THREE.Mesh(new THREE.BoxGeometry(0.145, 0.31, 0.022), npcShirtMat);
+    shirtFront.name = 'npc-shirt-front';
+    shirtFront.position.set(0, 0.35, -0.145);
+    const collarLeft = new THREE.Mesh(new THREE.BoxGeometry(0.065, 0.09, 0.026), npcShirtMat);
+    collarLeft.name = 'npc-shirt-collar-left';
+    collarLeft.position.set(-0.047, 0.565, -0.151);
+    collarLeft.rotation.z = 0.18;
+    const collarRight = collarLeft.clone();
+    collarRight.name = 'npc-shirt-collar-right';
+    collarRight.position.x = 0.047;
+    collarRight.rotation.z = -0.18;
+    const buttonMat = new THREE.MeshStandardMaterial({
+      color: options.accentColor ?? 0x9b8b70,
+      roughness: 0.42,
+      metalness: 0.18,
+    });
+    const placket = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.25, 0.008), buttonMat);
+    placket.name = 'npc-shirt-placket';
+    placket.position.set(0, 0.35, -0.16);
+    torso.add(shirtFront, collarLeft, collarRight, placket);
+    for (let index = 0; index < 3; index++) {
+      const button = new THREE.Mesh(new THREE.SphereGeometry(0.008, 8, 6), buttonMat);
+      button.name = `npc-shirt-button-${index + 1}`;
+      button.position.set(0.012, 0.435 - index * 0.075, -0.166);
+      torso.add(button);
+    }
   }
 
   // Distinct facial planes and features keep close-up characters from reading as
@@ -672,6 +758,10 @@ export function createHumanRig(options: {
     idle: new THREE.AnimationClip('idle', 2.8, [
       track('spine.position[y]', [0, 0.7, 1.4, 2.1, 2.8], [0.88, 0.895, 0.88, 0.89, 0.88]),
       track('spine.rotation[z]', [0, 1.4, 2.8], [0, 0.012, 0]),
+      track('spine.rotation[y]', [0, 1.4, 2.8], [0, 0.012, 0]),
+      track('leftLeg.rotation[z]', [0, 1.4, 2.8], [0.006, -0.01, 0.006]),
+      track('rightLeg.rotation[z]', [0, 1.4, 2.8], [-0.006, 0.01, -0.006]),
+      track('head.rotation[y]', [0, 1.4, 2.8], [0, -0.018, 0]),
       track('leftArm.rotation[z]', [0, 1.4, 2.8], [0.015, -0.015, 0.015]),
       track('rightArm.rotation[z]', [0, 1.4, 2.8], [-0.015, 0.015, -0.015]),
       track('head.rotation[x]', [0, 1.4, 2.8], [0, -0.018, 0]),
@@ -681,10 +771,16 @@ export function createHumanRig(options: {
       track('rightLeg.rotation[x]', [0, 0.25, 0.5, 0.75, 1], [0, -0.48, 0, 0.48, 0]),
       track('leftArm.rotation[x]', [0, 0.25, 0.5, 0.75, 1], [0, -0.34, 0, 0.34, 0]),
       track('rightArm.rotation[x]', [0, 0.25, 0.5, 0.75, 1], [0, 0.34, 0, -0.34, 0]),
-      track('leftForearm.rotation[x]', [0, 0.5, 1], [0, -0.12, 0]),
-      track('rightForearm.rotation[x]', [0, 0.5, 1], [0, -0.12, 0]),
+      track('leftForearm.rotation[x]', [0, 0.25, 0.5, 0.75, 1], [0, -0.1, -0.03, 0.05, 0]),
+      track('rightForearm.rotation[x]', [0, 0.25, 0.5, 0.75, 1], [0, 0.05, -0.03, -0.1, 0]),
+      track('leftCalf.rotation[x]', [0, 0.25, 0.5, 0.75, 1], [0, 0.16, 0, 0.08, 0]),
+      track('rightCalf.rotation[x]', [0, 0.25, 0.5, 0.75, 1], [0, 0.08, 0, 0.16, 0]),
+      track('leftFoot.rotation[x]', [0, 0.25, 0.5, 0.75, 1], [-0.08, 0.12, 0.04, -0.04, -0.08]),
+      track('rightFoot.rotation[x]', [0, 0.25, 0.5, 0.75, 1], [0.02, -0.04, 0.04, 0.12, 0.02]),
       track('spine.position[y]', [0, 0.25, 0.5, 0.75, 1], [0.88, 0.916, 0.88, 0.916, 0.88]),
       track('spine.rotation[x]', [0, 0.5, 1], [0.025, 0.025, 0.025]),
+      track('spine.rotation[y]', [0, 0.5, 1], [0, 0.035, 0]),
+      track('head.rotation[y]', [0, 0.5, 1], [0, -0.02, 0]),
     ]),
     run: new THREE.AnimationClip('run', 0.72, [
       track('leftLeg.rotation[x]', [0, 0.18, 0.36, 0.54, 0.72], [0, 0.78, 0, -0.78, 0]),
@@ -693,14 +789,32 @@ export function createHumanRig(options: {
       track('rightArm.rotation[x]', [0, 0.18, 0.36, 0.54, 0.72], [0, 0.58, 0, -0.58, 0]),
       track('leftForearm.rotation[x]', [0, 0.36, 0.72], [0, -0.28, 0]),
       track('rightForearm.rotation[x]', [0, 0.36, 0.72], [0, -0.28, 0]),
-      track('leftCalf.rotation[x]', [0, 0.18, 0.36, 0.54, 0.72], [0, 0.28, 0, 0.28, 0]),
-      track('rightCalf.rotation[x]', [0, 0.18, 0.36, 0.54, 0.72], [0, 0.28, 0, 0.28, 0]),
+      track('leftCalf.rotation[x]', [0, 0.18, 0.36, 0.54, 0.72], [0, 0.34, 0, 0.24, 0]),
+      track('rightCalf.rotation[x]', [0, 0.18, 0.36, 0.54, 0.72], [0, 0.24, 0, 0.34, 0]),
+      track('leftFoot.rotation[x]', [0, 0.18, 0.36, 0.54, 0.72], [-0.12, 0.18, 0.08, -0.08, -0.12]),
+      track('rightFoot.rotation[x]', [0, 0.18, 0.36, 0.54, 0.72], [-0.08, 0.18, 0.08, -0.12, -0.08]),
       track('spine.position[y]', [0, 0.18, 0.36, 0.54, 0.72], [0.88, 0.935, 0.88, 0.935, 0.88]),
       track('spine.rotation[x]', [0, 0.36, 0.72], [0.11, 0.11, 0.11]),
+      track('spine.rotation[y]', [0, 0.36, 0.72], [0, 0.05, 0]),
+      track('head.rotation[y]', [0, 0.36, 0.72], [0, -0.035, 0]),
+    ]),
+    turn: new THREE.AnimationClip('turn', 0.9, [
+      track('leftLeg.rotation[x]', [0, 0.22, 0.45, 0.68, 0.9], [0, 0.08, 0, -0.06, 0]),
+      track('rightLeg.rotation[x]', [0, 0.22, 0.45, 0.68, 0.9], [0, -0.06, 0, 0.08, 0]),
+      track('leftCalf.rotation[x]', [0, 0.22, 0.45, 0.68, 0.9], [0, 0.13, 0.02, 0.05, 0]),
+      track('rightCalf.rotation[x]', [0, 0.22, 0.45, 0.68, 0.9], [0, 0.05, 0.02, 0.13, 0]),
+      track('leftFoot.rotation[y]', [0, 0.22, 0.45, 0.68, 0.9], [0, 0.13, 0, -0.04, 0]),
+      track('rightFoot.rotation[y]', [0, 0.22, 0.45, 0.68, 0.9], [0, -0.04, 0, 0.13, 0]),
+      track('leftArm.rotation[z]', [0, 0.22, 0.45, 0.68, 0.9], [0, 0.045, 0, -0.035, 0]),
+      track('rightArm.rotation[z]', [0, 0.22, 0.45, 0.68, 0.9], [0, -0.045, 0, 0.035, 0]),
+      track('spine.rotation[y]', [0, 0.22, 0.45, 0.68, 0.9], [0, 0.055, 0, -0.045, 0]),
+      track('head.rotation[y]', [0, 0.22, 0.45, 0.68, 0.9], [0, -0.085, 0, 0.07, 0]),
     ]),
     transition: new THREE.AnimationClip('transition', 0.58, [
       track('leftLeg.rotation[x]', [0, 0.16, 0.34, 0.58], [0, 0.12, 0.24, 0.08]),
       track('rightLeg.rotation[x]', [0, 0.16, 0.34, 0.58], [0, -0.1, -0.2, -0.06]),
+      track('leftFoot.rotation[x]', [0, 0.2, 0.58], [0.08, -0.02, 0]),
+      track('rightFoot.rotation[x]', [0, 0.2, 0.58], [-0.04, 0.06, 0]),
       track('leftArm.rotation[x]', [0, 0.28, 0.58], [0, -0.12, -0.24]),
       track('rightArm.rotation[x]', [0, 0.28, 0.58], [0, 0.12, 0.24]),
       track('spine.position[y]', [0, 0.2, 0.58], [0.88, 0.908, 0.89]),
@@ -760,6 +874,8 @@ export function createHumanRig(options: {
     eyeMeshes: animatedEyes, pupilMeshes: animatedPupils, browMeshes: animatedBrows,
     handMeshes: animatedHands, mouthMesh, jawMesh,
     blinkOffset: root.id * 0.37,
+    lastRootYaw: 0,
+    hasRootYawSample: false,
   };
 }
 
@@ -849,14 +965,29 @@ export function disposeHumanRig(rig: ArticulatedHuman): void {
 }
 
 export function updateHumanRigAnimation(rig: ArticulatedHuman, sample: HumanAnimationSample): void {
-  const action = rig.animationActions[sample.state];
-  if (rig.activeAnimation !== sample.state) {
-    const previous = rig.activeAnimation ? rig.animationActions[rig.activeAnimation] : null;
-    action.reset().setEffectiveTimeScale(1).setEffectiveWeight(1).fadeIn(0.22).play();
-    previous?.fadeOut(0.22);
-    rig.activeAnimation = sample.state;
+  const deltaSeconds = Math.max(0, Math.min(sample.deltaSeconds, 0.1));
+  const rootYaw = rig.root.rotation.y;
+  let yawDelta = 0;
+  if (rig.hasRootYawSample) {
+    const rawDelta = rootYaw - rig.lastRootYaw;
+    yawDelta = Math.atan2(Math.sin(rawDelta), Math.cos(rawDelta));
   }
-  rig.mixer.update(Math.max(0, Math.min(sample.deltaSeconds, 0.1)));
+  rig.lastRootYaw = rootYaw;
+  rig.hasRootYawSample = true;
+
+  // A stationary character pivots on the spot instead of cycling a walking gait.
+  const yawRate = deltaSeconds > 1e-4 ? yawDelta / deltaSeconds : 0;
+  const state: HumanAnimationState =
+    sample.state === 'idle' && Math.abs(yawRate) > 0.55 ? 'turn' : sample.state;
+  const action = rig.animationActions[state];
+  if (rig.activeAnimation !== state) {
+    const previous = rig.activeAnimation ? rig.animationActions[rig.activeAnimation] : null;
+    const blendDuration = state === 'transition' ? 0.16 : 0.19;
+    action.reset().setEffectiveTimeScale(1).setEffectiveWeight(1).fadeIn(blendDuration).play();
+    previous?.fadeOut(blendDuration);
+    rig.activeAnimation = state;
+  }
+  rig.mixer.update(deltaSeconds);
 
   const time = sample.time;
   const blinkPhase = (time + rig.blinkOffset) % 4.6;
