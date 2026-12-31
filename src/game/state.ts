@@ -248,6 +248,7 @@ export function validateSavePayload(raw: unknown): SaveSlotPayload | null {
 
 const SAVE_STORAGE_KEY = 'project_atlas_saves_v1';
 const SETTINGS_STORAGE_KEY = 'project_atlas_settings_v1';
+const DAY_CYCLE_START_MIGRATION_KEY = 'project_atlas_day_cycle_start_migration_v1';
 
 export function loadLocalSaves(): SaveSlotPayload[] {
   try {
@@ -283,6 +284,19 @@ export function loadLocalSettings(): GameSettings {
     const raw = localStorage.getItem(SETTINGS_STORAGE_KEY);
     if (!raw) return { ...DEFAULT_SETTINGS, keyBindings: { ...DEFAULT_KEY_BINDINGS }, audio: { ...DEFAULT_SETTINGS.audio } };
     const parsed = JSON.parse(raw) as Partial<GameSettings>;
+    const needsLegacyDayStartMigration =
+      localStorage.getItem(DAY_CYCLE_START_MIGRATION_KEY) !== 'applied' &&
+      parsed.gameTimeMinutes === 17 * 60 + 40 &&
+      parsed.weather === 'fog';
+    if (needsLegacyDayStartMigration) {
+      // Replace only the original first-launch default; later manual time/weather choices remain untouched.
+      parsed.gameTimeMinutes = DEFAULT_SETTINGS.gameTimeMinutes;
+      parsed.weather = DEFAULT_SETTINGS.weather;
+      localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(parsed));
+    }
+    if (localStorage.getItem(DAY_CYCLE_START_MIGRATION_KEY) !== 'applied') {
+      localStorage.setItem(DAY_CYCLE_START_MIGRATION_KEY, 'applied');
+    }
     const renderScale =
       typeof parsed.renderScale === 'number' && Number.isFinite(parsed.renderScale)
         ? Math.max(0.5, Math.min(1.5, parsed.renderScale))
