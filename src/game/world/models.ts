@@ -19,6 +19,8 @@ export interface HumanAnimationSample {
   gazeYaw?: number;
   gazePitch?: number;
   expression?: 'neutral' | 'friendly' | 'concerned' | 'surprised';
+  /** Playback multiplier used to keep footfalls matched to actual movement speed. */
+  playbackRate?: number;
 }
 
 export interface ArticulatedHuman {
@@ -676,27 +678,39 @@ export function createHumanRig(options: {
       track('rightArm.rotation[z]', [0, 1.4, 2.8], [-0.015, 0.015, -0.015]),
       track('head.rotation[x]', [0, 1.4, 2.8], [0, -0.018, 0]),
     ]),
-    walk: new THREE.AnimationClip('walk', 1, [
-      track('leftLeg.rotation[x]', [0, 0.25, 0.5, 0.75, 1], [0, 0.48, 0, -0.48, 0]),
-      track('rightLeg.rotation[x]', [0, 0.25, 0.5, 0.75, 1], [0, -0.48, 0, 0.48, 0]),
-      track('leftArm.rotation[x]', [0, 0.25, 0.5, 0.75, 1], [0, -0.34, 0, 0.34, 0]),
-      track('rightArm.rotation[x]', [0, 0.25, 0.5, 0.75, 1], [0, 0.34, 0, -0.34, 0]),
-      track('leftForearm.rotation[x]', [0, 0.5, 1], [0, -0.12, 0]),
-      track('rightForearm.rotation[x]', [0, 0.5, 1], [0, -0.12, 0]),
-      track('spine.position[y]', [0, 0.25, 0.5, 0.75, 1], [0.88, 0.916, 0.88, 0.916, 0.88]),
-      track('spine.rotation[x]', [0, 0.5, 1], [0.025, 0.025, 0.025]),
+    walk: new THREE.AnimationClip('walk', 1.08, [
+      // Alternating heel-strike, weight acceptance, toe-off and swing.
+      track('leftLeg.rotation[x]', [0, 0.18, 0.36, 0.54, 0.72, 0.9, 1.08], [0.08, 0.34, 0.12, -0.3, -0.38, -0.08, 0.08]),
+      track('rightLeg.rotation[x]', [0, 0.18, 0.36, 0.54, 0.72, 0.9, 1.08], [-0.38, -0.08, 0.08, 0.34, 0.12, -0.3, -0.38]),
+      track('leftCalf.rotation[x]', [0, 0.18, 0.36, 0.54, 0.72, 0.9, 1.08], [0.05, 0.12, 0.05, -0.34, -0.56, -0.12, 0.05]),
+      track('rightCalf.rotation[x]', [0, 0.18, 0.36, 0.54, 0.72, 0.9, 1.08], [-0.56, -0.12, 0.05, 0.12, 0.05, -0.34, -0.56]),
+      track('leftFoot.rotation[x]', [0, 0.18, 0.36, 0.54, 0.72, 0.9, 1.08], [-0.08, -0.02, 0.12, 0.22, -0.12, -0.16, -0.08]),
+      track('rightFoot.rotation[x]', [0, 0.18, 0.36, 0.54, 0.72, 0.9, 1.08], [-0.12, -0.16, -0.08, -0.02, 0.12, 0.22, -0.12]),
+      // Arms counter-swing against the legs; elbows remain softly flexed.
+      track('leftArm.rotation[x]', [0, 0.18, 0.36, 0.54, 0.72, 0.9, 1.08], [-0.04, -0.26, -0.12, 0.3, 0.24, 0.02, -0.04]),
+      track('rightArm.rotation[x]', [0, 0.18, 0.36, 0.54, 0.72, 0.9, 1.08], [0.24, 0.02, -0.04, -0.26, -0.12, 0.3, 0.24]),
+      track('leftForearm.rotation[x]', [0, 0.27, 0.54, 0.81, 1.08], [-0.22, -0.18, -0.1, -0.18, -0.22]),
+      track('rightForearm.rotation[x]', [0, 0.27, 0.54, 0.81, 1.08], [-0.1, -0.18, -0.22, -0.18, -0.1]),
+      track('spine.position[y]', [0, 0.18, 0.36, 0.54, 0.72, 0.9, 1.08], [0.88, 0.897, 0.884, 0.897, 0.88, 0.884, 0.88]),
+      track('spine.rotation[x]', [0, 0.54, 1.08], [0.035, 0.035, 0.035]),
+      track('spine.rotation[z]', [0, 0.27, 0.54, 0.81, 1.08], [-0.018, 0.015, 0.018, -0.015, -0.018]),
+      track('head.rotation[z]', [0, 0.54, 1.08], [0.006, -0.006, 0.006]),
     ]),
-    run: new THREE.AnimationClip('run', 0.72, [
-      track('leftLeg.rotation[x]', [0, 0.18, 0.36, 0.54, 0.72], [0, 0.78, 0, -0.78, 0]),
-      track('rightLeg.rotation[x]', [0, 0.18, 0.36, 0.54, 0.72], [0, -0.78, 0, 0.78, 0]),
-      track('leftArm.rotation[x]', [0, 0.18, 0.36, 0.54, 0.72], [0, -0.58, 0, 0.58, 0]),
-      track('rightArm.rotation[x]', [0, 0.18, 0.36, 0.54, 0.72], [0, 0.58, 0, -0.58, 0]),
-      track('leftForearm.rotation[x]', [0, 0.36, 0.72], [0, -0.28, 0]),
-      track('rightForearm.rotation[x]', [0, 0.36, 0.72], [0, -0.28, 0]),
-      track('leftCalf.rotation[x]', [0, 0.18, 0.36, 0.54, 0.72], [0, 0.28, 0, 0.28, 0]),
-      track('rightCalf.rotation[x]', [0, 0.18, 0.36, 0.54, 0.72], [0, 0.28, 0, 0.28, 0]),
-      track('spine.position[y]', [0, 0.18, 0.36, 0.54, 0.72], [0.88, 0.935, 0.88, 0.935, 0.88]),
-      track('spine.rotation[x]', [0, 0.36, 0.72], [0.11, 0.11, 0.11]),
+    run: new THREE.AnimationClip('run', 0.68, [
+      track('leftLeg.rotation[x]', [0, 0.17, 0.34, 0.51, 0.68], [0.12, 0.9, -0.02, -0.62, 0.12]),
+      track('rightLeg.rotation[x]', [0, 0.17, 0.34, 0.51, 0.68], [-0.02, -0.62, 0.12, 0.9, -0.02]),
+      track('leftCalf.rotation[x]', [0, 0.17, 0.34, 0.51, 0.68], [0.12, -0.68, -0.38, 0.22, 0.12]),
+      track('rightCalf.rotation[x]', [0, 0.17, 0.34, 0.51, 0.68], [-0.38, 0.22, 0.12, -0.68, -0.38]),
+      track('leftFoot.rotation[x]', [0, 0.17, 0.34, 0.51, 0.68], [-0.12, -0.24, 0.2, 0.28, -0.12]),
+      track('rightFoot.rotation[x]', [0, 0.17, 0.34, 0.51, 0.68], [0.2, 0.28, -0.12, -0.24, 0.2]),
+      track('leftArm.rotation[x]', [0, 0.17, 0.34, 0.51, 0.68], [-0.1, -0.72, -0.18, 0.62, -0.1]),
+      track('rightArm.rotation[x]', [0, 0.17, 0.34, 0.51, 0.68], [-0.18, 0.62, -0.1, -0.72, -0.18]),
+      track('leftForearm.rotation[x]', [0, 0.34, 0.68], [-0.52, -0.36, -0.52]),
+      track('rightForearm.rotation[x]', [0, 0.34, 0.68], [-0.36, -0.52, -0.36]),
+      track('spine.position[y]', [0, 0.17, 0.34, 0.51, 0.68], [0.88, 0.952, 0.89, 0.952, 0.88]),
+      track('spine.rotation[x]', [0, 0.34, 0.68], [0.13, 0.13, 0.13]),
+      track('spine.rotation[z]', [0, 0.17, 0.34, 0.51, 0.68], [-0.025, 0.018, 0.025, -0.018, -0.025]),
+      track('head.rotation[x]', [0, 0.34, 0.68], [-0.025, -0.025, -0.025]),
     ]),
     transition: new THREE.AnimationClip('transition', 0.58, [
       track('leftLeg.rotation[x]', [0, 0.16, 0.34, 0.58], [0, 0.12, 0.24, 0.08]),
@@ -856,6 +870,7 @@ export function updateHumanRigAnimation(rig: ArticulatedHuman, sample: HumanAnim
     previous?.fadeOut(0.22);
     rig.activeAnimation = sample.state;
   }
+  action.setEffectiveTimeScale(THREE.MathUtils.clamp(sample.playbackRate ?? 1, 0.65, 1.55));
   rig.mixer.update(Math.max(0, Math.min(sample.deltaSeconds, 0.1)));
 
   const time = sample.time;
