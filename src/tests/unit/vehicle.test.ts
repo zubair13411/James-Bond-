@@ -261,7 +261,9 @@ test('vehicle world spatial index limits road and water checks to nearby streame
   index.rebuild(roads, [river]);
   assert.ok(index.indexedRoadSegments >= 181);
   assert.ok(index.getNearbyRoadCandidateCount(0, 0, 12) < 8, 'nearby query must not return the full 181-road dataset');
-  assert.equal(index.findNearestRoadSurface(0, 1).surface, 'cobblestone');
+  const nearestSurface = index.findNearestRoadSurface(0, 1);
+  assert.ok(nearestSurface);
+  assert.equal(nearestSurface.surface, 'cobblestone');
   assert.equal(index.isPointInWater(0, -12), true);
   assert.equal(index.isPointInWater(0, 0), false);
   assert.equal(index.isVehicleFootprintInWater(0, -12, 0, 0.9, 2), true);
