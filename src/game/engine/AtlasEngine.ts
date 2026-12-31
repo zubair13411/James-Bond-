@@ -1437,8 +1437,8 @@ export class AtlasEngine {
     this.irradianceVolume = createCityIrradianceVolume(this.scene, chunk);
 
     // Snap camera immediately behind spawn
-    this.camPos.set(spawn.x + Math.sin(spawn.yaw) * 6.5, 3.2, spawn.z + Math.cos(spawn.yaw) * 6.5);
-    this.camLook.set(spawn.x - Math.sin(spawn.yaw) * 10, 1.8, spawn.z - Math.cos(spawn.yaw) * 10);
+    this.camPos.set(spawn.x + Math.sin(spawn.yaw) * 3.9, 2.05, spawn.z + Math.cos(spawn.yaw) * 3.9);
+    this.camLook.set(spawn.x - Math.sin(spawn.yaw) * 0.85, 1.32, spawn.z - Math.cos(spawn.yaw) * 0.85);
 
     this.callbacks.onChunkChanged(chunk);
     this.emitHudSnapshot();
@@ -4182,14 +4182,14 @@ export class AtlasEngine {
       this.updateAtmosphere(state.gameTimeMinutes, state.weather);
     }
     this.camPos.set(
-      this.player.x + Math.sin(this.player.yaw) * 5.6,
-      this.player.y + 2.35 + Math.sin(this.player.pitch) * 1.4,
-      this.player.z + Math.cos(this.player.yaw) * 5.6
+      this.player.x + Math.sin(this.player.yaw) * 3.9,
+      this.player.y + 2.05 + Math.sin(this.player.pitch) * 0.9,
+      this.player.z + Math.cos(this.player.yaw) * 3.9
     );
     this.camLook.set(
-      this.player.x - Math.sin(this.player.yaw) * 2.5,
-      this.player.y + 1.55,
-      this.player.z - Math.cos(this.player.yaw) * 2.5
+      this.player.x - Math.sin(this.player.yaw) * 0.85,
+      this.player.y + 1.32,
+      this.player.z - Math.cos(this.player.yaw) * 0.85
     );
     this.emitHudSnapshot();
   }
@@ -4459,6 +4459,11 @@ export class AtlasEngine {
             (entity.animation === 'converse' && Math.sin(this.elapsedSec * 4 + npc.walkPhase) > 0.15);
           updateHumanRigAnimation(npc.rig, {
             state: entity.lod === 'FAR' ? 'idle' : animationState,
+            playbackRate: animationState === 'run'
+              ? THREE.MathUtils.clamp(entity.speed / 4.2, 0.82, 1.3)
+              : animationState === 'walk'
+                ? THREE.MathUtils.clamp(entity.speed / 1.45, 0.82, 1.3)
+                : 1,
             time: this.elapsedSec + npc.rig.blinkOffset,
             deltaSeconds: dt,
             talkIntensity: isSpeaking ? 0.55 : 0,
@@ -4598,7 +4603,9 @@ export class AtlasEngine {
       this.audio.updateRoadSurfaceAudio('asphalt', 0, this.settings.weather);
       // On-foot character controller with smooth acceleration, gravity & jumping
       const isRunning = frame.sprint;
-      const moveSpeed = isRunning ? 7.6 : 4.2;
+      // Realistic pedestrian velocity: a natural walk and a sustainable run,
+      // not the old 15 km/h 'walking' speed that caused visible foot sliding.
+      const moveSpeed = isRunning ? 4.4 : 1.55;
 
       this._fwd.set(-Math.sin(this.player.yaw), 0, -Math.cos(this.player.yaw));
       this._right.set(Math.cos(this.player.yaw), 0, -Math.sin(this.player.yaw));
@@ -4663,6 +4670,7 @@ export class AtlasEngine {
 
         updateHumanRigAnimation(this.playerRig, {
           state: this.elapsedSec < this.playerLocomotionTransitionUntilSec ? 'transition' : isRunning ? 'run' : 'walk',
+          playbackRate: 1,
           time: this.elapsedSec,
           deltaSeconds: dt,
           talkIntensity: 0,
@@ -4692,6 +4700,14 @@ export class AtlasEngine {
 
       this.playerRig.root.position.set(this.player.x, this.player.y, this.player.z);
       this.playerRig.root.rotation.y = this.player.yaw;
+    }
+
+    // Keep the playable avatar anchored to the authoritative simulation point.
+    // This final sync runs after movement/collision and after vehicle interactions.
+    if (!this.vehicleRegistry.getActivePlayerVehicle()) {
+      this.playerRig.root.position.set(this.player.x, this.player.y, this.player.z);
+      this.playerRig.root.rotation.y = this.player.yaw;
+      this.playerRig.root.visible = this.settings.cameraMode === 'third-person';
     }
 
     if (this.vehicleDoorInteraction) {
@@ -4787,15 +4803,15 @@ export class AtlasEngine {
       this.camera.position.copy(this._vA);
       this.camera.lookAt(this._vB);
     } else {
-      const baseDist = this.activeInterior ? 4.2 : 5.6;
-      const height = this.player.y + 2.35;
+      const baseDist = this.activeInterior ? 3.1 : 3.9;
+      const height = this.player.y + (this.activeInterior ? 2.1 : 2.05);
       let safeDist = baseDist;
 
       // Exterior obstruction check: pull camera forward before clipping inside building footprints
       if (!this.activeInterior) {
         const dirX = Math.sin(this.player.yaw);
         const dirZ = Math.cos(this.player.yaw);
-        for (let step = 1.6; step <= baseDist; step += 0.8) {
+        for (let step = 1.0; step <= baseDist; step += 0.65) {
           const sx = this.player.x + dirX * step;
           const sz = this.player.z + dirZ * step;
           if (findCollidingBuildingIndexed(sx, sz, 0.35, this.buildingGrid)) {
@@ -4821,9 +4837,9 @@ export class AtlasEngine {
         this._vA.set(desiredX, desiredY, desiredZ);
       }
       this._vB.set(
-        this.player.x - Math.sin(this.player.yaw) * 2.5,
-        this.player.y + 1.55 + Math.sin(this.player.pitch) * 1.2,
-        this.player.z - Math.cos(this.player.yaw) * 2.5
+        this.player.x - Math.sin(this.player.yaw) * 0.85,
+        this.player.y + 1.32 + Math.sin(this.player.pitch) * 0.9,
+        this.player.z - Math.cos(this.player.yaw) * 0.85
       );
       this.camPos.lerp(this._vA, dampK);
       this.camLook.lerp(this._vB, dampK);
