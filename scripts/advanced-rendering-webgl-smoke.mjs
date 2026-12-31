@@ -35,16 +35,19 @@ async function inspectCanvasFrame(page) {
     };
   });
 
-  // WebGL canvases repaint continuously, so Playwright's element screenshot
-  // stability wait can time out even when the frame is rendering correctly.
-  // Read the current rendered canvas frame directly instead of waiting for a
-  // perpetually animated element to become visually stable.
-  const imageDataUrl = await canvas.evaluate((element) => {
-    const target = element;
-    if (!(target instanceof HTMLCanvasElement)) throw new Error('Expected a WebGL canvas element.');
-    return target.toDataURL('image/png');
+  // WebGL defaults to preserveDrawingBuffer=false, so canvas.toDataURL() can
+  // return a black back-buffer even while the browser compositor displays the
+  // correct live frame. Capture the visible compositor output, clipped to the
+  // canvas rectangle, and avoid Playwright's element-stability screenshot wait.
+  const canvasRect = await canvas.evaluate((element) => {
+    const rect = element.getBoundingClientRect();
+    return { x: rect.x, y: rect.y, width: rect.width, height: rect.height };
   });
-  const image = Buffer.from(imageDataUrl.slice(imageDataUrl.indexOf(',') + 1), 'base64');
+  const image = await page.screenshot({
+    clip: canvasRect,
+    animations: 'disabled',
+    timeout: 30000,
+  });
   const png = PNG.sync.read(image);
   const bins = new Set();
   let sampled = 0;
