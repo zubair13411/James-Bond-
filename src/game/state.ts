@@ -35,8 +35,8 @@ export const DEFAULT_SETTINGS: GameSettings = {
   weatherEffectsEnabled: true,
   lightingQuality: 'high',
   cameraMode: 'third-person',
-  weather: 'fog',
-  gameTimeMinutes: 17 * 60 + 40, // 17:40 cinematic twilight
+  weather: 'clear',
+  gameTimeMinutes: 8 * 60, // 08:00 morning daylight start
   timePaused: false,
   subtitlesEnabled: true,
   textScale: 'default',
@@ -79,9 +79,10 @@ export function getTimeOfDayLabel(minutes: number): string {
   const norm = ((minutes % 1440) + 1440) % 1440;
   if (norm < 300 || norm >= 1260) return 'Night';
   if (norm < 420) return 'Sunrise';
-  if (norm < 720) return 'Morning';
+  if (norm < 630) return 'Morning';
+  if (norm < 870) return 'Midday';
   if (norm < 1020) return 'Afternoon';
-  if (norm < 1140) return 'Sunset';
+  if (norm < 1152) return 'Sunset';
   return 'Evening';
 }
 
@@ -211,7 +212,7 @@ export function migrateSavePayload(raw: unknown): SaveSlotPayload | null {
       obj.weather === 'fog' ||
       obj.weather === 'mist'
         ? obj.weather
-        : 'fog',
+        : DEFAULT_SETTINGS.weather,
     discoveredBuildingIds: Array.isArray(obj.discoveredBuildingIds)
       ? obj.discoveredBuildingIds.filter((id): id is string => typeof id === 'string')
       : [],
