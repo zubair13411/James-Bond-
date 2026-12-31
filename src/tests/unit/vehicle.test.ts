@@ -21,8 +21,11 @@ import {
 } from '../../game/vehicle/vehicleNavigation';
 import {
   createArticulatedVehicleRig,
+  createFarVehicleVisual,
+  disposeFarVehicleVisual,
   disposeVehicleRig,
   getVehicleDesignProfile,
+  syncFarVehicleVisual,
 } from '../../game/vehicle/vehicleModels';
 import {
   checkVehicleBuildingCollision,
@@ -170,6 +173,60 @@ test('five user reference cars build distinct sculpted 3D bodies instead of box-
 
   const requiredTrafficModels = modelIds.every((modelId) => TRAFFIC_MODELS.some((spec) => spec.modelId === modelId));
   assert.equal(requiredTrafficModels, true, 'all five user reference cars must be eligible for ambient traffic');
+});
+
+test('far vehicle LOD keeps each reference-car silhouette with a bounded mesh count', () => {
+  const manager = new VehicleRegistryManager();
+  const starter = manager.ensurePlayerSedan(LONDON_CHUNK.chunkId, 0, 0, 0);
+  const modelIds = [
+    'amg-gt-r',
+    'bmw-m4-competition',
+    'bmw-m4',
+    'bugatti-brouillard',
+    'heritage-silver-gt',
+  ] as const;
+
+  for (const modelId of modelIds) {
+    const vehicle = {
+      ...starter,
+      id: `far-reference-${modelId}`,
+      modelId,
+      displayName: modelId,
+      customization: createDefaultCustomization(
+        modelId === 'bugatti-brouillard' ? 'verde-metallic' :
+        modelId === 'heritage-silver-gt' ? 'cold-steel' :
+        modelId === 'amg-gt-r' ? 'graphite' : 'silver'
+      ),
+      physics: createDefaultPhysicsConfigForModel(modelId, 'sedan'),
+      lighting: {
+        ...starter.lighting,
+        headlights: true,
+        tailLights: true,
+      },
+    };
+    const proxy = createFarVehicleVisual(vehicle);
+    try {
+      assert.equal(proxy.userData.vehicleStyle, modelId);
+      const renderMeshes: THREE.Mesh[] = [];
+      proxy.traverse((object) => {
+        if ((object as THREE.Mesh).isMesh) renderMeshes.push(object as THREE.Mesh);
+      });
+      assert.ok(renderMeshes.length <= 7, `${modelId} far LOD must use no more than seven mesh draw calls`);
+      assert.ok(renderMeshes.some((mesh) => mesh.isInstancedMesh), 'wheels and lamps should be instanced batches');
+      assert.ok(proxy.getObjectByName('far-body-silhouette'));
+      assert.ok(proxy.getObjectByName('far-cabin-greenhouse'));
+
+      syncFarVehicleVisual(proxy, { ...vehicle, x: 41, y: 0.2, z: -27, yaw: 1.1 });
+      assert.equal(proxy.position.x, 41);
+      assert.equal(proxy.position.y, 0.2);
+      assert.equal(proxy.position.z, -27);
+      assert.ok(Math.abs(proxy.rotation.y - 1.1) < 0.0001);
+      const headlightMaterial = proxy.userData.headlightMaterial as THREE.MeshStandardMaterial;
+      assert.ok(headlightMaterial.emissiveIntensity > 1);
+    } finally {
+      disposeFarVehicleVisual(proxy);
+    }
+  }
 });
 
 test('reference car physics profiles have model-specific dimensions and performance', () => {
