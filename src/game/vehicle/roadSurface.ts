@@ -75,6 +75,7 @@ export function findNearestRoadSurface(
   let best: RoadSurfaceMatch | null = null;
   let bestDistanceSq = maxDistanceMeters * maxDistanceMeters;
   for (const road of roads) {
+    if (road.isPedestrian || road.isCycleway) continue;
     if (!road.points || road.points.length < 2) continue;
     for (let i = 0; i < road.points.length - 1; i++) {
       const a = road.points[i];
@@ -98,6 +99,7 @@ export function findNearestRoadSurface(
 
 function waterwayHalfWidth(kind: string): number {
   const key = kind.toLowerCase();
+  if (key === 'thames-river') return 47; // Exact half-width of the authored 94 m London showcase river.
   if (key === 'river' || key === 'riverbank') return 8;
   if (key === 'canal' || key === 'dock' || key === 'lock') return 4;
   if (key === 'stream') return 2.2;
@@ -157,7 +159,7 @@ export function isVehicleFootprintInWater(
   const forwardZ = -Math.cos(yaw);
   const rightX = Math.cos(yaw);
   const rightZ = -Math.sin(yaw);
-  const longitudinal = [-1, 0, 1];
+  const longitudinal = [-1, -0.5, 0, 0.5, 1];
   const lateral = [-1, 0, 1];
   for (const along of longitudinal) {
     for (const across of lateral) {
