@@ -965,6 +965,7 @@ export class AtlasEngine {
       const farVisual = this.farVehicleVisuals.get(vid);
       if (farVisual) {
         this.vehicleLayerGroup.remove(farVisual);
+        disposeFarVehicleVisual(farVisual);
         this.farVehicleVisuals.delete(vid);
       }
     }
@@ -4731,7 +4732,8 @@ export class AtlasEngine {
         v.lod = distance < 45 ? 'NEAR' : distance < 80 ? 'MID' : 'FAR';
       }
 
-      if (v.lod !== 'NEAR') {
+      const renderDistance = Math.hypot(v.x - this.player.x, v.z - this.player.z);
+      if (renderDistance >= 34) {
         const rig = this.vehicleRigs.get(v.id);
         if (rig) rig.root.visible = false;
         const farVisual = this.ensureFarVehicleVisual(v);
