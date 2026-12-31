@@ -11,7 +11,6 @@
 import type {
   NpcCategory,
   NpcLodTier,
-  PedestrianObstacle,
   OsmBuilding,
   RegionId,
   WeatherMode,
@@ -37,6 +36,7 @@ import type {
   NpcEntityState,
   NpcPersistedRecord,
   NpcWorldEvent,
+  PedestrianObstacle,
 } from './npcTypes';
 
 function normalizeAngleDiff(target: number, current: number): number {
