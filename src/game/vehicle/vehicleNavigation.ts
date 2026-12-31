@@ -431,7 +431,7 @@ export class VehicleTrafficController {
         },
         suspension: { pitchRad: 0, rollRad: 0, verticalBounceM: 0 },
         customization: custom,
-        physics: createDefaultPhysicsConfig(spec.category),
+        physics: createDefaultPhysicsConfigForModel(spec.modelId, spec.category),
         routeNodeIds: route,
         routeIndex: 1,
         targetSpeedMps: getHighwaySpeedLimitMps(edge.highway),
