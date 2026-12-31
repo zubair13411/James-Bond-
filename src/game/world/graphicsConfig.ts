@@ -33,7 +33,7 @@ export interface ResolvedGraphicsProfile {
 }
 
 export interface AtmosphereParams {
-  timePeriod: 'night' | 'sunrise' | 'morning' | 'day' | 'afternoon' | 'sunset' | 'evening';
+  timePeriod: 'night' | 'sunrise' | 'morning' | 'midday' | 'afternoon' | 'sunset' | 'evening';
   sunElevation: number; // -1..1
   sunAzimuth: number;
   dayFactor: number; // 0..1
@@ -220,8 +220,8 @@ function lerpHex(hexA: number, hexB: number, t: number): number {
   return (r << 16) | (g << 8) | b;
 }
 
-/** Game clock advances 0.6 in-game minutes per real second (one full day in 40 minutes). */
-export const GAME_MINUTES_PER_REAL_SECOND = 0.6;
+/** Game clock advances 0.4 in-game minutes per real second (one full day in 60 minutes). */
+export const GAME_MINUTES_PER_REAL_SECOND = 0.4;
 
 export function advanceGameTimeMinutes(currentMinutes: number, deltaSeconds: number): number {
   const current = Number.isFinite(currentMinutes) ? currentMinutes : 0;
@@ -242,11 +242,11 @@ export function computeAtmosphereState(minutes: number, weather: WeatherMode): A
   const duskPeak = Math.exp(-Math.pow((hr - 18.0) / 1.25, 2));
   const twilightFactor = clamp(Math.max(dawnPeak, duskPeak), 0, 1);
 
-  let timePeriod: AtmosphereParams['timePeriod'] = 'day';
+  let timePeriod: AtmosphereParams['timePeriod'] = 'midday';
   if (hr < 5 || hr >= 21) timePeriod = 'night';
   else if (hr < 7) timePeriod = 'sunrise';
   else if (hr < 10.5) timePeriod = 'morning';
-  else if (hr < 14.5) timePeriod = 'day';
+  else if (hr < 14.5) timePeriod = 'midday';
   else if (hr < 17) timePeriod = 'afternoon';
   else if (hr < 19.2) timePeriod = 'sunset';
   else timePeriod = 'evening';
@@ -321,9 +321,12 @@ export function computeAtmosphereState(minutes: number, weather: WeatherMode): A
 
   const fogHex = skyHorizonHex;
 
+  // Direct sunlight must fade out below the horizon; twilight remains in the sky shader.
+  const sunVisibility = clamp((sunElevation + 0.08) / 0.28, 0, 1);
   const sunIntensity =
-    (0.14 + dayFactor * lerp(1.85, 0.85, cloudDarkness)) * (weather === 'fog' ? 0.78 : 1.0) +
-    twilightFactor * 0.42;
+    (0.14 + dayFactor * lerp(1.85, 0.85, cloudDarkness)) *
+      (weather === 'fog' ? 0.78 : 1.0) * sunVisibility +
+    twilightFactor * 0.18;
   const hemiSkyHex = lerpHex(0x283a59, lerpHex(0xa8c2dd, 0x949fa9, cloudCoverage), dayFactor);
   const hemiGroundHex = lerpHex(0x0f1216, 0x35322c, dayFactor);
   const hemiIntensity = lerp(0.26, 0.78, dayFactor) + (weather === 'fog' ? 0.05 : 0);
