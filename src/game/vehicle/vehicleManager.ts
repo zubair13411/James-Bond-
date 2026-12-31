@@ -12,7 +12,6 @@ import { findCollidingBuildingIndexed, latLonToLocal, localToLatLon } from '../.
 import { checkVehicleBuildingCollision, resolveSafeVehicleExitPosition } from './vehiclePhysics';
 import {
   createDefaultCustomization,
-  createDefaultPhysicsConfig,
   createDefaultPhysicsConfigForModel,
   type PersistedVehicleRecord,
   type PublicTransportModeContract,
