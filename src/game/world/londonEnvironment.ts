@@ -313,6 +313,7 @@ function makeMaterials() {
   const limestone = createProceduralMasonryTextures('limestone', 37);
   const brick = createProceduralMasonryTextures('brick', 71);
   const waterNormal = createLondonWaterNormalTexture();
+  const waterWaveTime = { value: 0 };
   const stone = new THREE.MeshPhysicalMaterial({
     color: 0xffffff,
     map: limestone.albedo,
@@ -371,16 +372,37 @@ function makeMaterials() {
     cream: new THREE.MeshStandardMaterial({ color: 0xe7e1d2, roughness: 0.66 }),
     cafeGreen: new THREE.MeshStandardMaterial({ color: 0x253e38, roughness: 0.72 }),
     table: new THREE.MeshStandardMaterial({ color: 0x24272a, metalness: 0.5, roughness: 0.42 }),
-    water: new THREE.MeshPhysicalMaterial({
-      color: 0x385568,
-      normalMap: waterNormal,
-      normalScale: new THREE.Vector2(0.38, 0.38),
-      roughness: 0.2,
-      metalness: 0.28,
-      clearcoat: 0.9,
-      clearcoatRoughness: 0.1,
-      envMapIntensity: 0.9,
-    }),
+    water: (() => {
+      const material = new THREE.MeshPhysicalMaterial({
+        color: 0x385568,
+        normalMap: waterNormal,
+        normalScale: new THREE.Vector2(0.5, 0.5),
+        roughness: 0.15,
+        metalness: 0.24,
+        clearcoat: 0.94,
+        clearcoatRoughness: 0.08,
+        envMapIntensity: 0.95,
+      });
+      material.onBeforeCompile = (shader) => {
+        shader.uniforms.uLondonRiverTime = waterWaveTime;
+        shader.vertexShader = shader.vertexShader.replace(
+          '#include <common>',
+          '#include <common>\\nuniform float uLondonRiverTime;'
+        );
+        shader.vertexShader = shader.vertexShader.replace(
+          '#include <begin_vertex>',
+          `#include <begin_vertex>
+            float thamesLongWave = sin(position.x * 0.035 + position.z * 0.12 + uLondonRiverTime * 0.48);
+            float thamesCrossWave = cos(position.z * 0.085 - position.x * 0.028 + uLondonRiverTime * 0.34);
+            float thamesRipple = sin((position.x - position.z) * 0.2 + uLondonRiverTime * 1.25);
+            transformed.y += thamesLongWave * 0.075 + thamesCrossWave * 0.038 + thamesRipple * 0.012;
+          `
+        );
+      };
+      material.customProgramCacheKey = () => 'atlas-thames-wave-displacement-v1';
+      return material;
+    })(),
+    waterWaveTime,
     road: new THREE.MeshPhysicalMaterial({ color: 0x292d31, roughness: 0.72, metalness: 0.08, clearcoat: 0.18, clearcoatRoughness: 0.28 }),
     setWetness(wetness: number) {
       const amount = THREE.MathUtils.clamp(Number.isFinite(wetness) ? wetness : 0, 0, 1);
@@ -1239,6 +1261,7 @@ export function buildLondonEnvironment(options: {
     },
     update(deltaSeconds: number) {
       const dt = Math.max(0, Math.min(deltaSeconds, 0.1));
+      materials.waterWaveTime.value += dt;
       // Scroll the tiled Thames normal map at two different axes to avoid a
       // visibly static river surface while retaining stable world geometry.
       const riverNormal = materials.water.normalMap;
