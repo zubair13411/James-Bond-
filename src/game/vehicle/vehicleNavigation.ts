@@ -11,7 +11,7 @@ import type { OsmArea, OsmBuilding, OsmRoad, WorldChunkData } from '../../shared
 import type { RoadGraphEdge, RoadGraphNode, RoadNavigationGraph } from '../../geospatial/roadGraph';
 import type { SpatialHashGrid } from '../../geospatial/spatialIndex';
 import { findCollidingBuildingIndexed } from '../../geospatial/transforms';
-import { isVehicleFootprintInWater } from './roadSurface';
+import { isVehicleFootprintInWater, type VehicleWorldSpatialIndex } from './roadSurface';
 import type {
   VehicleCategory,
   VehicleCustomizationConfig,
@@ -130,6 +130,7 @@ export interface TrafficSimulationContext {
   buildingGrid: SpatialHashGrid<OsmBuilding>;
   waterAreas?: readonly OsmArea[];
   roads?: readonly OsmRoad[];
+  worldIndex?: VehicleWorldSpatialIndex;
 }
 
 export const TRAFFIC_MODELS: Array<{
@@ -581,10 +582,12 @@ export class VehicleTrafficController {
       if (stepDist > 0.001) {
         const nx = v.x + (-Math.sin(v.yaw)) * stepDist;
         const nz = v.z + (-Math.cos(v.yaw)) * stepDist;
-        const hitWater = isVehicleFootprintInWater(
-          nx, nz, v.yaw, v.physics.halfWidthMeters, v.physics.halfLengthMeters,
-          ctx.waterAreas ?? [], ctx.roads ?? []
-        );
+        const hitWater = ctx.worldIndex
+          ? ctx.worldIndex.isVehicleFootprintInWater(nx, nz, v.yaw, v.physics.halfWidthMeters, v.physics.halfLengthMeters)
+          : isVehicleFootprintInWater(
+              nx, nz, v.yaw, v.physics.halfWidthMeters, v.physics.halfLengthMeters,
+              ctx.waterAreas ?? [], ctx.roads ?? []
+            );
         if (hitWater) {
           v.speedMps = 0;
           v.lighting.brakeLights = true;
