@@ -111,7 +111,8 @@ function createLoftGeometry(sections: LoftSection[]): THREE.BufferGeometry {
         const b = (i - 1) * BODY_RING.length + ((j + 1) % BODY_RING.length);
         const c = i * BODY_RING.length + j;
         const d = i * BODY_RING.length + ((j + 1) % BODY_RING.length);
-        indices.push(a, c, b, b, c, d);
+        // Reverse the loft winding so exterior normals face away from the vehicle shell.
+        indices.push(a, b, c, b, d, c);
       }
     }
   }
@@ -214,6 +215,7 @@ function addFrontPanel(
   const mesh = new THREE.Mesh(trackGeo(createRoundedPanelGeometry(width, height, radius)), material);
   mesh.name = name;
   mesh.position.set(x, y, z);
+  mesh.rotation.y = Math.PI; // Face the panel toward the front of the car (-Z).
   parent.add(mesh);
   return mesh;
 }
