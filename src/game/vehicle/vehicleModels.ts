@@ -79,6 +79,168 @@ export function getVehicleDesignProfile(vehicle: Pick<VehicleEntityState, 'model
   }
 }
 
+/**
+ * Compact model-specific proxy for vehicles beyond the high-detail bubble.
+ * It keeps the vehicle's own body proportions and roofline while collapsing
+ * dozens of decorative meshes into a handful of batches.
+ */
+export function createFarVehicleVisual(vehicle: VehicleEntityState): THREE.Group {
+  const style = getVehicleDesignProfile(vehicle);
+  const root = new THREE.Group();
+  root.name = `far-vehicle-${vehicle.id}`;
+  root.userData.vehicleId = vehicle.id;
+  root.userData.vehicleStyle = style.id;
+
+  const bodyLength = Math.max(4.05, vehicle.physics.halfLengthMeters * 2 + 0.26);
+  const bodyWidth = Math.max(1.72, vehicle.physics.halfWidthMeters * 2);
+  const bodyMaterial = new THREE.MeshStandardMaterial({
+    color: vehicle.customization.paintHex,
+    metalness: 0.28,
+    roughness: 0.52,
+  });
+  const glassMaterial = new THREE.MeshStandardMaterial({
+    color: 0x101a23,
+    metalness: 0.18,
+    roughness: 0.3,
+  });
+  const tireMaterial = new THREE.MeshStandardMaterial({ color: 0x111214, roughness: 0.94 });
+  const grilleMaterial = new THREE.MeshStandardMaterial({ color: 0x090c10, metalness: 0.18, roughness: 0.48 });
+  const headlightMaterial = new THREE.MeshStandardMaterial({
+    color: 0xfff0cf,
+    emissive: 0xffe0aa,
+    emissiveIntensity: vehicle.lighting.headlights ? 1.65 : 0.08,
+    roughness: 0.3,
+  });
+  const tailMaterial = new THREE.MeshStandardMaterial({
+    color: 0x8e1b20,
+    emissive: 0xf12e35,
+    emissiveIntensity: vehicle.lighting.brakeLights ? 2.0 : vehicle.lighting.tailLights ? 0.65 : 0.06,
+    roughness: 0.34,
+  });
+
+  const body = new THREE.Mesh(
+    createLoftGeometry(makeBodySections(bodyLength, bodyWidth * 0.5, style)),
+    bodyMaterial
+  );
+  body.name = 'far-body-silhouette';
+  body.castShadow = false;
+  body.receiveShadow = false;
+  root.add(body);
+
+  const cabinFront = -bodyLength * style.cabinFrontRatio;
+  const cabinRear = bodyLength * style.cabinRearRatio;
+  const cabinHalfWidth = bodyWidth * style.cabinWidthScale * 0.5;
+  const cabin = new THREE.Mesh(
+    createLoftGeometry(makeCabinSections(
+      bodyLength,
+      cabinHalfWidth,
+      cabinFront,
+      cabinRear,
+      style.roofHeight
+    )),
+    glassMaterial
+  );
+  cabin.name = 'far-cabin-greenhouse';
+  cabin.castShadow = false;
+  cabin.receiveShadow = false;
+  root.add(cabin);
+
+  const frontZ = -bodyLength * 0.5 - 0.035;
+  const grilleWidth = style.grilleStyle === 'bmw-kidney' ? bodyWidth * 0.34
+    : style.grilleStyle === 'bugatti-horseshoe' ? bodyWidth * 0.28
+      : style.grilleStyle === 'heritage-oval' ? bodyWidth * 0.38
+        : bodyWidth * 0.44;
+  const grille = new THREE.Mesh(
+    new THREE.BoxGeometry(grilleWidth, style.grilleStyle === 'heritage-oval' ? 0.22 : 0.3, 0.055),
+    grilleMaterial
+  );
+  grille.name = `far-front-grille-${style.grilleStyle}`;
+  grille.position.set(0, 0.62, frontZ);
+  root.add(grille);
+
+  const wheelRadius = vehicle.physics.wheelRadiusMeters;
+  const wheelGeo = new THREE.CylinderGeometry(wheelRadius * 0.92, wheelRadius * 0.92, 0.2, 8, 1);
+  wheelGeo.rotateZ(Math.PI / 2);
+  const wheelInstances = new THREE.InstancedMesh(wheelGeo, tireMaterial, 4);
+  wheelInstances.name = 'far-wheel-batch';
+  const wheelMatrix = new THREE.Matrix4();
+  const wheelPosition = new THREE.Vector3();
+  const wheelQuaternion = new THREE.Quaternion();
+  const wheelScale = new THREE.Vector3(1, 1, 1);
+  const wheelHalfTrack = vehicle.physics.trackWidthMeters * 0.5;
+  const axleFront = -vehicle.physics.wheelBaseMeters * 0.49;
+  const axleRear = vehicle.physics.wheelBaseMeters * 0.49;
+  let wheelIndex = 0;
+  for (const x of [-wheelHalfTrack, wheelHalfTrack]) {
+    for (const z of [axleFront, axleRear]) {
+      wheelPosition.set(x, wheelRadius, z);
+      wheelMatrix.compose(wheelPosition, wheelQuaternion, wheelScale);
+      wheelInstances.setMatrixAt(wheelIndex++, wheelMatrix);
+    }
+  }
+  wheelInstances.instanceMatrix.needsUpdate = true;
+  wheelInstances.castShadow = false;
+  wheelInstances.receiveShadow = false;
+  root.add(wheelInstances);
+
+  const lampGeo = new THREE.BoxGeometry(0.28, 0.075, 0.04);
+  const headlamps = new THREE.InstancedMesh(lampGeo, headlightMaterial, 2);
+  headlamps.name = 'far-headlight-batch';
+  const tailGeo = new THREE.BoxGeometry(0.32, 0.09, 0.045);
+  const taillamps = new THREE.InstancedMesh(tailGeo, tailMaterial, 2);
+  taillamps.name = 'far-taillight-batch';
+  for (let i = 0; i < 2; i++) {
+    const side = i === 0 ? -1 : 1;
+    wheelPosition.set(side * bodyWidth * 0.34, 0.77, -bodyLength * 0.455);
+    wheelMatrix.compose(wheelPosition, wheelQuaternion, wheelScale);
+    headlamps.setMatrixAt(i, wheelMatrix);
+    wheelPosition.set(side * bodyWidth * 0.34, 0.73, bodyLength * 0.47);
+    wheelMatrix.compose(wheelPosition, wheelQuaternion, wheelScale);
+    taillamps.setMatrixAt(i, wheelMatrix);
+  }
+  headlamps.instanceMatrix.needsUpdate = true;
+  taillamps.instanceMatrix.needsUpdate = true;
+  root.add(headlamps, taillamps);
+
+  if (style.defaultWing && vehicle.customization.spoilerEnabled) {
+    const wing = new THREE.Mesh(
+      new THREE.BoxGeometry(bodyWidth * 0.72, 0.055, 0.12),
+      grilleMaterial
+    );
+    wing.name = 'far-rear-wing';
+    wing.position.set(0, 1.15, bodyLength * 0.42);
+    root.add(wing);
+  }
+
+  root.userData.headlightMaterial = headlightMaterial;
+  root.userData.taillightMaterial = tailMaterial;
+  root.userData.disposableFarGeometry = [body.geometry, cabin.geometry, grille.geometry, wheelGeo, lampGeo, tailGeo];
+  root.userData.disposableFarMaterials = [
+    bodyMaterial, glassMaterial, tireMaterial, grilleMaterial, headlightMaterial, tailMaterial,
+  ];
+  return root;
+}
+
+export function syncFarVehicleVisual(root: THREE.Group, vehicle: VehicleEntityState): void {
+  root.position.set(vehicle.x, vehicle.y, vehicle.z);
+  root.rotation.y = vehicle.yaw;
+  const headlight = root.userData.headlightMaterial as THREE.MeshStandardMaterial | undefined;
+  const taillight = root.userData.taillightMaterial as THREE.MeshStandardMaterial | undefined;
+  if (headlight) headlight.emissiveIntensity = vehicle.lighting.headlights ? 1.65 : 0.08;
+  if (taillight) {
+    taillight.emissiveIntensity = vehicle.lighting.brakeLights ? 2 : vehicle.lighting.tailLights ? 0.65 : 0.06;
+  }
+}
+
+export function disposeFarVehicleVisual(root: THREE.Group): void {
+  for (const geometry of (root.userData.disposableFarGeometry as THREE.BufferGeometry[] | undefined) ?? []) {
+    geometry.dispose();
+  }
+  for (const material of (root.userData.disposableFarMaterials as THREE.Material[] | undefined) ?? []) {
+    material.dispose();
+  }
+}
+
 interface LoftSection {
   z: number;
   halfWidth: number;
