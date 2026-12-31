@@ -2977,7 +2977,9 @@ export class AtlasEngine {
       if (result.id.startsWith('character-')) {
         this.highDetailCharacterTemplates.push(result.object);
         this.highDetailCharacterAnimationClips.push(result.animations ?? []);
-      } else if (result.id === 'vehicle-realistic-modern-sedan') {
+      } else if (result.id === 'vehicle-realistic-modern-sedan' && result.source === 'gltf') {
+        // A procedural fallback is only a placeholder and must never replace the
+        // individual sports-car silhouettes in the distant traffic LOD.
         this.highDetailVehicleTemplate = result.object;
       } else if (result.id === 'vehicle-london-double-decker' && result.source === 'gltf') {
         this.highDetailLondonBusTemplate = result.object;
