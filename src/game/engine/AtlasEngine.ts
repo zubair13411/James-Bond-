@@ -119,7 +119,7 @@ export interface NpcDensityConfig {
 }
 
 const DEFAULT_NPC_DENSITY: NpcDensityConfig = {
-  maxAmbientNpcsPerChunk: 12,
+  maxAmbientNpcsPerChunk: 8,
 };
 
 interface ChunkOwnedOsmIds {
@@ -299,7 +299,7 @@ export class AtlasEngine {
   private playerRig: ArticulatedHuman;
   private vehicleLayerGroup = new THREE.Group();
   private vehicleRegistry = new VehicleRegistryManager();
-  private trafficController = new VehicleTrafficController(24);
+  private trafficController = new VehicleTrafficController(14);
   private vehicleRigs = new Map<string, ArticulatedVehicleRig>();
   private vehicleSurfaceEffects: VehicleSurfaceEffects | null = null;
   private indicatorBlinkAccum = 0;
@@ -3714,8 +3714,8 @@ export class AtlasEngine {
   private refreshParkedTraffic(): void {
     if (this.activeInterior || this.disposed) return;
 
-    const parkingRadius = 220;
-    const retentionRadius = parkingRadius + 55;
+    const parkingRadius = 165;
+    const retentionRadius = parkingRadius + 35;
     const allVehicles = this.vehicleRegistry.getAllVehicles();
 
     // Remove cars that have fallen well outside the moving local population bubble.
@@ -3739,7 +3739,7 @@ export class AtlasEngine {
 
     const currentVehicles = this.vehicleRegistry.getAllVehicles();
     const parkedCount = currentVehicles.filter((vehicle) => vehicle.id.startsWith('parked_')).length;
-    const remainingBudget = Math.max(0, 48 - parkedCount);
+    const remainingBudget = Math.max(0, 26 - parkedCount);
     if (remainingBudget === 0 || this.streamedRoadsByChunk.size === 0) return;
 
     // All stored adjacent roads have already been reprojected to the active world origin.
