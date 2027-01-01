@@ -15,6 +15,7 @@ export interface GraphicsHardwareProfile {
   viewportWidth: number;
   viewportHeight: number;
   observedFps?: number;
+  currentPreset?: Exclude<GraphicsPreset, 'AUTO'>;
 }
 
 export interface ResolvedGraphicsProfile {
@@ -85,12 +86,13 @@ export function resolveAutoGraphicsPreset(profile: GraphicsHardwareProfile): Exc
   if (profile.isSoftwareGl) return 'LOW';
   const pixels = Math.max(1, profile.viewportWidth * profile.viewportHeight);
   const fps = profile.observedFps;
-  // AUTO is tuned to preserve frame time for a 90 Hz display. Start on LOW,
-  // move to MEDIUM only after the measured rate has headroom, and permit HIGH
-  // only when sustained performance is comfortably above the target.
+  // AUTO is tuned to preserve frame time for a 90 Hz display. Upgrade and
+  // downgrade thresholds differ so visual quality does not oscillate around 90 FPS.
   if (typeof fps === 'number' && Number.isFinite(fps) && fps > 0) {
-    if (fps < 80) return 'LOW';
-    if (fps < 100) return 'MEDIUM';
+    if (fps < 78) return 'LOW';
+    if (profile.currentPreset === 'LOW' && fps < 90) return 'LOW';
+    if (profile.currentPreset === 'HIGH' && fps < 90) return 'MEDIUM';
+    if (fps < 105) return 'MEDIUM';
     if (profile.maxTextureSize >= 8192 && pixels <= 2560 * 1600) return 'HIGH';
     return 'MEDIUM';
   }
