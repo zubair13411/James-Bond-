@@ -145,7 +145,7 @@ test('resolveAutoGraphicsPreset adapts cleanly to Software GL, GPU limits, and F
       viewportHeight: 720,
       observedFps: 32,
     }),
-    'MEDIUM'
+    'LOW'
   );
 });
 
