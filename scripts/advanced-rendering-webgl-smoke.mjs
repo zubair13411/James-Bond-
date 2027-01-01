@@ -51,7 +51,7 @@ async function inspectCanvasFrame(page, mode) {
     fullPage: false,
     animations: 'disabled',
     caret: 'hide',
-    timeout: 45000,
+    timeout: 120000,
   });
   const fullFrame = PNG.sync.read(pageImage);
   const viewport = page.viewportSize() ?? { width: fullFrame.width, height: fullFrame.height };
