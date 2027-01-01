@@ -222,9 +222,14 @@ async function runTitleMenuCase(url) {
     });
 
     await page.locator('.main-menu-shell').evaluate((element) => {
+      element.style.scrollBehavior = 'auto';
       element.scrollTop = element.scrollHeight;
+      element.style.scrollBehavior = '';
     });
-    await page.waitForTimeout(650);
+    await page.waitForFunction(() => {
+      const shell = document.querySelector('.main-menu-shell');
+      return shell && Number.parseFloat(getComputedStyle(shell).getPropertyValue('--menu-scroll-progress')) > 0.95;
+    }, { timeout: 10000 });
     const scrollState = await page.locator('.main-menu-shell').evaluate((element) => ({
       scrollTop: element.scrollTop,
       scrollHeight: element.scrollHeight,
