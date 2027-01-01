@@ -86,8 +86,8 @@ test('resolveAutoGraphicsPreset adapts cleanly to Software GL, GPU limits, and F
       viewportWidth: 1920,
       viewportHeight: 1080,
     }),
-    'MEDIUM',
-    'AUTO starts at a safe performance level before real FPS telemetry exists'
+    'LOW',
+    'AUTO starts in performance mode until real FPS telemetry exists'
   );
   assert.equal(
     resolveAutoGraphicsPreset({
@@ -96,9 +96,34 @@ test('resolveAutoGraphicsPreset adapts cleanly to Software GL, GPU limits, and F
       devicePixelRatio: 1.5,
       viewportWidth: 1920,
       viewportHeight: 1080,
-      observedFps: 58,
+      observedFps: 60,
     }),
-    'HIGH'
+    'LOW',
+    'AUTO stays in performance mode below the 80 FPS headroom threshold'
+  );
+  assert.equal(
+    resolveAutoGraphicsPreset({
+      isSoftwareGl: false,
+      maxTextureSize: 8192,
+      devicePixelRatio: 1.5,
+      viewportWidth: 1920,
+      viewportHeight: 1080,
+      observedFps: 90,
+    }),
+    'MEDIUM',
+    'AUTO holds a balanced preset around the 90 FPS target'
+  );
+  assert.equal(
+    resolveAutoGraphicsPreset({
+      isSoftwareGl: false,
+      maxTextureSize: 8192,
+      devicePixelRatio: 1.5,
+      viewportWidth: 1920,
+      viewportHeight: 1080,
+      observedFps: 104,
+    }),
+    'HIGH',
+    'AUTO only raises visual quality when measured FPS has clear headroom'
   );
   assert.equal(
     resolveAutoGraphicsPreset({
