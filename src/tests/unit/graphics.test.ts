@@ -85,6 +85,17 @@ test('resolveAutoGraphicsPreset adapts cleanly to Software GL, GPU limits, and F
       devicePixelRatio: 1.5,
       viewportWidth: 1920,
       viewportHeight: 1080,
+    }),
+    'MEDIUM',
+    'AUTO starts at a safe performance level before real FPS telemetry exists'
+  );
+  assert.equal(
+    resolveAutoGraphicsPreset({
+      isSoftwareGl: false,
+      maxTextureSize: 8192,
+      devicePixelRatio: 1.5,
+      viewportWidth: 1920,
+      viewportHeight: 1080,
       observedFps: 58,
     }),
     'HIGH'
