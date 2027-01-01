@@ -353,14 +353,11 @@ export function createTitleHeroScene(): TitleHeroScene {
   root.userData.parts = car.parts;
 
   let animationAccumulator = 0;
-  let latestScroll = 0;
   return {
     root,
     update(elapsedSeconds, deltaSeconds, scrollProgress, pointerX, pointerY) {
       const scroll = THREE.MathUtils.clamp(scrollProgress, 0, 1);
-      latestScroll = scroll;
       const explode = THREE.MathUtils.smoothstep(scroll, 0.12, 0.86);
-      root.position.x += (pointerX * 0.42 - root.position.x * 0.0) * Math.min(1, deltaSeconds * 2.2);
       root.rotation.y = THREE.MathUtils.lerp(-0.025, 0.055, (pointerX + 1) * 0.5);
       root.rotation.x = THREE.MathUtils.lerp(0.018, -0.018, (pointerY + 1) * 0.5);
       actor.root.rotation.y = -0.13 + pointerX * 0.08;
@@ -393,7 +390,7 @@ export function createTitleHeroScene(): TitleHeroScene {
 
       // Keep the hero's centre stable during the disassembly sequence.
       car.root.position.y = 0.02 + explode * 0.08;
-      root.userData.scrollProgress = latestScroll;
+      root.userData.scrollProgress = scroll;
     },
     dispose() {
       disposeHumanRig(actor);
