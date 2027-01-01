@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import type { OsmBuilding } from '../../shared/types/atlas';
+import * as THREE from 'three';
+import type { OsmArea, OsmBuilding, OsmRoad } from '../../shared/types/atlas';
 import { RoadNavigationGraph } from '../../geospatial/roadGraph';
 import { polygonBounds2D, SpatialHashGrid } from '../../geospatial/spatialIndex';
 import { LONDON_CHUNK } from '../../geospatial/worldRegistry';
@@ -15,19 +16,38 @@ import {
   getDrivableRoadEdges,
   getHighwaySpeedLimitMps,
   planVehicleRoadRoute,
+  TRAFFIC_MODELS,
   VehicleTrafficController,
 } from '../../game/vehicle/vehicleNavigation';
+import {
+  createArticulatedVehicleRig,
+  createFarVehicleVisual,
+  disposeFarVehicleVisual,
+  disposeVehicleRig,
+  getVehicleDesignProfile,
+  syncFarVehicleVisual,
+} from '../../game/vehicle/vehicleModels';
 import {
   checkVehicleBuildingCollision,
   resolveSafeVehicleExitPosition,
   stepVehiclePhysics,
 } from '../../game/vehicle/vehiclePhysics';
 import {
+  findNearestRoadSurface,
+  getRoadSurfaceProfile,
+  getSurfaceParticleStrength,
+  isPointInWaterArea,
+  isVehicleFootprintInWater,
+  normalizeRoadSurface,
+  VehicleWorldSpatialIndex,
+} from '../../game/vehicle/roadSurface';
+import {
   VEHICLE_PAINT_OPTIONS,
   VEHICLE_TRIM_FINISHES,
   VEHICLE_WHEEL_FINISHES,
   createDefaultCustomization,
   createDefaultPhysicsConfig,
+  createDefaultPhysicsConfigForModel,
 } from '../../game/vehicle/vehicleTypes';
 
 function buildGrid(buildings: OsmBuilding[]): SpatialHashGrid<OsmBuilding> {
@@ -87,12 +107,343 @@ test('vehicle types & physics presets provide realistic differentiated specs', (
   assert.equal(goldCab.paintHex, 0xd7a52b);
 });
 
+test('five user reference cars build distinct sculpted 3D bodies instead of box-shaped shells', () => {
+  const manager = new VehicleRegistryManager();
+  const starter = manager.ensurePlayerSedan(LONDON_CHUNK.chunkId, 0, 0, 0);
+  assert.equal(starter.modelId, 'amg-gt-r');
+  assert.equal(starter.displayName, 'AMG GT R');
+
+  const modelIds = [
+    'amg-gt-r',
+    'bmw-m4-competition',
+    'bmw-m4',
+    'bugatti-brouillard',
+    'heritage-silver-gt',
+  ] as const;
+  const expectedProfiles = [
+    ['amg-gt-r', 'amg-vertical', 'swept'],
+    ['bmw-m4-competition', 'bmw-kidney', 'angular'],
+    ['bmw-m4', 'bmw-kidney', 'angular'],
+    ['bugatti-brouillard', 'bugatti-horseshoe', 'slim'],
+    ['heritage-silver-gt', 'heritage-oval', 'round'],
+  ] as const;
+
+  for (let i = 0; i < modelIds.length; i++) {
+    const modelId = modelIds[i];
+    const profile = getVehicleDesignProfile({ modelId, category: 'sedan' });
+    assert.equal(profile.id, expectedProfiles[i][0]);
+    assert.equal(profile.grilleStyle, expectedProfiles[i][1]);
+    assert.equal(profile.headlightStyle, expectedProfiles[i][2]);
+
+    const vehicle = {
+      ...starter,
+      id: `reference-car-${modelId}`,
+      modelId,
+      displayName: profile.id,
+      category: 'sedan' as const,
+      customization: createDefaultCustomization(
+        modelId === 'bugatti-brouillard' ? 'verde-metallic' :
+        modelId === 'heritage-silver-gt' ? 'cold-steel' :
+        modelId === 'amg-gt-r' ? 'graphite' : 'silver'
+      ),
+      physics: createDefaultPhysicsConfigForModel(modelId, 'sedan'),
+    };
+    const rig = createArticulatedVehicleRig(vehicle);
+
+    try {
+      const body = rig.root.getObjectByName('vehicle-body-shell') as THREE.Mesh | undefined;
+      const cabin = rig.root.getObjectByName('vehicle-sculpted-cabin-roof') as THREE.Mesh | undefined;
+      assert.ok(body?.isMesh);
+      assert.ok(cabin?.isMesh);
+      assert.equal(body.geometry.type, 'BufferGeometry', 'main body must use a sculpted loft mesh, not BoxGeometry');
+      assert.equal(cabin.geometry.type, 'BufferGeometry', 'cabin must have a sloped roof/greenhouse mesh');
+      assert.ok(body.geometry.getAttribute('position').count > 80, 'body shell should contain a real profile mesh');
+      assert.ok(rig.root.getObjectByName('vehicle-headlight-left'));
+      assert.ok(rig.root.getObjectByName('vehicle-taillight-left'));
+      assert.ok(rig.root.getObjectByName('rear-carbon-diffuser'));
+      assert.equal(rig.wheels.length, 4);
+      assert.equal(rig.report.wheelCount, 4);
+      assert.equal(rig.root.userData.vehicleStyle, modelId);
+      assert.ok(rig.materials.body.clearcoat >= 0.9, 'paint should use a clear-coated automotive finish');
+      assert.equal(Boolean(rig.spoilerMesh?.visible), profile.defaultWing);
+    } finally {
+      disposeVehicleRig(rig);
+    }
+  }
+
+  const requiredTrafficModels = modelIds.every((modelId) => TRAFFIC_MODELS.some((spec) => spec.modelId === modelId));
+  assert.equal(requiredTrafficModels, true, 'all five user reference cars must be eligible for ambient traffic');
+});
+
+test('far vehicle LOD keeps each reference-car silhouette with a bounded mesh count', () => {
+  const manager = new VehicleRegistryManager();
+  const starter = manager.ensurePlayerSedan(LONDON_CHUNK.chunkId, 0, 0, 0);
+  const modelIds = [
+    'amg-gt-r',
+    'bmw-m4-competition',
+    'bmw-m4',
+    'bugatti-brouillard',
+    'heritage-silver-gt',
+  ] as const;
+
+  for (const modelId of modelIds) {
+    const vehicle = {
+      ...starter,
+      id: `far-reference-${modelId}`,
+      modelId,
+      displayName: modelId,
+      customization: createDefaultCustomization(
+        modelId === 'bugatti-brouillard' ? 'verde-metallic' :
+        modelId === 'heritage-silver-gt' ? 'cold-steel' :
+        modelId === 'amg-gt-r' ? 'graphite' : 'silver'
+      ),
+      physics: createDefaultPhysicsConfigForModel(modelId, 'sedan'),
+      lighting: {
+        ...starter.lighting,
+        headlights: true,
+        tailLights: true,
+      },
+    };
+    const proxy = createFarVehicleVisual(vehicle);
+    try {
+      assert.equal(proxy.userData.vehicleStyle, modelId);
+      const renderMeshes: THREE.Mesh[] = [];
+      proxy.traverse((object) => {
+        if ((object as THREE.Mesh).isMesh) renderMeshes.push(object as THREE.Mesh);
+      });
+      assert.ok(renderMeshes.length <= 7, `${modelId} far LOD must use no more than seven mesh draw calls`);
+      assert.ok(proxy.children.some((object) => object instanceof THREE.InstancedMesh), 'wheels and lamps should be instanced batches');
+      assert.ok(proxy.getObjectByName('far-body-silhouette'));
+      assert.ok(proxy.getObjectByName('far-cabin-greenhouse'));
+
+      syncFarVehicleVisual(proxy, { ...vehicle, x: 41, y: 0.2, z: -27, yaw: 1.1 });
+      assert.equal(proxy.position.x, 41);
+      assert.equal(proxy.position.y, 0.2);
+      assert.equal(proxy.position.z, -27);
+      assert.ok(Math.abs(proxy.rotation.y - 1.1) < 0.0001);
+      const headlightMaterial = proxy.userData.headlightMaterial as THREE.MeshStandardMaterial;
+      assert.ok(headlightMaterial.emissiveIntensity > 1);
+    } finally {
+      disposeFarVehicleVisual(proxy);
+    }
+  }
+});
+
+test('reference car physics profiles have model-specific dimensions and performance', () => {
+  const amg = createDefaultPhysicsConfigForModel('amg-gt-r');
+  const m4 = createDefaultPhysicsConfigForModel('bmw-m4');
+  const bugatti = createDefaultPhysicsConfigForModel('bugatti-brouillard');
+  const heritage = createDefaultPhysicsConfigForModel('heritage-silver-gt');
+  assert.ok(amg.maxForwardSpeedMps > m4.maxForwardSpeedMps);
+  assert.ok(bugatti.maxForwardSpeedMps > amg.maxForwardSpeedMps);
+  assert.ok(heritage.maxForwardSpeedMps < m4.maxForwardSpeedMps);
+  assert.notEqual(amg.wheelBaseMeters, m4.wheelBaseMeters);
+  assert.notEqual(bugatti.halfWidthMeters, heritage.halfWidthMeters);
+});
+
+test('OSM road surfaces provide distinct grip, rumble, dust and wet spray profiles', () => {
+  assert.equal(normalizeRoadSurface('asphalt'), 'asphalt');
+  assert.equal(normalizeRoadSurface('paving_stones'), 'paving-stones');
+  assert.equal(normalizeRoadSurface('sett'), 'cobblestone');
+  assert.equal(normalizeRoadSurface('fine_gravel'), 'gravel');
+  assert.equal(normalizeRoadSurface('mud'), 'mud');
+
+  const asphalt = getRoadSurfaceProfile('asphalt');
+  const cobbles = getRoadSurfaceProfile('cobblestone');
+  const gravel = getRoadSurfaceProfile('gravel');
+  const mud = getRoadSurfaceProfile('mud');
+  assert.ok(asphalt.grip > cobbles.grip);
+  assert.ok(cobbles.roughness > asphalt.roughness * 5);
+  assert.ok(gravel.dust > asphalt.dust * 10);
+  assert.ok(mud.grip < gravel.grip);
+  assert.ok(getSurfaceParticleStrength('gravel', 'clear').dust > 0.5);
+  assert.ok(getSurfaceParticleStrength('asphalt', 'rain').spray > 0.2);
+  assert.equal(getSurfaceParticleStrength('gravel', 'rain').dust < 0.05, true);
+
+  const road: OsmRoad = {
+    id: 'road-cobble-test',
+    osmId: 91001,
+    name: null,
+    highway: 'residential',
+    width: 6,
+    surface: 'sett',
+    points: [[-30, 0], [30, 0]],
+    coordinates: [],
+    bridge: false,
+  };
+  const nearest = findNearestRoadSurface(0, 1.4, [road]);
+  assert.ok(nearest);
+  assert.equal(nearest.surface, 'cobblestone');
+  assert.equal(nearest.isBridge, false);
+});
+
+test('vehicle world spatial index limits road and water checks to nearby streamed features', () => {
+  const roads: OsmRoad[] = [];
+  for (let i = 0; i < 180; i++) {
+    const offset = 300 + i * 18;
+    roads.push({
+      id: `far-road-${i}`,
+      osmId: 92000 + i,
+      name: null,
+      highway: 'residential',
+      width: 6,
+      surface: 'gravel',
+      points: [[offset, offset], [offset + 14, offset]],
+      coordinates: [[0, 0], [0.0001, 0]],
+      bridge: false,
+    });
+  }
+  const nearbyRoad: OsmRoad = {
+    id: 'nearby-road',
+    osmId: 91999,
+    name: 'Nearby cobbled street',
+    highway: 'residential',
+    width: 6,
+    surface: 'sett',
+    points: [[-30, 0], [30, 0]],
+    coordinates: [[0, 0], [0.0001, 0]],
+    bridge: false,
+  };
+  roads.push(nearbyRoad);
+  const river: OsmArea = {
+    id: 'nearby-river-indexed',
+    osmId: 93001,
+    name: 'Nearby river',
+    kind: 'river',
+    coordinates: [],
+    points: [[-30, -12], [30, -12]],
+  };
+
+  const index = new VehicleWorldSpatialIndex(24);
+  index.rebuild(roads, [river]);
+  assert.ok(index.indexedRoadSegments >= 181);
+  assert.ok(index.getNearbyRoadCandidateCount(0, 0, 12) < 8, 'nearby query must not return the full 181-road dataset');
+  const nearestSurface = index.findNearestRoadSurface(0, 1);
+  assert.ok(nearestSurface);
+  assert.equal(nearestSurface.surface, 'cobblestone');
+  assert.equal(index.isPointInWater(0, -12), true);
+  assert.equal(index.isPointInWater(0, 0), false);
+  assert.equal(index.isVehicleFootprintInWater(0, -12, 0, 0.9, 2), true);
+
+  const bridge: OsmRoad = {
+    id: 'nearby-bridge',
+    osmId: 93002,
+    name: 'Bridge over water',
+    highway: 'primary',
+    width: 8,
+    surface: 'asphalt',
+    points: [[0, 18], [0, -30]],
+    coordinates: [[0, 0], [0.0002, 0]],
+    bridge: true,
+  };
+  index.rebuild([...roads, bridge], [river]);
+  assert.equal(index.isVehicleFootprintInWater(0, -12, 0, 0.9, 2), false);
+});
+
+test('vehicle footprint collides with mapped river polygons and waterway ribbons but respects holes and bridges', () => {
+  const river: OsmArea = {
+    id: 'river-test',
+    osmId: 91002,
+    name: 'Test river',
+    kind: 'river',
+    coordinates: [],
+    footprint: [[-12, -15], [12, -15], [12, -5], [-12, -5]],
+    points: [[-12, -15], [12, -15], [12, -5], [-12, -5]],
+  };
+  assert.equal(isPointInWaterArea(0, -8, [river]), true);
+  assert.equal(isPointInWaterArea(0, 0, [river]), false);
+  assert.equal(isVehicleFootprintInWater(0, -7, 0, 0.98, 2.32, [river]), true);
+
+  // The Thames collision shape matches the same 94 m centreline mesh seen in London.
+  const thames: OsmArea = {
+    id: 'london-thames-water-collision',
+    osmId: -51000001,
+    name: 'River Thames',
+    kind: 'thames-river',
+    coordinates: [],
+    points: [[-100, 0], [100, 0]],
+  };
+  assert.equal(isPointInWaterArea(0, -30, [thames]), true);
+  assert.equal(isPointInWaterArea(0, -48, [thames]), false);
+  assert.equal(isVehicleFootprintInWater(0, -30, 0, 0.98, 2.32, [thames]), true);
+
+  const riverRibbon: OsmArea = {
+    id: 'river-ribbon-test',
+    osmId: 91003,
+    name: null,
+    kind: 'river',
+    coordinates: [],
+    points: [[-25, -5], [25, -5]],
+  };
+  assert.equal(isPointInWaterArea(0, -10, [riverRibbon]), true);
+  assert.equal(isVehicleFootprintInWater(0, -10, 0, 0.9, 2, [riverRibbon]), true);
+
+  const courtyardWater: OsmArea = {
+    id: 'water-with-island-hole',
+    osmId: 91004,
+    name: null,
+    kind: 'lake',
+    coordinates: [],
+    footprint: [[-12, -12], [12, -12], [12, 12], [-12, 12]],
+    holes: [[[-4, -4], [4, -4], [4, 4], [-4, 4]]],
+  };
+  assert.equal(isPointInWaterArea(0, 0, [courtyardWater]), false);
+  assert.equal(isVehicleFootprintInWater(0, 0, 0, 0.35, 0.7, [courtyardWater]), false);
+
+  const bridge: OsmRoad = {
+    id: 'bridge-test',
+    osmId: 91005,
+    name: 'Mapped bridge',
+    highway: 'primary',
+    width: 7,
+    surface: 'asphalt',
+    points: [[0, 20], [0, -20]],
+    coordinates: [],
+    bridge: true,
+  };
+  assert.equal(isVehicleFootprintInWater(0, -8, 0, 0.98, 2.32, [river], [bridge]), false);
+});
+
+test('player vehicle stops at the mapped river edge instead of driving through water', () => {
+  const manager = new VehicleRegistryManager();
+  const car = manager.ensurePlayerSedan(LONDON_CHUNK.chunkId, 0, 0, 0);
+  manager.enterVehicle(car.id, 'player');
+  const water: OsmArea = {
+    id: 'river-ahead',
+    osmId: 91006,
+    name: null,
+    kind: 'river',
+    coordinates: [],
+    footprint: [[-20, -16], [20, -16], [20, -5], [-20, -5]],
+    points: [[-20, -16], [20, -16], [20, -5], [-20, -5]],
+  };
+  const grid = buildGrid([]);
+  let collidedWater = false;
+  for (let i = 0; i < 90; i++) {
+    const outcome = stepVehiclePhysics(
+      car,
+      { throttle: 1, brake: 0, steer: 0, handbrake: false },
+      grid,
+      [],
+      500,
+      1 / 30,
+      [water],
+      []
+    );
+    collidedWater = collidedWater || outcome.collidedWater;
+  }
+  assert.equal(collidedWater, true);
+  assert.ok(car.z > -5 + car.physics.halfLengthMeters * 0.8, 'the car must stop before its front enters the river');
+  assert.equal(car.speedMps, 0);
+});
+
 test('vehicle registry prevents duplicate spawns, enforces single occupancy, and cleans chunk unload', () => {
   const manager = new VehicleRegistryManager();
   const s1 = manager.ensurePlayerSedan(LONDON_CHUNK.chunkId, 4, 8, 0.2);
   const s2 = manager.ensurePlayerSedan(LONDON_CHUNK.chunkId, 5, 9, 0.2);
   assert.equal(s1, s2);
   assert.equal(manager.size, 1);
+  assert.equal(s1.modelId, 'amg-gt-r');
 
   assert.equal(manager.enterVehicle(PLAYER_PRIMARY_VEHICLE_ID, 'player'), true);
   // Second driver attempt rejected while already occupied

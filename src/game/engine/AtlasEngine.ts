@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { bindMocapClipsToHumanRig, retarget100StyleBvhClip, retarget100StyleWavingClip } from '../animation/mocapPipeline';
 import { CinematicPostProcessing, DynamicReflectionProbe, shouldEnableCinematicPostProcessing } from './CinematicRenderPipeline';
+import { createTitleHeroScene, type TitleHeroScene } from './TitleHeroScene';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { clone as cloneSkinnedScene } from 'three/addons/utils/SkeletonUtils.js';
 import type {
@@ -14,7 +15,9 @@ import type {
   InteractionPrompt,
   NpcLodTier,
   NpcProfile,
+  OsmArea,
   OsmBuilding,
+  OsmRoad,
   RendererCapabilitiesInfo,
   StreamChunkState,
   WeatherMode,
@@ -49,7 +52,7 @@ import { createCityIrradianceVolume, type CityIrradianceVolume } from './ProbeIr
 import { buildBuildingsForChunk, selectNearestBuildingVisualRecords, type BuildingVisualRecord } from '../world/buildingGenerator';
 import { buildStreetEnvironmentForChunk, updateStreetSteam, updateStreetPuddles, updateStreetTrafficSignals, type StreetSteamSystem } from '../world/streetEnvironment';
 import { buildTerrainForChunk } from '../world/terrainGenerator';
-import { advanceGameTimeMinutes, computeAtmosphereState, resolveEffectiveGraphics } from '../world/graphicsConfig';
+import { advanceGameTimeMinutes, computeAtmosphereState, resolveAutoGraphicsPreset, resolveEffectiveGraphics } from '../world/graphicsConfig';
 import { getCityNpcName } from '../world/cityIdentity';
 import { AssetPipeline } from '../assets/assetPipeline';
 import {
@@ -70,11 +73,16 @@ import {
   applyCustomizationToRig,
   type ArticulatedVehicleRig,
   createArticulatedVehicleRig,
+  createFarVehicleVisual,
+  disposeFarVehicleVisual,
   disposeVehicleRig,
   setDriverDoorOpen,
+  syncFarVehicleVisual,
   syncVehicleRigVisuals,
 } from '../vehicle/vehicleModels';
 import { createParkedVehiclesForChunk, VehicleTrafficController } from '../vehicle/vehicleNavigation';
+import { VehicleWorldSpatialIndex } from '../vehicle/roadSurface';
+import { VehicleSurfaceEffects } from '../vehicle/vehicleSurfaceEffects';
 import {
   checkVehicleBuildingCollision,
   stepVehiclePhysics,
@@ -112,7 +120,7 @@ export interface NpcDensityConfig {
 }
 
 const DEFAULT_NPC_DENSITY: NpcDensityConfig = {
-  maxAmbientNpcsPerChunk: 12,
+  maxAmbientNpcsPerChunk: 8,
 };
 
 interface ChunkOwnedOsmIds {
@@ -141,6 +149,7 @@ interface ActiveNpc {
   walkPhase: number;
   visualRoot?: THREE.Group;
   populationVisible?: boolean;
+  animationUpdateAccum?: number;
 }
 
 export interface AtlasEngineCallbacks {
@@ -212,7 +221,6 @@ export class AtlasEngine {
     actions: Map<string, THREE.AnimationAction>;
     activeAction: THREE.AnimationAction | null;
   }>();
-  private highDetailVehicleTemplate: THREE.Object3D | null = null;
   private highDetailLondonBusTemplate: THREE.Object3D | null = null;
   private highDetailBuildingTemplate: THREE.Object3D | null = null;
   private highDetailResidentialTemplate: THREE.Object3D | null = null;
@@ -258,6 +266,15 @@ export class AtlasEngine {
     entries: Array<{ record: BuildingVisualRecord; visual: THREE.Group | null }>;
   }> = [];
   private buildingLodAccum = 0;
+  private npcSimulationAccum = 0;
+  private trafficSimulationAccum = 0;
+  private streetSignalAccum = 0;
+  private steamUpdateAccum = 0;
+  private vehicleEffectsAccum = 0;
+  private weatherUpdateAccum = 0;
+  private interactionRefreshAccum = 0;
+  private atmosphereUpdateAccum = 0;
+  private currentEffectiveGraphicsPreset: Exclude<GraphicsPreset, 'AUTO'> = 'LOW';
   private farVehicleVisuals = new Map<string, THREE.Group>();
   private skyDome: SkyDomeController;
   private londonEnvironment: LondonEnvironmentController | null = null;
@@ -293,8 +310,9 @@ export class AtlasEngine {
   private playerRig: ArticulatedHuman;
   private vehicleLayerGroup = new THREE.Group();
   private vehicleRegistry = new VehicleRegistryManager();
-  private trafficController = new VehicleTrafficController(32);
+  private trafficController = new VehicleTrafficController(14);
   private vehicleRigs = new Map<string, ArticulatedVehicleRig>();
+  private vehicleSurfaceEffects: VehicleSurfaceEffects | null = null;
   private indicatorBlinkAccum = 0;
   private dialogueCameraElapsed = 0;
   private dialogueSpeechUntilSec = 0;
@@ -306,6 +324,9 @@ export class AtlasEngine {
   private dialogueSpeechBoundaryIndex = 0;
   private dialogueSpeechBoundaryAtSec = 0;
   private playerGestureUntilSec = 0;
+  private readonly playerDebugEnabled = typeof window !== 'undefined' &&
+    new URLSearchParams(window.location.search).get('debugPlayer') === '1';
+  private playerDebugRefreshAccum = 0;
   private playerLocomotionTransitionUntilSec = 0;
   private vehicleDoorInteraction: { vehicleId: string; elapsed: number; entered: boolean } | null = null;
   private smokeSourceAccum = 0;
@@ -321,6 +342,12 @@ export class AtlasEngine {
   private loadedChunkGroups = new Map<string, THREE.Group>();
   private streamedBuildingsByChunk = new Map<string, OsmBuilding[]>();
   private streamedRoadsByChunk = new Map<string, WorldChunkData['roads']>();
+  private streamedWaterAreasByChunk = new Map<string, OsmArea[]>();
+  private londonCollisionWaterAreas: OsmArea[] = [];
+  private streamedSurfaceRoads: OsmRoad[] = [];
+  private streamedSurfaceWaterAreas: OsmArea[] = [];
+  private vehicleWorldIndex = new VehicleWorldSpatialIndex(32);
+  private roadSurfaceRefreshAccum = 0;
   private ownedOsmIdsByChunk = new Map<string, ChunkOwnedOsmIds>();
   private renderedBuildingOsmIds = new Set<number>();
   private renderedRoadOsmIds = new Set<number>();
@@ -365,6 +392,9 @@ export class AtlasEngine {
   private camPos = new THREE.Vector3(0, 6, 12);
   private camLook = new THREE.Vector3(0, 1.5, 0);
   private mode: 'title' | 'playing' | 'paused' = 'title';
+  private titleHeroScene: TitleHeroScene;
+  private titleMenuProgress = 0;
+  private readonly titlePointer = new THREE.Vector2();
   private settings: GameSettings;
   private npcProfiles: NpcProfile[];
 
@@ -452,7 +482,7 @@ export class AtlasEngine {
     );
 
     this.renderer = new THREE.WebGLRenderer({
-      antialias: !this.isSoftwareGl,
+      antialias: !this.isSoftwareGl && initialSettings.graphicsPreset !== 'AUTO' && initialSettings.graphicsPreset !== 'LOW' && initialSettings.graphicsPreset !== 'MEDIUM',
       powerPreference: 'high-performance',
     });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -479,6 +509,11 @@ export class AtlasEngine {
     this.fog = new THREE.FogExp2(0x161b24, 0.0065);
     this.scene.fog = this.fog;
     this.scene.background = new THREE.Color(0x161b24);
+
+    // The title-stage spy and grand tourer share the existing WebGL scene and
+    // PMREM environment; no second renderer or duplicate GPU context is created.
+    this.titleHeroScene = createTitleHeroScene();
+    this.scene.add(this.titleHeroScene.root);
 
     // Mandatory studio environment map for metallic/glass PBR fidelity (tracked for disposal)
     const pmrem = new THREE.PMREMGenerator(this.renderer);
@@ -578,6 +613,8 @@ export class AtlasEngine {
 
     this.scene.add(this.exteriorGroup);
     this.scene.add(this.vehicleLayerGroup);
+    this.vehicleSurfaceEffects = new VehicleSurfaceEffects();
+    this.scene.add(this.vehicleSurfaceEffects.points);
     this.scene.add(this.interiorGroup);
     this.interiorGroup.visible = false;
 
@@ -607,6 +644,8 @@ export class AtlasEngine {
 
     this.buildRainSystem();
     this.loadChunk(initialChunk);
+    this.titleHeroScene.root.position.set(this.player.x + 6.5, 0, this.player.z - 1.1);
+    this.titleHeroScene.root.visible = true;
     this.applyGraphicsSettings(initialSettings);
     this.updateAtmosphere(initialSettings.gameTimeMinutes, initialSettings.weather);
 
@@ -884,6 +923,15 @@ export class AtlasEngine {
     return this.roadGraph;
   }
 
+  private rebuildVehicleSurfaceMap(): void {
+    this.streamedSurfaceRoads = Array.from(this.streamedRoadsByChunk.values()).flat();
+    this.streamedSurfaceWaterAreas = [
+      ...Array.from(this.streamedWaterAreasByChunk.values()).flat(),
+      ...this.londonCollisionWaterAreas,
+    ];
+    this.vehicleWorldIndex.rebuild(this.streamedSurfaceRoads, this.streamedSurfaceWaterAreas);
+  }
+
   private rebuildStreamedBuildingPool(): void {
     const merged: OsmBuilding[] = [];
     this.buildingGrid.clear();
@@ -926,6 +974,8 @@ export class AtlasEngine {
     this.loadedChunkIds.delete(chunkId);
     this.streamedBuildingsByChunk.delete(chunkId);
     this.streamedRoadsByChunk.delete(chunkId);
+    this.streamedWaterAreasByChunk.delete(chunkId);
+    this.rebuildVehicleSurfaceMap();
     this.roadGraph.removeChunk(chunkId);
     this.npcDestinationRegistry.removeChunk(chunkId);
     const removedVehicleIds = this.vehicleRegistry.unloadChunkVehicles(chunkId);
@@ -939,6 +989,7 @@ export class AtlasEngine {
       const farVisual = this.farVehicleVisuals.get(vid);
       if (farVisual) {
         this.vehicleLayerGroup.remove(farVisual);
+        disposeFarVehicleVisual(farVisual);
         this.farVehicleVisuals.delete(vid);
       }
     }
@@ -1008,6 +1059,8 @@ export class AtlasEngine {
     this.streamManager.markLoaded(chunk.chunkId, false);
     this.streamedBuildingsByChunk.set(chunk.chunkId, bDedup.unique);
     this.streamedRoadsByChunk.set(chunk.chunkId, rDedup.unique);
+    this.streamedWaterAreasByChunk.set(chunk.chunkId, wDedup.unique);
+    this.rebuildVehicleSurfaceMap();
     this.roadGraph.addRoads(rDedup.unique, chunk.chunkId);
     this.npcDestinationRegistry.registerChunk({
       ...chunk,
@@ -1052,7 +1105,7 @@ export class AtlasEngine {
         roads,
         buildings,
         this.materials.grass,
-        36
+        144
       );
       if (terrainResult) {
         targetGroup.add(terrainResult.group);
@@ -1203,6 +1256,7 @@ export class AtlasEngine {
     this.worldOrigin = { lat: chunk.origin.lat, lon: chunk.origin.lon };
     this.londonEnvironment?.dispose();
     this.londonEnvironment = null;
+    this.londonCollisionWaterAreas = [];
     this.disposeGroupChildren(this.exteriorGroup);
     this.streetVisualBatches = [];
     this.pedestrianObstacleGrid.clear();
@@ -1218,6 +1272,11 @@ export class AtlasEngine {
     this.loadedChunkGroups.clear();
     this.streamedBuildingsByChunk.clear();
     this.streamedRoadsByChunk.clear();
+    this.streamedWaterAreasByChunk.clear();
+    this.streamedSurfaceRoads = [];
+    this.streamedSurfaceWaterAreas = [];
+    this.vehicleWorldIndex.rebuild([], []);
+    this.roadSurfaceRefreshAccum = 0;
     this.parkedTrafficRefreshAccum = 0;
     this.ownedOsmIdsByChunk.clear();
     this.renderedBuildingOsmIds.clear();
@@ -1264,6 +1323,7 @@ export class AtlasEngine {
       originLon: this.worldOrigin.lon,
       roads: chunk.roads,
     });
+    this.londonCollisionWaterAreas = this.londonEnvironment?.getCollisionWaterAreas() ?? [];
     if (this.londonEnvironment) {
       this.exteriorGroup.add(this.londonEnvironment.group);
       if (this.highDetailLondonBusTemplate) {
@@ -1313,6 +1373,8 @@ export class AtlasEngine {
     this.streamManager.markLoaded(chunk.chunkId, true);
     this.streamedBuildingsByChunk.set(chunk.chunkId, bDedup.unique);
     this.streamedRoadsByChunk.set(chunk.chunkId, rDedup.unique);
+    this.streamedWaterAreasByChunk.set(chunk.chunkId, wDedup.unique);
+    this.rebuildVehicleSurfaceMap();
     this.roadGraph.addRoads(rDedup.unique, chunk.chunkId);
     this.npcDestinationRegistry.clear();
     this.npcDestinationRegistry.registerChunk(chunk);
@@ -1345,9 +1407,16 @@ export class AtlasEngine {
     // Place primary player sedan nearby on clear open street edge (off buildings)
     const carCandX = spawn.x - Math.cos(spawn.yaw) * 3.0 - Math.sin(spawn.yaw) * 4.5;
     const carCandZ = spawn.z + Math.sin(spawn.yaw) * 3.0 - Math.cos(spawn.yaw) * 4.5;
-    const carBlocked = checkVehicleBuildingCollision(carCandX, carCandZ, spawn.yaw, 0.98, 2.32, this.buildingGrid);
-    const carX = carBlocked ? spawn.x + 3.2 : carCandX;
-    const carZ = carBlocked ? spawn.z - 4.2 : carCandZ;
+    const candidateBlocked =
+      Boolean(checkVehicleBuildingCollision(carCandX, carCandZ, spawn.yaw, 0.98, 2.32, this.buildingGrid)) ||
+      this.vehicleWorldIndex.isVehicleFootprintInWater(carCandX, carCandZ, spawn.yaw, 0.98, 2.32);
+    const fallbackCarX = spawn.x + 3.2;
+    const fallbackCarZ = spawn.z - 4.2;
+    const fallbackBlocked =
+      Boolean(checkVehicleBuildingCollision(fallbackCarX, fallbackCarZ, spawn.yaw, 0.98, 2.32, this.buildingGrid)) ||
+      this.vehicleWorldIndex.isVehicleFootprintInWater(fallbackCarX, fallbackCarZ, spawn.yaw, 0.98, 2.32);
+    const carX = !candidateBlocked ? carCandX : !fallbackBlocked ? fallbackCarX : spawn.x;
+    const carZ = !candidateBlocked ? carCandZ : !fallbackBlocked ? fallbackCarZ : spawn.z;
     const headlightsNeeded =
       this.settings.gameTimeMinutes >= 1020 ||
       this.settings.gameTimeMinutes < 390 ||
@@ -1367,8 +1436,13 @@ export class AtlasEngine {
     this.refreshParkedTraffic();
 
     // Denser AI traffic follows connected OSM drivable roads; avoid exact overlaps with parked vehicles.
+    const liveTrafficChunk: WorldChunkData = {
+      ...chunk,
+      roads: this.streamedSurfaceRoads,
+      waterAreas: this.streamedSurfaceWaterAreas,
+    };
     const trafficCars = this.trafficController.createTrafficVehiclesForChunk(
-      chunk,
+      liveTrafficChunk,
       this.roadGraph,
       this.buildingGrid,
       spawn.x,
@@ -1379,7 +1453,7 @@ export class AtlasEngine {
     );
     for (const tv of trafficCars) {
       this.vehicleRegistry.registerVehicle(tv);
-      this.ensureVehicleRig(tv);
+      // Avoid constructing full-detail rigs for traffic that begins outside the near bubble.
     }
 
     // Spawn living NPCs along real OSM streets & story profiles
@@ -1391,8 +1465,8 @@ export class AtlasEngine {
     this.irradianceVolume = createCityIrradianceVolume(this.scene, chunk);
 
     // Snap camera immediately behind spawn
-    this.camPos.set(spawn.x + Math.sin(spawn.yaw) * 6.5, 3.2, spawn.z + Math.cos(spawn.yaw) * 6.5);
-    this.camLook.set(spawn.x - Math.sin(spawn.yaw) * 10, 1.8, spawn.z - Math.cos(spawn.yaw) * 10);
+    this.camPos.set(spawn.x + Math.sin(spawn.yaw) * 3.9, 2.05, spawn.z + Math.cos(spawn.yaw) * 3.9);
+    this.camLook.set(spawn.x - Math.sin(spawn.yaw) * 0.85, 1.32, spawn.z - Math.cos(spawn.yaw) * 0.85);
 
     this.callbacks.onChunkChanged(chunk);
     this.emitHudSnapshot();
@@ -2641,8 +2715,13 @@ export class AtlasEngine {
     this.interiorLightB.intensity = 0;
   }
 
+  public setTitleMenuProgress(progress: number): void {
+    this.titleMenuProgress = THREE.MathUtils.clamp(Number.isFinite(progress) ? progress : 0, 0, 1);
+  }
+
   public setMode(mode: 'title' | 'playing' | 'paused'): void {
     this.mode = mode;
+    this.titleHeroScene.root.visible = mode === 'title';
     this.input.setActive(mode === 'playing');
     if (mode !== 'playing') {
       this.audio.updateVehicleAudio(false, 0, 0, false);
@@ -2908,7 +2987,6 @@ export class AtlasEngine {
     // passed a full-body mesh/rig audit and previously replaced complete NPC rigs at FAR LOD.
     // Keep the same complete, tested procedural humanoid rig visible at every distance.
     const assetIds = [
-      'vehicle-realistic-modern-sedan',
       'vehicle-london-double-decker',
       'building-realistic-city',
       'building-victorian-townhouse',
@@ -2977,8 +3055,6 @@ export class AtlasEngine {
       if (result.id.startsWith('character-')) {
         this.highDetailCharacterTemplates.push(result.object);
         this.highDetailCharacterAnimationClips.push(result.animations ?? []);
-      } else if (result.id === 'vehicle-realistic-modern-sedan') {
-        this.highDetailVehicleTemplate = result.object;
       } else if (result.id === 'vehicle-london-double-decker' && result.source === 'gltf') {
         this.highDetailLondonBusTemplate = result.object;
       } else if (result.id === 'building-realistic-city') {
@@ -3652,15 +3728,10 @@ export class AtlasEngine {
     this.interiorGroup.add(visual);
   }
 
-  private ensureFarVehicleVisual(vehicle: VehicleEntityState): THREE.Group | null {
-    if (vehicle.occupancy !== 'npc' || !this.highDetailVehicleTemplate) return null;
+  private ensureFarVehicleVisual(vehicle: VehicleEntityState): THREE.Group {
     const existing = this.farVehicleVisuals.get(vehicle.id);
     if (existing) return existing;
-
-    const visual = this.createNormalizedAssetVisual(this.highDetailVehicleTemplate, 4.45, true);
-    if (visual.children.length === 0) return null;
-    visual.name = `vehicle-high-detail-lod-${vehicle.id}`;
-    visual.visible = false;
+    const visual = createFarVehicleVisual(vehicle);
     this.farVehicleVisuals.set(vehicle.id, visual);
     this.vehicleLayerGroup.add(visual);
     return visual;
@@ -3669,8 +3740,8 @@ export class AtlasEngine {
   private refreshParkedTraffic(): void {
     if (this.activeInterior || this.disposed) return;
 
-    const parkingRadius = 220;
-    const retentionRadius = parkingRadius + 55;
+    const parkingRadius = 165;
+    const retentionRadius = parkingRadius + 35;
     const allVehicles = this.vehicleRegistry.getAllVehicles();
 
     // Remove cars that have fallen well outside the moving local population bubble.
@@ -3686,6 +3757,7 @@ export class AtlasEngine {
       const farVisual = this.farVehicleVisuals.get(vehicle.id);
       if (farVisual) {
         this.vehicleLayerGroup.remove(farVisual);
+        disposeFarVehicleVisual(farVisual);
         this.farVehicleVisuals.delete(vehicle.id);
       }
       this.vehicleRegistry.removeVehicle(vehicle.id);
@@ -3693,7 +3765,7 @@ export class AtlasEngine {
 
     const currentVehicles = this.vehicleRegistry.getAllVehicles();
     const parkedCount = currentVehicles.filter((vehicle) => vehicle.id.startsWith('parked_')).length;
-    const remainingBudget = Math.max(0, 84 - parkedCount);
+    const remainingBudget = Math.max(0, 26 - parkedCount);
     if (remainingBudget === 0 || this.streamedRoadsByChunk.size === 0) return;
 
     // All stored adjacent roads have already been reprojected to the active world origin.
@@ -3709,6 +3781,7 @@ export class AtlasEngine {
     const trafficChunk: WorldChunkData = {
       ...this.activeChunk,
       roads: loadedRoads,
+      waterAreas: this.streamedSurfaceWaterAreas,
     };
     const parkedCars = createParkedVehiclesForChunk(
       trafficChunk,
@@ -3723,7 +3796,7 @@ export class AtlasEngine {
     );
     for (const parkedCar of parkedCars) {
       this.vehicleRegistry.registerVehicle(parkedCar);
-      this.ensureVehicleRig(parkedCar);
+      // Visuals are created lazily from the current distance LOD in the frame loop.
     }
   }
 
@@ -3744,6 +3817,7 @@ export class AtlasEngine {
     this.vehicleRigs.clear();
     for (const visual of this.farVehicleVisuals.values()) {
       this.vehicleLayerGroup.remove(visual);
+      disposeFarVehicleVisual(visual);
     }
     this.farVehicleVisuals.clear();
   }
@@ -3959,6 +4033,7 @@ export class AtlasEngine {
       this.capabilities.maxAnisotropy || 1
     );
 
+    this.currentEffectiveGraphicsPreset = resolved.effectivePreset;
     this.materials.setAnisotropy(resolved.anisotropyTarget);
     this.renderer.toneMappingExposure = resolved.exposure;
     this.postProcessing?.setQuality(resolved.effectivePreset);
@@ -4146,20 +4221,21 @@ export class AtlasEngine {
       this.updateAtmosphere(state.gameTimeMinutes, state.weather);
     }
     this.camPos.set(
-      this.player.x + Math.sin(this.player.yaw) * 5.6,
-      this.player.y + 2.35 + Math.sin(this.player.pitch) * 1.4,
-      this.player.z + Math.cos(this.player.yaw) * 5.6
+      this.player.x + Math.sin(this.player.yaw) * 3.9,
+      this.player.y + 2.05 + Math.sin(this.player.pitch) * 0.9,
+      this.player.z + Math.cos(this.player.yaw) * 3.9
     );
     this.camLook.set(
-      this.player.x - Math.sin(this.player.yaw) * 2.5,
-      this.player.y + 1.55,
-      this.player.z - Math.cos(this.player.yaw) * 2.5
+      this.player.x - Math.sin(this.player.yaw) * 0.85,
+      this.player.y + 1.32,
+      this.player.z - Math.cos(this.player.yaw) * 0.85
     );
     this.emitHudSnapshot();
   }
 
   private bindEvents(): void {
     window.addEventListener('resize', this.handleResize, { passive: true });
+    window.addEventListener('pointermove', this.handleTitlePointerMove, { passive: true });
     if (typeof ResizeObserver !== 'undefined') {
       this.resizeObserver = new ResizeObserver(() => this.handleResize());
       this.resizeObserver.observe(this.container);
@@ -4168,6 +4244,17 @@ export class AtlasEngine {
     canvas.addEventListener('webglcontextlost', this.handleContextLost);
     canvas.addEventListener('webglcontextrestored', this.handleContextRestored);
   }
+
+  private handleTitlePointerMove = (event: PointerEvent): void => {
+    if (this.mode !== 'title') return;
+    const rect = this.container.getBoundingClientRect();
+    const width = Math.max(1, rect.width);
+    const height = Math.max(1, rect.height);
+    this.titlePointer.set(
+      THREE.MathUtils.clamp(((event.clientX - rect.left) / width) * 2 - 1, -1, 1),
+      THREE.MathUtils.clamp(1 - ((event.clientY - rect.top) / height) * 2, -1, 1)
+    );
+  };
 
   private handleResize = (): void => {
     if (this.disposed) return;
@@ -4258,38 +4345,51 @@ export class AtlasEngine {
       }
       this.settings.gameTimeMinutes = nextTime;
       if (!this.activeInterior) {
-        this.updateAtmosphere(nextTime, this.settings.weather);
+        // Atmosphere application traverses streamed puddles and updates shared
+        // materials/lights. The game clock advances slowly, so 4 Hz is visually
+        // smooth and avoids doing scene-wide work on every render frame.
+        this.atmosphereUpdateAccum += dt;
+        if (this.atmosphereUpdateAccum >= 0.25) {
+          this.atmosphereUpdateAccum %= 0.25;
+          this.updateAtmosphere(nextTime, this.settings.weather);
+        }
       }
     }
 
-    // Animate rain streaks & drifting mist around player
-    if (this.rainLines && this.rainLines.visible && this.rainVelocities) {
-      const attr = this.rainLines.geometry.attributes.position as THREE.BufferAttribute;
-      for (let i = 0; i < this.rainVelocities.length; i++) {
-        const o = i * 2;
-        const dy = this.rainVelocities[i] * dt;
-        const streakLen = attr.getY(o) - attr.getY(o + 1);
-        let yTop = attr.getY(o) - dy;
-        let xTop = attr.getX(o) - dy * 0.12;
-        if (yTop < 0) {
-          yTop = 26;
-          xTop = (Math.random() - 0.5) * 76;
+    // Particle buffers do not need to be rewritten at the full render rate.
+    // 60 Hz keeps rain/mist fluid while leaving CPU time for 90 Hz rendering.
+    this.weatherUpdateAccum += dt;
+    if (this.weatherUpdateAccum >= 1 / 60) {
+      const weatherDt = Math.min(0.1, this.weatherUpdateAccum);
+      this.weatherUpdateAccum %= 1 / 60;
+      if (this.rainLines && this.rainLines.visible && this.rainVelocities) {
+        const attr = this.rainLines.geometry.attributes.position as THREE.BufferAttribute;
+        for (let i = 0; i < this.rainVelocities.length; i++) {
+          const o = i * 2;
+          const dy = this.rainVelocities[i] * weatherDt;
+          const streakLen = attr.getY(o) - attr.getY(o + 1);
+          let yTop = attr.getY(o) - dy;
+          let xTop = attr.getX(o) - dy * 0.12;
+          if (yTop < 0) {
+            yTop = 26;
+            xTop = (Math.random() - 0.5) * 76;
+          }
+          attr.setXY(o, xTop, yTop);
+          attr.setXY(o + 1, xTop - 0.14, yTop - streakLen);
         }
-        attr.setXY(o, xTop, yTop);
-        attr.setXY(o + 1, xTop - 0.14, yTop - streakLen);
+        attr.needsUpdate = true;
+        this.rainLines.position.set(this.player.x, 0, this.player.z);
       }
-      attr.needsUpdate = true;
-      this.rainLines.position.set(this.player.x, 0, this.player.z);
-    }
-    if (this.weatherPoints && this.weatherPoints.visible) {
-      const attr = this.weatherPoints.geometry.attributes.position as THREE.BufferAttribute;
-      for (let i = 0; i < attr.count; i++) {
-        let py = attr.getY(i) - 1.1 * dt;
-        if (py < 0) py = 12;
-        attr.setY(i, py);
+      if (this.weatherPoints && this.weatherPoints.visible) {
+        const attr = this.weatherPoints.geometry.attributes.position as THREE.BufferAttribute;
+        for (let i = 0; i < attr.count; i++) {
+          let py = attr.getY(i) - 1.1 * weatherDt;
+          if (py < 0) py = 12;
+          attr.setY(i, py);
+        }
+        attr.needsUpdate = true;
+        this.weatherPoints.position.set(this.player.x, 0, this.player.z);
       }
-      attr.needsUpdate = true;
-      this.weatherPoints.position.set(this.player.x, 0, this.player.z);
     }
 
     if (this.activeInterior) updateInteriorElevators(this.interiorGroup, dt);
@@ -4305,13 +4405,22 @@ export class AtlasEngine {
       hourForSteam >= 1260;
     const steamIntensity =
       !this.activeInterior && this.settings.weatherEffectsEnabled && coldStreetAtmosphere ? 0.9 : 0;
+    this.streetSignalAccum += dt;
+    const updateSignals = this.streetSignalAccum >= 0.1;
+    if (updateSignals) this.streetSignalAccum = 0;
+    this.steamUpdateAccum += dt;
+    const updateSteam = this.steamUpdateAccum >= 1 / 30;
+    const steamDt = updateSteam ? Math.min(0.1, this.steamUpdateAccum) : 0;
+    if (updateSteam) this.steamUpdateAccum = 0;
     for (const batch of this.streetVisualBatches) {
       if (!batch.chunkGroup.parent) {
         if (batch.steam) batch.steam.points.visible = false;
         continue;
       }
-      updateStreetTrafficSignals(batch.streetGroup, this.elapsedSec);
-      if (batch.steam) updateStreetSteam(batch.steam, dt, steamIntensity);
+      // Signal meshes are nested deeply; 10 Hz is visually sufficient and
+      // avoids traversing every street object on every rendered frame.
+      if (updateSignals) updateStreetTrafficSignals(batch.streetGroup, this.elapsedSec);
+      if (batch.steam && updateSteam) updateStreetSteam(batch.steam, steamDt, steamIntensity);
     }
 
     this.smokeSourceAccum += dt;
@@ -4335,8 +4444,12 @@ export class AtlasEngine {
 
     // Living-city NPC AI simulation + 3-tier LOD + smooth animation blending
     if (!this.activeInterior) {
-      this.npcSim.step({
-        dt,
+      this.npcSimulationAccum += dt;
+      if (this.npcSimulationAccum >= 1 / 30) {
+        const npcStepDt = Math.min(0.1, this.npcSimulationAccum);
+        this.npcSimulationAccum = 0;
+        this.npcSim.step({
+        dt: npcStepDt,
         gameTimeMinutes: this.settings.gameTimeMinutes,
         weather: this.settings.weather,
         playerX: this.player.x,
@@ -4356,7 +4469,8 @@ export class AtlasEngine {
         eventBus: this.npcEventBus,
         memoryStore: this.npcMemoryStore,
         maxPathfindsPerTick: 2,
-      });
+        });
+      }
 
       this.npcPopCheckAccum += dt;
       if (this.npcPopCheckAccum >= 3.0) {
@@ -4394,7 +4508,12 @@ export class AtlasEngine {
               entity.animation === 'sit' ? 'sit' :
               entity.animation === 'greet' ? 'greet' :
               entity.animation === 'converse' ? 'talk' : 'idle';
-            this.updateFarCharacterAnimation(npc.id, importedState, dt);
+            npc.animationUpdateAccum = (npc.animationUpdateAccum ?? 0) + dt;
+            if (npc.animationUpdateAccum >= 1 / 20) {
+              const animationDt = Math.min(0.1, npc.animationUpdateAccum);
+              npc.animationUpdateAccum = 0;
+              this.updateFarCharacterAnimation(npc.id, importedState, animationDt);
+            }
             continue;
           }
 
@@ -4405,6 +4524,11 @@ export class AtlasEngine {
           );
           npc.rig.root.rotation.y = npc.yaw;
 
+          npc.animationUpdateAccum = (npc.animationUpdateAccum ?? 0) + dt;
+          const animationInterval = entity.lod === 'NEAR' ? 1 / 45 : 1 / 30;
+          if (npc.animationUpdateAccum < animationInterval) continue;
+          const animationDt = Math.min(0.1, npc.animationUpdateAccum);
+          npc.animationUpdateAccum = 0;
           const animationState: HumanAnimationState =
             entity.animation === 'run' ? 'run' :
             entity.animation === 'walk' || entity.animation === 'turn' ? 'walk' :
@@ -4423,8 +4547,13 @@ export class AtlasEngine {
             (entity.animation === 'converse' && Math.sin(this.elapsedSec * 4 + npc.walkPhase) > 0.15);
           updateHumanRigAnimation(npc.rig, {
             state: entity.lod === 'FAR' ? 'idle' : animationState,
+            playbackRate: animationState === 'run'
+              ? THREE.MathUtils.clamp(entity.speed / 4.2, 0.82, 1.3)
+              : animationState === 'walk'
+                ? THREE.MathUtils.clamp(entity.speed / 1.45, 0.82, 1.3)
+                : 1,
             time: this.elapsedSec + npc.rig.blinkOffset,
-            deltaSeconds: dt,
+            deltaSeconds: animationDt,
             talkIntensity: isSpeaking ? 0.55 : 0,
             viseme: this.dialogueSpeechNpcId === npc.id ? this.getDialogueViseme() : 'rest',
             gazeYaw,
@@ -4437,7 +4566,11 @@ export class AtlasEngine {
         }
       }
 
-      // Interior fallback breathing / pose
+      // Interior fallback breathing / pose is also updated at 30 Hz.
+      npc.animationUpdateAccum = (npc.animationUpdateAccum ?? 0) + dt;
+      if (npc.animationUpdateAccum < 1 / 30) continue;
+      const animationDt = Math.min(0.1, npc.animationUpdateAccum);
+      npc.animationUpdateAccum = 0;
       const block = npc.profileId
         ? resolveScheduleBlock(this.getNpcScheduleBlocks(npc.profileId, this.activeChunk.chunkId), this.settings.gameTimeMinutes)
         : null;
@@ -4447,7 +4580,7 @@ export class AtlasEngine {
       updateHumanRigAnimation(npc.rig, {
         state: npc.pose === 'sit' ? 'sit' : 'idle',
         time: this.elapsedSec + npc.rig.blinkOffset,
-        deltaSeconds: dt,
+        deltaSeconds: animationDt,
         talkIntensity: isSpeaking ? 0.55 : 0,
         viseme: this.dialogueSpeechNpcId === npc.id ? this.getDialogueViseme() : 'rest',
         gazeYaw: this.activeDialogueNpcId === npc.id ? -npc.yaw : 0,
@@ -4456,16 +4589,29 @@ export class AtlasEngine {
     }
 
     if (this.mode === 'title') {
-      // Smooth cinematic flyover tour over Whitehall / Royal Mile
-      this.titleTourTime += dt * 0.14;
-      const radius = 34;
-      const angle = this.titleTourTime;
-      this.camera.position.set(
-        this.player.x + Math.sin(angle) * radius,
-        14 + Math.sin(angle * 0.7) * 3,
-        this.player.z + Math.cos(angle) * radius
+      // An editorial three-quarter composition keeps the 3D spy and grand
+      // tourer on the right while the HTML menu owns the left negative space.
+      // Pointer movement adds a restrained camera parallax; page scroll drives
+      // the same car's exploded-view animation through setTitleMenuProgress().
+      this.titleHeroScene.update(
+        this.elapsedSec,
+        dt,
+        this.titleMenuProgress,
+        this.titlePointer.x,
+        this.titlePointer.y
       );
-      this.camera.lookAt(this.player.x, 6.5, this.player.z);
+      const narrow = this.container.clientWidth < 760;
+      const cameraX = narrow ? 7.0 : 7.65;
+      this.camera.position.set(
+        this.player.x + cameraX + this.titlePointer.x * 0.42,
+        (narrow ? 5.85 : 6.15) - this.titlePointer.y * 0.2,
+        this.player.z + (narrow ? 16.2 : 14.6)
+      );
+      this.camera.lookAt(
+        this.player.x + (narrow ? 6.35 : 6.55) + this.titlePointer.x * 0.2,
+        1.15 - this.titlePointer.y * 0.07,
+        this.player.z - 1.15
+      );
       return;
     }
 
@@ -4486,9 +4632,32 @@ export class AtlasEngine {
     const bound = this.loadedChunkIds.size > 1 ? 660 : 280;
     const activeVehicle = this.vehicleRegistry.getActivePlayerVehicle();
 
+    // Resolve the real OSM road beneath each nearby vehicle at a modest cadence,
+    // so tyre grip, suspension rumble, surface sound and dust match the actual road.
+    this.roadSurfaceRefreshAccum += dt;
+    if (this.roadSurfaceRefreshAccum >= 0.42) {
+      this.roadSurfaceRefreshAccum = 0;
+      // Only resolve surfaces for nearby moving traffic. The static road index
+      // limits each query to local segments; parked/far vehicles need no per-frame scan.
+      const vehicles = this.vehicleRegistry.getAllVehicles();
+      const nearbyRadiusSq = 92 * 92;
+      for (const vehicle of vehicles) {
+        if (vehicle.parked || vehicle.lifecycle !== 'ACTIVE') continue;
+        const dx = vehicle.x - this.player.x;
+        const dz = vehicle.z - this.player.z;
+        if (dx * dx + dz * dz > nearbyRadiusSq) continue;
+        const match = this.vehicleWorldIndex.findNearestRoadSurface(vehicle.x, vehicle.z, 12);
+        if (match) vehicle.roadSurface = match.surface;
+      }
+    }
+
     if (!this.activeInterior) {
-      this.trafficController.stepTraffic({
-        dt,
+      this.trafficSimulationAccum += dt;
+      if (this.trafficSimulationAccum >= 1 / 30) {
+        const trafficStepDt = Math.min(0.1, this.trafficSimulationAccum);
+        this.trafficSimulationAccum = 0;
+        this.trafficController.stepTraffic({
+        dt: trafficStepDt,
         gameTimeMinutes: this.settings.gameTimeMinutes,
         weather: this.settings.weather,
         playerX: this.player.x,
@@ -4497,7 +4666,11 @@ export class AtlasEngine {
         allVehicles: this.vehicleRegistry.getAllVehicles(),
         roadGraph: this.roadGraph,
         buildingGrid: this.buildingGrid,
-      });
+        waterAreas: this.streamedSurfaceWaterAreas,
+        roads: this.streamedSurfaceRoads,
+        worldIndex: this.vehicleWorldIndex,
+        });
+      }
     }
     if (!this.activeInterior) {
       this.parkedTrafficRefreshAccum += dt;
@@ -4522,7 +4695,10 @@ export class AtlasEngine {
         this.buildingGrid,
         this.vehicleRegistry.getAllVehicles(),
         bound,
-        dt
+        dt,
+        this.streamedSurfaceWaterAreas,
+        this.streamedSurfaceRoads,
+        this.vehicleWorldIndex
       );
       this.player.x = activeVehicle.x;
       this.player.y = 0;
@@ -4531,11 +4707,15 @@ export class AtlasEngine {
       this.player.vz = -Math.cos(activeVehicle.yaw) * activeVehicle.speedMps;
       this.player.yaw = activeVehicle.yaw;
       this.audio.updateVehicleAudio(true, activeVehicle.speedMps, throttle, stepRes.brakingHard);
+      this.audio.updateRoadSurfaceAudio(activeVehicle.roadSurface, activeVehicle.speedMps, this.settings.weather);
     } else {
       this.audio.updateVehicleAudio(false, 0, 0, false);
+      this.audio.updateRoadSurfaceAudio('asphalt', 0, this.settings.weather);
       // On-foot character controller with smooth acceleration, gravity & jumping
       const isRunning = frame.sprint;
-      const moveSpeed = isRunning ? 7.6 : 4.2;
+      // Realistic pedestrian velocity: a natural walk and a sustainable run,
+      // not the old 15 km/h 'walking' speed that caused visible foot sliding.
+      const moveSpeed = isRunning ? 4.4 : 1.55;
 
       this._fwd.set(-Math.sin(this.player.yaw), 0, -Math.cos(this.player.yaw));
       this._right.set(Math.cos(this.player.yaw), 0, -Math.sin(this.player.yaw));
@@ -4600,6 +4780,7 @@ export class AtlasEngine {
 
         updateHumanRigAnimation(this.playerRig, {
           state: this.elapsedSec < this.playerLocomotionTransitionUntilSec ? 'transition' : isRunning ? 'run' : 'walk',
+          playbackRate: 1,
           time: this.elapsedSec,
           deltaSeconds: dt,
           talkIntensity: 0,
@@ -4631,24 +4812,52 @@ export class AtlasEngine {
       this.playerRig.root.rotation.y = this.player.yaw;
     }
 
+    // Keep the playable avatar anchored to the authoritative simulation point.
+    // This final sync runs after movement/collision and after vehicle interactions.
+    if (!this.vehicleRegistry.getActivePlayerVehicle()) {
+      this.playerRig.root.position.set(this.player.x, this.player.y, this.player.z);
+      this.playerRig.root.rotation.y = this.player.yaw;
+      this.playerRig.root.visible = this.settings.cameraMode === 'third-person';
+    }
+
     if (this.vehicleDoorInteraction) {
       this.updateVehicleDoorInteraction(dt);
     }
 
-    // Keep articulated vehicles near the player; distant traffic uses a static high-detail GLB LOD.
-    for (const v of this.vehicleRegistry.getAllVehicles()) {
-      const rig = this.ensureVehicleRig(v);
-      const farVisual = v.occupancy === 'npc' && v.lod === 'FAR'
-        ? this.ensureFarVehicleVisual(v)
-        : this.farVehicleVisuals.get(v.id);
-      const useFarVisual = Boolean(v.occupancy === 'npc' && v.lod === 'FAR' && farVisual);
-      rig.root.visible = !useFarVisual;
-      if (farVisual) {
-        farVisual.visible = useFarVisual;
-        farVisual.position.set(v.x, v.y, v.z);
-        farVisual.rotation.y = v.yaw + Math.PI;
+    // Distance-based visuals: near cars keep the articulated full-detail rig;
+    // far traffic and parked cars use a model-specific batched proxy with ~5 draw calls.
+    const vehiclesForVisuals = this.vehicleRegistry.getAllVehicles();
+    for (const v of vehiclesForVisuals) {
+      if (v.parked) {
+        const distance = Math.hypot(v.x - this.player.x, v.z - this.player.z);
+        v.lod = distance < 45 ? 'NEAR' : distance < 80 ? 'MID' : 'FAR';
       }
+
+      const renderDistance = Math.hypot(v.x - this.player.x, v.z - this.player.z);
+      if (renderDistance >= 34) {
+        const rig = this.vehicleRigs.get(v.id);
+        if (rig) rig.root.visible = false;
+        const farVisual = this.ensureFarVehicleVisual(v);
+        farVisual.visible = true;
+        syncFarVehicleVisual(farVisual, v);
+        continue;
+      }
+
+      const oldFarVisual = this.farVehicleVisuals.get(v.id);
+      if (oldFarVisual) {
+        this.vehicleLayerGroup.remove(oldFarVisual);
+        disposeFarVehicleVisual(oldFarVisual);
+        this.farVehicleVisuals.delete(v.id);
+      }
+      const rig = this.ensureVehicleRig(v);
+      rig.root.visible = true;
       syncVehicleRigVisuals(rig, v, blinkOn);
+    }
+    this.vehicleEffectsAccum += dt;
+    if (this.vehicleEffectsAccum >= 1 / 45) {
+      const effectsDt = Math.min(0.1, this.vehicleEffectsAccum);
+      this.vehicleEffectsAccum = 0;
+      this.vehicleSurfaceEffects?.update(effectsDt, this.vehicleRegistry.getAllVehicles(), this.settings.weather, this.camera.position);
     }
 
     // Player-centered streaming evaluation (throttled ~4Hz for zero frame jitter)
@@ -4661,12 +4870,17 @@ export class AtlasEngine {
       }
     }
 
-    // Update contextual interaction detection and flush HUD immediately if prompt changes
-    this.detectInteraction();
-    const interactKey = this.currentInteraction ? `${this.currentInteraction.type}:${this.currentInteraction.id}` : '';
-    if (interactKey !== this.lastEmittedInteractKey) {
-      this.lastEmittedInteractKey = interactKey;
-      this.emitHudSnapshot();
+    // Nearby interaction search scans streamed world entities; 10 Hz is
+    // responsive for prompts without repeating that search on every frame.
+    this.interactionRefreshAccum += dt;
+    if (this.interactionRefreshAccum >= 0.1) {
+      this.interactionRefreshAccum %= 0.1;
+      this.detectInteraction();
+      const interactKey = this.currentInteraction ? `${this.currentInteraction.type}:${this.currentInteraction.id}` : '';
+      if (interactKey !== this.lastEmittedInteractKey) {
+        this.lastEmittedInteractKey = interactKey;
+        this.emitHudSnapshot();
+      }
     }
 
     // Update camera (Vehicle Chase / Far Chase / Hood OR On-Foot 1P / 3P) with obstruction pull-in
@@ -4723,15 +4937,15 @@ export class AtlasEngine {
       this.camera.position.copy(this._vA);
       this.camera.lookAt(this._vB);
     } else {
-      const baseDist = this.activeInterior ? 4.2 : 5.6;
-      const height = this.player.y + 2.35;
+      const baseDist = this.activeInterior ? 3.1 : 3.9;
+      const height = this.player.y + (this.activeInterior ? 2.1 : 2.05);
       let safeDist = baseDist;
 
       // Exterior obstruction check: pull camera forward before clipping inside building footprints
       if (!this.activeInterior) {
         const dirX = Math.sin(this.player.yaw);
         const dirZ = Math.cos(this.player.yaw);
-        for (let step = 1.6; step <= baseDist; step += 0.8) {
+        for (let step = 1.0; step <= baseDist; step += 0.65) {
           const sx = this.player.x + dirX * step;
           const sz = this.player.z + dirZ * step;
           if (findCollidingBuildingIndexed(sx, sz, 0.35, this.buildingGrid)) {
@@ -4757,9 +4971,9 @@ export class AtlasEngine {
         this._vA.set(desiredX, desiredY, desiredZ);
       }
       this._vB.set(
-        this.player.x - Math.sin(this.player.yaw) * 2.5,
-        this.player.y + 1.55 + Math.sin(this.player.pitch) * 1.2,
-        this.player.z - Math.cos(this.player.yaw) * 2.5
+        this.player.x - Math.sin(this.player.yaw) * 0.85,
+        this.player.y + 1.32 + Math.sin(this.player.pitch) * 0.9,
+        this.player.z - Math.cos(this.player.yaw) * 0.85
       );
       this.camPos.lerp(this._vA, dampK);
       this.camLook.lerp(this._vB, dampK);
@@ -4968,27 +5182,6 @@ export class AtlasEngine {
     });
   }
 
-  private afterDraw(cb: () => void): void {
-    const gl = this.renderer.getContext() as WebGL2RenderingContext;
-    if (!gl || typeof gl.fenceSync !== 'function') {
-      this.frameId = window.setTimeout(cb, 80);
-      return;
-    }
-    const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
-    gl.flush();
-    const poll = () => {
-      if (this.disposed) return;
-      const state = sync && gl.getSyncParameter(sync, gl.SYNC_STATUS);
-      if (state === gl.UNSIGNALED) {
-        this.frameId = window.setTimeout(poll, 5);
-      } else {
-        if (sync) gl.deleteSync(sync);
-        this.frameId = window.setTimeout(cb, 80);
-      }
-    };
-    this.frameId = window.setTimeout(poll, 5);
-  }
-
   private tick = (): void => {
     if (this.disposed) return;
     const now = performance.now();
@@ -4998,6 +5191,74 @@ export class AtlasEngine {
     const dt = Math.min(Math.max(rawDt, 0.001), maxStepDt);
 
     this.updateSimulation(dt);
+
+    // Opt-in diagnostics for avatar visibility and terrain height. This path
+    // is completely inactive unless the preview URL includes ?debugPlayer=1.
+    if (this.playerDebugEnabled) {
+      this.playerDebugRefreshAccum += Math.max(0, rawDt);
+      if (this.playerDebugRefreshAccum >= 0.5) {
+        this.playerDebugRefreshAccum = 0;
+        const rootWorld = this.playerRig.root.getWorldPosition(new THREE.Vector3());
+        const bounds = new THREE.Box3().setFromObject(this.playerRig.root);
+        const boundsSize = bounds.getSize(new THREE.Vector3());
+        const terrainHits: Array<{ name: string; y: number; distance: number }> = [];
+        if (!this.activeInterior) {
+          const ray = new THREE.Raycaster(
+            new THREE.Vector3(this.player.x, 500, this.player.z),
+            new THREE.Vector3(0, -1, 0),
+            0,
+            500
+          );
+          for (const hit of ray.intersectObjects(this.exteriorGroup.children, true).slice(0, 6)) {
+            terrainHits.push({
+              name: hit.object.name || hit.object.type,
+              y: Number(hit.point.y.toFixed(3)),
+              distance: Number(hit.distance.toFixed(3)),
+            });
+          }
+        }
+        let meshCount = 0;
+        let skinnedMeshCount = 0;
+        this.playerRig.root.traverse((object) => {
+          const mesh = object as THREE.Mesh;
+          if (mesh.isMesh) meshCount++;
+          if ((object as THREE.SkinnedMesh).isSkinnedMesh) skinnedMeshCount++;
+        });
+        (window as Window & { __ATLAS_PLAYER_DEBUG?: Record<string, unknown> }).__ATLAS_PLAYER_DEBUG = {
+          mode: this.mode,
+          cameraMode: this.settings.cameraMode,
+          activeVehicleId: this.vehicleRegistry.getActivePlayerVehicle()?.id ?? null,
+          player: {
+            x: Number(this.player.x.toFixed(3)),
+            y: Number(this.player.y.toFixed(3)),
+            z: Number(this.player.z.toFixed(3)),
+            yaw: Number(this.player.yaw.toFixed(3)),
+          },
+          root: {
+            visible: this.playerRig.root.visible,
+            parent: this.playerRig.root.parent?.type ?? null,
+            childCount: this.playerRig.root.children.length,
+            meshCount,
+            skinnedMeshCount,
+            x: Number(rootWorld.x.toFixed(3)),
+            y: Number(rootWorld.y.toFixed(3)),
+            z: Number(rootWorld.z.toFixed(3)),
+            boundsEmpty: bounds.isEmpty(),
+            boundsHeight: Number(boundsSize.y.toFixed(3)),
+            boundsMinY: Number(bounds.min.y.toFixed(3)),
+            boundsMaxY: Number(bounds.max.y.toFixed(3)),
+          },
+          camera: {
+            x: Number(this.camera.position.x.toFixed(3)),
+            y: Number(this.camera.position.y.toFixed(3)),
+            z: Number(this.camera.position.z.toFixed(3)),
+            distanceToPlayer: Number(this.camera.position.distanceTo(rootWorld).toFixed(3)),
+          },
+          terrainHits,
+        };
+      }
+    }
+
     if (this.postProcessing) {
       const activeVehicleForBlur = this.vehicleRegistry.getActivePlayerVehicle();
       const motionSpeed = activeVehicleForBlur
@@ -5047,16 +5308,32 @@ export class AtlasEngine {
         loadedChunks: Math.max(1, this.loadedChunkIds.size),
         activeNpcs: (this.activeInterior ? this.interiorNpcs : this.exteriorNpcs).length,
       });
+      // AUTO quality changes only at the telemetry boundary, never mid-frame.
+      // The 80/100 FPS hysteresis prevents rapid quality oscillation around 90.
+      if (this.settings.graphicsPreset === 'AUTO') {
+        const nextProfile = resolveAutoGraphicsPreset({
+          isSoftwareGl: this.capabilities.isSoftwareGl,
+          maxTextureSize: this.capabilities.maxTextureSize,
+          devicePixelRatio: window.devicePixelRatio || 1,
+          viewportWidth: this.container.clientWidth || 1280,
+          viewportHeight: this.container.clientHeight || 720,
+          observedFps: this.lastFps,
+          currentPreset: this.currentEffectiveGraphicsPreset,
+        });
+        if (nextProfile !== this.currentEffectiveGraphicsPreset) {
+          this.applyGraphicsSettings(this.settings);
+        }
+      }
       this.frameCounter = 0;
       this.fpsAccum = 0;
       this.telemetryAccum = 0;
     }
 
-    if (this.isSoftwareGl) {
-      this.afterDraw(this.tick);
-    } else {
-      this.frameId = requestAnimationFrame(this.tick);
-    }
+    // Keep the render loop on the browser's display-synchronized scheduler.
+    // The former software-GL fence polling inserted an unconditional 80 ms
+    // delay after every frame, capping that path near 12 FPS even when frames
+    // were ready sooner. Let the browser/GPU apply natural back-pressure.
+    this.frameId = requestAnimationFrame(this.tick);
   };
 
   public dispose(): void {
@@ -5071,6 +5348,9 @@ export class AtlasEngine {
     cancelAnimationFrame(this.frameId);
     clearTimeout(this.frameId);
     window.removeEventListener('resize', this.handleResize);
+    window.removeEventListener('pointermove', this.handleTitlePointerMove);
+    this.titleHeroScene.dispose();
+    this.scene.remove(this.titleHeroScene.root);
     this.resizeObserver?.disconnect();
     this.resizeObserver = null;
     this.input.dispose();
@@ -5081,10 +5361,13 @@ export class AtlasEngine {
     disposeHumanRig(this.playerRig);
     this.londonEnvironment?.dispose();
     this.londonEnvironment = null;
+    this.londonCollisionWaterAreas = [];
     this.disposeGroupChildren(this.exteriorGroup);
     this.clearAllVehicleRigs();
     this.vehicleRegistry.clear();
     this.disposeGroupChildren(this.interiorGroup);
+    this.vehicleSurfaceEffects?.dispose();
+    this.vehicleSurfaceEffects = null;
     if (this.rainLines) {
       this.rainLines.geometry.dispose();
       (this.rainLines.material as THREE.Material).dispose();

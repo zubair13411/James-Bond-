@@ -843,6 +843,7 @@ export default function App() {
           onNewGame={handleNewGame}
           onContinue={() => latestSave && handleLoadSlot(latestSave)}
           onNavigate={openOverlay}
+          onScrollProgress={(progress) => engineRef.current?.setTitleMenuProgress(progress)}
         />
       )}
 

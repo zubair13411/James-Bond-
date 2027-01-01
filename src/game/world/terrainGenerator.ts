@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { OsmBuilding, OsmRoad, WorldTerrainGrid } from '../../shared/types/atlas';
+import { SpatialHashGrid } from '../../geospatial/spatialIndex';
 
 export interface BuiltTerrainResult {
   group: THREE.Group;
@@ -40,36 +41,77 @@ function pointInsideFootprint(x: number, z: number, footprint: Array<[number, nu
   return inside;
 }
 
-function isDevelopedSurface(
-  x: number,
-  z: number,
-  roads: OsmRoad[],
-  buildings: OsmBuilding[]
-): boolean {
+interface TerrainRoadSegment {
+  a: [number, number];
+  b: [number, number];
+  clearanceSquared: number;
+}
+
+interface TerrainBuildingFootprint {
+  building: OsmBuilding;
+  radius: number;
+}
+
+function buildDevelopedSurfaceIndex(roads: OsmRoad[], buildings: OsmBuilding[]) {
+  const roadGrid = new SpatialHashGrid<TerrainRoadSegment>(32);
+  const buildingGrid = new SpatialHashGrid<TerrainBuildingFootprint>(32);
+
   for (const road of roads) {
+    if (!road.points || road.points.length < 2) continue;
     const clearance = Math.max(5, (Number.isFinite(road.width) ? road.width : 4) * 0.5 + 9);
-    const clearanceSquared = clearance * clearance;
     for (let i = 0; i < road.points.length - 1; i++) {
       const a = road.points[i];
       const b = road.points[i + 1];
-      if (pointToSegmentDistanceSquared(x, z, a[0], a[1], b[0], b[1]) <= clearanceSquared) return true;
+      if (!a || !b) continue;
+      roadGrid.insert({ a, b, clearanceSquared: clearance * clearance }, {
+        minX: Math.min(a[0], b[0]) - clearance,
+        minZ: Math.min(a[1], b[1]) - clearance,
+        maxX: Math.max(a[0], b[0]) + clearance,
+        maxZ: Math.max(a[1], b[1]) + clearance,
+      });
     }
   }
 
   for (const building of buildings) {
-    if (pointInsideFootprint(x, z, building.footprint)) return true;
-    if (building.footprint.length < 3) continue;
+    const footprint = building.footprint;
+    if (!footprint || footprint.length < 3) continue;
     let minX = Number.POSITIVE_INFINITY;
     let maxX = Number.NEGATIVE_INFINITY;
     let minZ = Number.POSITIVE_INFINITY;
     let maxZ = Number.NEGATIVE_INFINITY;
-    for (const [pointX, pointZ] of building.footprint) {
-      minX = Math.min(minX, pointX);
-      maxX = Math.max(maxX, pointX);
-      minZ = Math.min(minZ, pointZ);
-      maxZ = Math.max(maxZ, pointZ);
+    for (const [x, z] of footprint) {
+      minX = Math.min(minX, x);
+      maxX = Math.max(maxX, x);
+      minZ = Math.min(minZ, z);
+      maxZ = Math.max(maxZ, z);
     }
     const radius = Math.max(7, Math.min(22, Math.max(maxX - minX, maxZ - minZ) * 0.5 + 5));
+    buildingGrid.insert({ building, radius }, {
+      minX: minX - radius,
+      minZ: minZ - radius,
+      maxX: maxX + radius,
+      maxZ: maxZ + radius,
+    });
+  }
+
+  return { roadGrid, buildingGrid };
+}
+
+function isDevelopedSurface(
+  x: number,
+  z: number,
+  index: ReturnType<typeof buildDevelopedSurfaceIndex>
+): boolean {
+  for (const segment of index.roadGrid.queryRadius(x, z, 0.5)) {
+    if (
+      pointToSegmentDistanceSquared(x, z, segment.a[0], segment.a[1], segment.b[0], segment.b[1]) <=
+      segment.clearanceSquared
+    ) return true;
+  }
+
+  for (const candidate of index.buildingGrid.queryRadius(x, z, 0.5)) {
+    const { building, radius } = candidate;
+    if (pointInsideFootprint(x, z, building.footprint)) return true;
     if (Math.hypot(x - building.center[0], z - building.center[1]) <= radius) return true;
   }
   return false;
@@ -132,7 +174,7 @@ export function buildTerrainForChunk(
   const maxZ = Math.max(...zs);
   if (maxX - minX < 30 || maxZ - minZ < 30) return null;
 
-  const segments = Math.max(8, Math.min(64, Math.floor(subdivisions)));
+  const segments = Math.max(8, Math.min(160, Math.floor(subdivisions)));
   const positions: number[] = [];
   const uvs: number[] = [];
   const colors: number[] = [];
@@ -146,12 +188,13 @@ export function buildTerrainForChunk(
   let minHeightM = Number.POSITIVE_INFINITY;
   let maxHeightM = Number.NEGATIVE_INFINITY;
   const reference = terrain.referenceElevationM;
+  const developedSurfaceIndex = buildDevelopedSurfaceIndex(roads, buildings);
 
   for (let row = 0; row <= segments; row++) {
     const z = minZ + ((maxZ - minZ) * row) / segments;
     for (let column = 0; column <= segments; column++) {
       const x = minX + ((maxX - minX) * column) / segments;
-      const developed = isDevelopedSurface(x, z, roads, buildings);
+      const developed = isDevelopedSurface(x, z, developedSurfaceIndex);
       const rawHeight = sampleElevation(terrain, x, z, minX, maxX, minZ, maxZ) - reference;
       const height = developed ? 0 : Math.max(0, Math.min(1800, rawHeight));
       if (developed) flatVertexCount++;

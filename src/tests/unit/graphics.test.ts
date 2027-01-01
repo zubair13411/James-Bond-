@@ -85,9 +85,45 @@ test('resolveAutoGraphicsPreset adapts cleanly to Software GL, GPU limits, and F
       devicePixelRatio: 1.5,
       viewportWidth: 1920,
       viewportHeight: 1080,
-      observedFps: 58,
     }),
-    'HIGH'
+    'LOW',
+    'AUTO starts in performance mode until real FPS telemetry exists'
+  );
+  assert.equal(
+    resolveAutoGraphicsPreset({
+      isSoftwareGl: false,
+      maxTextureSize: 8192,
+      devicePixelRatio: 1.5,
+      viewportWidth: 1920,
+      viewportHeight: 1080,
+      observedFps: 60,
+    }),
+    'LOW',
+    'AUTO stays in performance mode below the 80 FPS headroom threshold'
+  );
+  assert.equal(
+    resolveAutoGraphicsPreset({
+      isSoftwareGl: false,
+      maxTextureSize: 8192,
+      devicePixelRatio: 1.5,
+      viewportWidth: 1920,
+      viewportHeight: 1080,
+      observedFps: 90,
+    }),
+    'MEDIUM',
+    'AUTO holds a balanced preset around the 90 FPS target'
+  );
+  assert.equal(
+    resolveAutoGraphicsPreset({
+      isSoftwareGl: false,
+      maxTextureSize: 8192,
+      devicePixelRatio: 1.5,
+      viewportWidth: 1920,
+      viewportHeight: 1080,
+      observedFps: 110,
+    }),
+    'HIGH',
+    'AUTO only raises visual quality when measured FPS has clear headroom'
   );
   assert.equal(
     resolveAutoGraphicsPreset({
@@ -109,7 +145,7 @@ test('resolveAutoGraphicsPreset adapts cleanly to Software GL, GPU limits, and F
       viewportHeight: 720,
       observedFps: 32,
     }),
-    'MEDIUM'
+    'LOW'
   );
 });
 
@@ -676,6 +712,7 @@ test('humanoid bone rig blends locomotion, conversational gestures, gaze and fac
 });
 
 test('Settings clamping and save migration preserve AUTO, viewDistance, cloudy, and mist', () => {
+  assert.equal(DEFAULT_SETTINGS.graphicsPreset, 'AUTO', 'new installs should enable adaptive performance by default');
   const migrated = migrateSavePayload({
     schemaVersion: '0.9.0',
     slotNumber: 2,

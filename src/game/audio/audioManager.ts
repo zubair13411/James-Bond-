@@ -1,4 +1,5 @@
 import type { AudioSettings, WeatherMode } from '../../shared/types/atlas';
+import { getRoadSurfaceProfile } from '../vehicle/roadSurface';
 
 /**
  * Procedural Web Audio API soundscape manager.
@@ -260,6 +261,10 @@ export class AtlasAudioManager {
   private engineFilter: BiquadFilterNode | null = null;
   private engineGain: GainNode | null = null;
   private lastScrubAt = 0;
+  private roadNoiseSource: AudioBufferSourceNode | null = null;
+  private roadNoiseFilter: BiquadFilterNode | null = null;
+  private roadNoiseGain: GainNode | null = null;
+  private lastRoadImpactAt = 0;
 
   private ensureEngineNodes(): void {
     if (!this.ctx || !this.fxGain || this.engineGain) return;
@@ -308,6 +313,74 @@ export class AtlasAudioManager {
       this.lastScrubAt = now;
       this.playBrakeScrub();
     }
+  }
+
+  private ensureRoadNoiseNodes(): void {
+    if (!this.ctx || !this.fxGain || this.roadNoiseGain) return;
+    const buffer = this.createNoiseBuffer(2.2);
+    if (!buffer) return;
+    const source = this.ctx.createBufferSource();
+    const filter = this.ctx.createBiquadFilter();
+    const gain = this.ctx.createGain();
+    source.buffer = buffer;
+    source.loop = true;
+    filter.type = 'lowpass';
+    filter.frequency.value = 520;
+    gain.gain.value = 0;
+    source.connect(filter);
+    filter.connect(gain);
+    gain.connect(this.fxGain);
+    source.start();
+    this.roadNoiseSource = source;
+    this.roadNoiseFilter = filter;
+    this.roadNoiseGain = gain;
+  }
+
+  /** Continuous tyre/road contact sound, tuned to the currently mapped OSM surface. */
+  public updateRoadSurfaceAudio(surface: string, speedMps: number, weather: WeatherMode): void {
+    if (!this.ctx || !this.started || this.ctx.state !== 'running') return;
+    this.ensureRoadNoiseNodes();
+    if (!this.roadNoiseGain || !this.roadNoiseFilter || this.settings.muted) return;
+    const now = this.ctx.currentTime;
+    const speed = Math.abs(speedMps);
+    const profile = getRoadSurfaceProfile(surface);
+    if (speed < 1.1) {
+      this.roadNoiseGain.gain.setTargetAtTime(0, now, 0.12);
+      return;
+    }
+    const speedNorm = Math.min(1, speed / 24);
+    const wet = weather === 'rain' || weather === 'mist';
+    const gain = (0.003 + profile.rollingNoise * 0.055) * speedNorm * (wet ? 0.78 : 1);
+    const frequency = 180 + profile.roughness * 1150 + speedNorm * 420;
+    this.roadNoiseGain.gain.setTargetAtTime(gain, now, 0.1);
+    this.roadNoiseFilter.frequency.setTargetAtTime(frequency, now, 0.12);
+
+    const impactInterval = Math.max(0.11, 0.62 - profile.roughness * 0.48 - speedNorm * 0.12);
+    if (!wet && profile.roughness > 0.24 && now - this.lastRoadImpactAt > impactInterval) {
+      this.lastRoadImpactAt = now;
+      this.playRoadSurfaceImpact(profile.roughness);
+    }
+  }
+
+  private playRoadSurfaceImpact(roughness: number): void {
+    if (!this.ctx || !this.fxGain || this.settings.muted || this.ctx.state !== 'running') return;
+    const now = this.ctx.currentTime;
+    const buffer = this.createNoiseBuffer(0.075);
+    if (!buffer) return;
+    const source = this.ctx.createBufferSource();
+    source.buffer = buffer;
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.value = 560 + roughness * 980;
+    filter.Q.value = 1.1 + roughness * 1.8;
+    const gain = this.ctx.createGain();
+    gain.gain.setValueAtTime(0.008 + roughness * 0.028, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.068);
+    source.connect(filter);
+    filter.connect(gain);
+    gain.connect(this.fxGain);
+    source.start(now);
+    source.stop(now + 0.075);
   }
 
   public playBrakeScrub(): void {
@@ -395,6 +468,14 @@ export class AtlasAudioManager {
     this.engineOscB = null;
     this.engineFilter = null;
     this.engineGain = null;
+    try {
+      this.roadNoiseSource?.stop();
+    } catch {
+      // Ignore an already-stopped rolling-noise source.
+    }
+    this.roadNoiseSource = null;
+    this.roadNoiseFilter = null;
+    this.roadNoiseGain = null;
     if (this.ctx) {
       this.ctx.close().catch(() => undefined);
       this.ctx = null;

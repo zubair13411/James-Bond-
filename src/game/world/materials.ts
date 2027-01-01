@@ -956,16 +956,36 @@ export function createWorldMaterialLibrary(
     metalness: 0.18,
   });
 
+  const waterWaveTime = { value: 0 };
   const water = new THREE.MeshPhysicalMaterial({
     color: 0x162938,
     normalMap: waterNormal,
-    normalScale: new THREE.Vector2(0.35, 0.35),
-    roughness: 0.16,
-    metalness: 0.3,
-    clearcoat: 0.85,
-    clearcoatRoughness: 0.12,
-    envMapIntensity: 0.55,
+    normalScale: new THREE.Vector2(0.48, 0.48),
+    roughness: 0.13,
+    metalness: 0.28,
+    clearcoat: 0.92,
+    clearcoatRoughness: 0.1,
+    envMapIntensity: 0.72,
   });
+  // Low-amplitude multi-frequency vertex displacement makes rivers visibly undulate;
+  // the animated normal map supplies the finer wind-driven ripples.
+  water.onBeforeCompile = (shader) => {
+    shader.uniforms.uAtlasWaterTime = waterWaveTime;
+    shader.vertexShader = shader.vertexShader.replace(
+      '#include <common>',
+      '#include <common>\nuniform float uAtlasWaterTime;'
+    );
+    shader.vertexShader = shader.vertexShader.replace(
+      '#include <begin_vertex>',
+      `#include <begin_vertex>
+        float atlasWaveA = sin(position.x * 0.19 + position.z * 0.08 + uAtlasWaterTime * 0.92);
+        float atlasWaveB = cos(position.z * 0.16 - position.x * 0.11 + uAtlasWaterTime * 0.71);
+        float atlasRipple = sin((position.x + position.z) * 0.52 + uAtlasWaterTime * 1.8);
+        transformed.y += atlasWaveA * 0.042 + atlasWaveB * 0.027 + atlasRipple * 0.009;
+      `
+    );
+  };
+  water.customProgramCacheKey = () => 'atlas-river-wave-displacement-v1';
 
   const plinthStone = new THREE.MeshStandardMaterial({
     map: plinthTex.albedo,
@@ -1179,7 +1199,9 @@ export function createWorldMaterialLibrary(
       lampGlass.emissiveIntensity = lampEmissiveIntensity;
     },
     updateWater(elapsedSec: number) {
-      waterNormal.offset.set(elapsedSec * 0.032, elapsedSec * 0.018);
+      waterWaveTime.value = elapsedSec;
+      waterNormal.offset.set(elapsedSec * 0.052, elapsedSec * 0.031);
+      waterNormal.repeat.set(8.5, 6.5);
     },
     setAnisotropy(value: number) {
       const clamped = Math.max(1, Math.min(16, Math.round(value)));

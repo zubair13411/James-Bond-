@@ -7,10 +7,11 @@
  * and enforces bounded 3-tier simulation LOD (`NEAR`, `MID`, `FAR`).
  */
 
-import type { OsmBuilding, WorldChunkData } from '../../shared/types/atlas';
+import type { OsmArea, OsmBuilding, OsmRoad, WorldChunkData } from '../../shared/types/atlas';
 import type { RoadGraphEdge, RoadGraphNode, RoadNavigationGraph } from '../../geospatial/roadGraph';
 import type { SpatialHashGrid } from '../../geospatial/spatialIndex';
 import { findCollidingBuildingIndexed } from '../../geospatial/transforms';
+import { isVehicleFootprintInWater, type VehicleWorldSpatialIndex } from './roadSurface';
 import type {
   VehicleCategory,
   VehicleCustomizationConfig,
@@ -19,7 +20,7 @@ import type {
 } from './vehicleTypes';
 import {
   createDefaultCustomization,
-  createDefaultPhysicsConfig,
+  createDefaultPhysicsConfigForModel,
 } from './vehicleTypes';
 
 function hashStr(str: string): number {
@@ -127,18 +128,22 @@ export interface TrafficSimulationContext {
   allVehicles: ReadonlyArray<VehicleEntityState>;
   roadGraph: RoadNavigationGraph;
   buildingGrid: SpatialHashGrid<OsmBuilding>;
+  waterAreas?: readonly OsmArea[];
+  roads?: readonly OsmRoad[];
+  worldIndex?: VehicleWorldSpatialIndex;
 }
 
-const TRAFFIC_MODELS: Array<{
+export const TRAFFIC_MODELS: Array<{
   modelId: VehicleEntityState['modelId'];
   category: VehicleCategory;
   name: string;
   paintIds: string[];
 }> = [
-  { modelId: 'executive-sedan', category: 'sedan', name: 'Executive Saloon', paintIds: ['silver', 'midnight', 'graphite'] },
-  { modelId: 'executive-sedan', category: 'sedan', name: 'Private Hire Saloon', paintIds: ['midnight', 'silver'] },
-  { modelId: 'city-hatchback', category: 'hatchback', name: 'City Hatchback', paintIds: ['burgundy', 'racing-green', 'silver'] },
-  { modelId: 'city-hatchback', category: 'hatchback', name: 'Compact Delivery Car', paintIds: ['silver', 'graphite'] },
+  { modelId: 'amg-gt-r', category: 'sedan', name: 'AMG GT R', paintIds: ['graphite', 'midnight'] },
+  { modelId: 'bmw-m4-competition', category: 'sedan', name: 'BMW M4 Competition', paintIds: ['silver', 'cold-steel'] },
+  { modelId: 'bmw-m4', category: 'sedan', name: 'BMW M4', paintIds: ['cold-steel', 'graphite'] },
+  { modelId: 'bugatti-brouillard', category: 'sedan', name: 'Bugatti Brouillard', paintIds: ['verde-metallic', 'racing-green'] },
+  { modelId: 'heritage-silver-gt', category: 'sedan', name: 'Cold Steel Heritage GT', paintIds: ['cold-steel', 'silver'] },
   { modelId: 'london-taxi', category: 'taxi', name: 'Metropolitan Black Cab', paintIds: ['graphite'] },
   { modelId: 'london-taxi', category: 'taxi', name: 'London Heritage Gold Taxi', paintIds: ['heritage-gold'] },
   { modelId: 'service-van', category: 'service', name: 'Local Service Van', paintIds: ['silver', 'graphite'] },
@@ -280,7 +285,8 @@ export function createParkedVehiclesForChunk(
       const spec = TRAFFIC_MODELS[seed % TRAFFIC_MODELS.length];
       const paintId = spec.paintIds[(seed >>> 3) % spec.paintIds.length];
       const yaw = Math.atan2(-sample.tangentX, -sample.tangentZ);
-      const physics = createDefaultPhysicsConfig(spec.category);
+      const physics = createDefaultPhysicsConfigForModel(spec.modelId, spec.category);
+      if (isVehicleFootprintInWater(x, z, yaw, physics.halfWidthMeters, physics.halfLengthMeters, chunk.waterAreas, [road])) continue;
       spawned.push({
         id: `parked_${chunk.chunkId}_${road.osmId}_${slot}`,
         modelId: spec.modelId,
@@ -392,6 +398,10 @@ export class VehicleTrafficController {
       const custom: VehicleCustomizationConfig = createDefaultCustomization(paintId);
       const yaw = Math.atan2(-(nextNode.x - node.x), -(nextNode.z - node.z));
       const headlightsOn = gameTimeMinutes >= 1020 || gameTimeMinutes < 390 || weather === 'rain' || weather === 'fog';
+      const sourceRoad = chunk.roads.find((road) =>
+        road.id === edge.roadId || road.sourceRoadId === edge.roadId || road.osmId === edge.osmId
+      );
+      if (isVehicleFootprintInWater(node.x, node.z, yaw, 1.0, 2.35, chunk.waterAreas, sourceRoad ? [sourceRoad] : [])) continue;
 
       spawned.push({
         id: `traffic_${chunk.chunkId}_${node.id}`,
@@ -429,12 +439,12 @@ export class VehicleTrafficController {
         },
         suspension: { pitchRad: 0, rollRad: 0, verticalBounceM: 0 },
         customization: custom,
-        physics: createDefaultPhysicsConfig(spec.category),
+        physics: createDefaultPhysicsConfigForModel(spec.modelId, spec.category),
         routeNodeIds: route,
         routeIndex: 1,
         targetSpeedMps: getHighwaySpeedLimitMps(edge.highway),
         trafficWaitTimer: 0,
-        roadSurface: 'asphalt',
+        roadSurface: sourceRoad?.surface || 'asphalt',
       });
     }
 
@@ -572,7 +582,17 @@ export class VehicleTrafficController {
       if (stepDist > 0.001) {
         const nx = v.x + (-Math.sin(v.yaw)) * stepDist;
         const nz = v.z + (-Math.cos(v.yaw)) * stepDist;
-        if (!findCollidingBuildingIndexed(nx, nz, 1.5, ctx.buildingGrid)) {
+        const hitWater = ctx.worldIndex
+          ? ctx.worldIndex.isVehicleFootprintInWater(nx, nz, v.yaw, v.physics.halfWidthMeters, v.physics.halfLengthMeters)
+          : isVehicleFootprintInWater(
+              nx, nz, v.yaw, v.physics.halfWidthMeters, v.physics.halfLengthMeters,
+              ctx.waterAreas ?? [], ctx.roads ?? []
+            );
+        if (hitWater) {
+          v.speedMps = 0;
+          v.lighting.brakeLights = true;
+          v.trafficWaitTimer = 1.8;
+        } else if (!findCollidingBuildingIndexed(nx, nz, 1.5, ctx.buildingGrid)) {
           v.x = nx;
           v.z = nz;
           v.wheelSpinRad = (v.wheelSpinRad + stepDist / v.physics.wheelRadiusMeters) % (Math.PI * 200);

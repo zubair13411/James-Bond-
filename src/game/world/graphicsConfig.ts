@@ -15,6 +15,7 @@ export interface GraphicsHardwareProfile {
   viewportWidth: number;
   viewportHeight: number;
   observedFps?: number;
+  currentPreset?: Exclude<GraphicsPreset, 'AUTO'>;
 }
 
 export interface ResolvedGraphicsProfile {
@@ -81,17 +82,18 @@ export function isValidWeatherMode(value: unknown): value is WeatherMode {
 }
 
 export function resolveAutoGraphicsPreset(profile: GraphicsHardwareProfile): Exclude<GraphicsPreset, 'AUTO'> {
+  // Software renderers are intended for compatibility, not a 90 FPS target.
   if (profile.isSoftwareGl) return 'LOW';
   const pixels = Math.max(1, profile.viewportWidth * profile.viewportHeight);
   const fps = profile.observedFps;
+  // AUTO is tuned to preserve frame time for a 90 Hz display. Upgrade and
+  // downgrade thresholds differ so visual quality does not oscillate around 90 FPS.
   if (typeof fps === 'number' && Number.isFinite(fps) && fps > 0) {
-    if (fps < 24) return 'LOW';
-    if (fps < 40) return 'MEDIUM';
-  }
-  if (profile.maxTextureSize >= 8192 && pixels <= 2560 * 1600 && profile.devicePixelRatio >= 1) {
-    return 'HIGH';
-  }
-  if (profile.maxTextureSize >= 4096) {
+    if (fps < 78) return 'LOW';
+    if (profile.currentPreset === 'LOW' && fps < 90) return 'LOW';
+    if (profile.currentPreset === 'HIGH' && fps < 90) return 'MEDIUM';
+    if (fps < 105) return 'MEDIUM';
+    if (profile.maxTextureSize >= 8192 && pixels <= 2560 * 1600) return 'HIGH';
     return 'MEDIUM';
   }
   return 'LOW';
@@ -108,17 +110,17 @@ export function getPresetDefaults(
       return {
         shadowQuality: 'off',
         textureQuality: 'low',
-        renderScale: 0.8,
-        viewDistance: 300,
+        renderScale: 0.68,
+        viewDistance: 250,
         environmentDetail: 'low',
         lightingQuality: 'low',
       };
     case 'MEDIUM':
       return {
-        shadowQuality: 'low',
+        shadowQuality: 'off',
         textureQuality: 'medium',
-        renderScale: 0.9,
-        viewDistance: 440,
+        renderScale: 0.75,
+        viewDistance: 320,
         environmentDetail: 'medium',
         lightingQuality: 'medium',
       };
@@ -172,10 +174,10 @@ export function resolveEffectiveGraphics(
     : effectivePreset === 'LOW'
       ? 1.0
       : effectivePreset === 'MEDIUM'
-        ? 1.25
+        ? 1.0
         : effectivePreset === 'HIGH'
-          ? 1.75
-          : 2.0;
+          ? 1.25
+          : 1.5;
 
   const shadowMapSize = shadowQuality === 'high' ? 2048 : shadowQuality === 'medium' ? 1024 : 512;
   const anisotropyTarget =

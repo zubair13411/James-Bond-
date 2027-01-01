@@ -90,6 +90,53 @@ test('keeps mapped road corridors flattened while retaining DEM relief away from
   sourceMaterial.dispose();
 });
 
+test('dense urban DEM sampling keeps narrow mapped streets level instead of burying vehicles and pedestrians', () => {
+  const points: WorldTerrainGrid['points'] = [];
+  for (const z of [1400, 700, 0]) {
+    for (const x of [0, 700, 1400]) {
+      points.push({ x, z, elevationM: 65 });
+    }
+  }
+  const terrain: WorldTerrainGrid = {
+    columns: 3,
+    rows: 3,
+    points,
+    source: 'coarse-city-dem',
+    referenceElevationM: 0,
+    verticalAccuracyM: 1,
+  };
+  const road: OsmRoad = {
+    id: 'narrow-whitehall-like-road',
+    osmId: 88001,
+    name: 'Narrow City Road',
+    highway: 'primary',
+    width: 6,
+    surface: 'asphalt',
+    coordinates: [],
+    points: [[0, 17], [1400, 17]],
+  };
+  const material = new THREE.MeshStandardMaterial();
+  const result = buildTerrainForChunk(terrain, [road], emptyBuildings, material, 144);
+  assert.ok(result);
+  assert.ok(result.flatVertexCount > 0, 'dense mesh must place vertices inside the narrow road clearance corridor');
+  assert.ok(result.maxHeightM > 60, 'undeveloped terrain must retain DEM elevation away from roads');
+  const mesh = result.group.getObjectByName('real-dem-terrain') as THREE.Mesh;
+  const positions = mesh.geometry.getAttribute('position');
+  assert.equal(positions.count, 145 * 145);
+  let flatRoadSamples = 0;
+  for (let i = 0; i < positions.count; i++) {
+    const z = positions.getZ(i);
+    if (Math.abs(z - 17) <= 12) {
+      assert.ok(Math.abs(positions.getY(i) - 0.018) < 0.0001, 'terrain surface along the mapped road must stay on the gameplay plane');
+      flatRoadSamples++;
+    }
+  }
+  assert.ok(flatRoadSamples > 0);
+  mesh.geometry.dispose();
+  (mesh.material as THREE.Material).dispose();
+  material.dispose();
+});
+
 test('rejects malformed, non-finite and undersized DEM grids safely', () => {
   const material = new THREE.MeshStandardMaterial();
   assert.equal(buildTerrainForChunk(undefined, [], [], material), null);
