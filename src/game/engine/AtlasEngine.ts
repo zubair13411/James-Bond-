@@ -5074,27 +5074,6 @@ export class AtlasEngine {
     });
   }
 
-  private afterDraw(cb: () => void): void {
-    const gl = this.renderer.getContext() as WebGL2RenderingContext;
-    if (!gl || typeof gl.fenceSync !== 'function') {
-      this.frameId = window.setTimeout(cb, 80);
-      return;
-    }
-    const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
-    gl.flush();
-    const poll = () => {
-      if (this.disposed) return;
-      const state = sync && gl.getSyncParameter(sync, gl.SYNC_STATUS);
-      if (state === gl.UNSIGNALED) {
-        this.frameId = window.setTimeout(poll, 5);
-      } else {
-        if (sync) gl.deleteSync(sync);
-        this.frameId = window.setTimeout(cb, 80);
-      }
-    };
-    this.frameId = window.setTimeout(poll, 5);
-  }
-
   private tick = (): void => {
     if (this.disposed) return;
     const now = performance.now();
@@ -5226,11 +5205,11 @@ export class AtlasEngine {
       this.telemetryAccum = 0;
     }
 
-    if (this.isSoftwareGl) {
-      this.afterDraw(this.tick);
-    } else {
-      this.frameId = requestAnimationFrame(this.tick);
-    }
+    // Keep the render loop on the browser's display-synchronized scheduler.
+    // The former software-GL fence polling inserted an unconditional 80 ms
+    // delay after every frame, capping that path near 12 FPS even when frames
+    // were ready sooner. Let the browser/GPU apply natural back-pressure.
+    this.frameId = requestAnimationFrame(this.tick);
   };
 
   public dispose(): void {
