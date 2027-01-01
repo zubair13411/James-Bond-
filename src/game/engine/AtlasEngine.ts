@@ -5256,6 +5256,7 @@ export class AtlasEngine {
           viewportWidth: this.container.clientWidth || 1280,
           viewportHeight: this.container.clientHeight || 720,
           observedFps: this.lastFps,
+          currentPreset: this.currentEffectiveGraphicsPreset,
         });
         if (nextProfile !== this.currentEffectiveGraphicsPreset) {
           this.applyGraphicsSettings(this.settings);
