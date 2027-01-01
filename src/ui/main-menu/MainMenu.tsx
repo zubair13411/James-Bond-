@@ -1,3 +1,4 @@
+import type { PointerEvent as ReactPointerEvent, UIEvent } from 'react';
 import type { AppScreen, SaveSlotPayload } from '../../shared/types/atlas';
 import { GAME_BRAND } from '../../shared/constants/brand';
 import { formatGameClock } from '../../game/state';
@@ -8,9 +9,8 @@ interface MainMenuProps {
   onNewGame: () => void;
   onContinue: () => void;
   onNavigate: (screen: AppScreen) => void;
+  onScrollProgress: (progress: number) => void;
 }
-
-const HERO_IMG = '/src/assets/images/atlas_london_twilight_1798408754253.jpg';
 
 export function MainMenu({
   latestSave,
@@ -18,151 +18,216 @@ export function MainMenu({
   onNewGame,
   onContinue,
   onNavigate,
+  onScrollProgress,
 }: MainMenuProps) {
-  const secondaryLinks: Array<{ screen: AppScreen; label: string; meta?: string }> = [
-    { screen: 'world-map', label: 'World Map', meta: 'England & Scotland' },
+  const secondaryLinks: Array<{ screen: AppScreen; label: string; meta?: string; number: string }> = [
+    { screen: 'world-map', label: 'World map', meta: 'England & Scotland', number: '01' },
     {
       screen: 'missions',
-      label: 'Mission Inbox',
-      meta: incomingMissionCount > 0 ? `${incomingMissionCount} new` : undefined,
+      label: 'Mission inbox',
+      meta: incomingMissionCount > 0 ? `${incomingMissionCount} new` : 'Case files',
+      number: '02',
     },
-    { screen: 'player', label: 'Player Profile' },
-    { screen: 'journal', label: 'Journal' },
-    { screen: 'settings', label: 'Settings' },
-    { screen: 'accessibility', label: 'Accessibility' },
-    { screen: 'credits', label: 'Credits' },
+    { screen: 'player', label: 'Player profile', meta: 'Identity & saves', number: '03' },
+    { screen: 'journal', label: 'Journal', meta: 'Field records', number: '04' },
+    { screen: 'settings', label: 'Settings', meta: 'Graphics & controls', number: '05' },
+    { screen: 'accessibility', label: 'Accessibility', meta: 'Display & motion', number: '06' },
+    { screen: 'credits', label: 'Credits', meta: 'Project notes', number: '07' },
   ];
 
+  const handleScroll = (event: UIEvent<HTMLDivElement>) => {
+    const element = event.currentTarget;
+    const range = Math.max(1, element.scrollHeight - element.clientHeight);
+    const progress = Math.max(0, Math.min(1, element.scrollTop / range));
+    element.style.setProperty('--menu-scroll-progress', progress.toFixed(4));
+    onScrollProgress(progress);
+  };
+
+  const handlePointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const rect = event.currentTarget.getBoundingClientRect();
+    const x = ((event.clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1;
+    const y = 1 - ((event.clientY - rect.top) / Math.max(1, rect.height)) * 2;
+    event.currentTarget.style.setProperty('--menu-pointer-x', Math.max(-1, Math.min(1, x)).toFixed(3));
+    event.currentTarget.style.setProperty('--menu-pointer-y', Math.max(-1, Math.min(1, y)).toFixed(3));
+  };
+
+  const handleMagneticMove = (event: ReactPointerEvent<HTMLButtonElement>) => {
+    const rect = event.currentTarget.getBoundingClientRect();
+    const x = (event.clientX - rect.left - rect.width / 2) / Math.max(1, rect.width / 2);
+    const y = (event.clientY - rect.top - rect.height / 2) / Math.max(1, rect.height / 2);
+    event.currentTarget.style.setProperty('--magnet-x', `${x * 7}px`);
+    event.currentTarget.style.setProperty('--magnet-y', `${y * 5}px`);
+  };
+
+  const clearMagnet = (event: ReactPointerEvent<HTMLButtonElement>) => {
+    event.currentTarget.style.setProperty('--magnet-x', '0px');
+    event.currentTarget.style.setProperty('--magnet-y', '0px');
+  };
+
   return (
-    <div className="fixed inset-0 z-30 flex flex-col justify-between bg-[#08090B] text-[#F1ECE2] overflow-y-auto atlas-scroll">
-      {/* Cinematic Westminster key-art backdrop with seamless left-third negative-space scrim */}
-      <img
-        src={HERO_IMG}
-        alt="Westminster Thames embankment at twilight"
-        referrerPolicy="no-referrer"
-        className="pointer-events-none fixed inset-0 h-full w-full object-cover object-center opacity-85"
-      />
-      <div
-        aria-hidden="true"
-        className="pointer-events-none fixed inset-0"
-        style={{
-          background:
-            'linear-gradient(90deg, #08090B 0%, #08090B 28%, rgba(8,9,11,0.88) 40%, rgba(8,9,11,0.34) 68%, rgba(8,9,11,0.52) 100%)',
-        }}
-      />
-      <div
-        aria-hidden="true"
-        className="pointer-events-none fixed inset-0"
-        style={{
-          background:
-            'linear-gradient(180deg, rgba(8,9,11,0.68) 0%, rgba(8,9,11,0) 22%, rgba(8,9,11,0) 76%, rgba(8,9,11,0.92) 100%)',
-        }}
-      />
+    <div
+      className="main-menu-shell fixed inset-0 z-30 overflow-y-auto atlas-scroll text-[#F1F0EB]"
+      onScroll={handleScroll}
+      onPointerMove={handlePointerMove}
+    >
+      <div aria-hidden="true" className="main-menu-vignette fixed inset-0 pointer-events-none" />
 
-      {/* Top quiet hairline identifier */}
-      <div className="relative z-10 flex items-center justify-between px-6 sm:px-12 pt-8">
-        <div className="flex items-center gap-3 text-xs tracking-[0.26em] text-[#CFC7B8] uppercase">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-            <rect x="2.5" y="2.5" width="19" height="19" stroke="#C6A667" strokeWidth="1.2" />
-            <line x1="7" y1="12" x2="17" y2="12" stroke="#C6A667" strokeWidth="1.2" />
-            <circle cx="12" cy="12" r="2" fill="#C6A667" />
-          </svg>
-          <span>{GAME_BRAND.displayName}</span>
+      <header className="main-menu-topbar sticky top-0 z-40 flex items-center justify-between px-6 sm:px-10 lg:px-14">
+        <div className="flex items-center gap-3">
+          <span className="menu-insignia" aria-hidden="true">
+            <span />
+            <span />
+            <span />
+          </span>
+          <span className="text-[10px] sm:text-[11px] font-medium uppercase tracking-[0.28em] text-[#E5E2DA]">
+            {GAME_BRAND.displayName}
+          </span>
+          <span className="hidden sm:inline-block ml-2 h-px w-8 bg-white/20" />
+          <span className="hidden sm:inline text-[9px] tracking-[0.2em] uppercase text-white/38">Field dossier 001</span>
         </div>
-        <div className="text-xs text-[#CFC7B8] tabular-nums hidden sm:block">
-          England &amp; Scotland · OpenStreetMap Prototype
+        <div className="hidden md:flex items-center gap-5 text-[9px] uppercase tracking-[0.2em] text-white/48">
+          <span>England</span>
+          <span className="h-1 w-1 rounded-full bg-[#C6A667]" />
+          <span>Scotland</span>
+          <span className="ml-3 border-l border-white/15 pl-5 tabular-nums">51°30′N / 0°07′W</span>
         </div>
-      </div>
+      </header>
 
-      {/* Left-third editorial title lockup & menu column */}
-      <main className="relative z-10 flex-1 flex items-center px-6 sm:px-12 py-8">
-        <div className="w-full max-w-[380px]">
-          <h1
-            className="font-serif text-[clamp(3.2rem,6vw,4.9rem)] font-semibold leading-[0.94] tracking-[0.12em] text-[#F1ECE2] uppercase"
-            style={{ fontFamily: 'var(--font-display)', textWrap: 'balance' }}
-          >
-            {GAME_BRAND.wordmarkLines[0]}
-            <br />
-            <span className="text-[#DFC389]">{GAME_BRAND.wordmarkLines[1]}</span>
-          </h1>
-          <div className="mt-4 h-px w-20 bg-[#C6A667]/75" />
-          <p className="mt-4 text-sm leading-relaxed text-[#CFC7B8] max-w-[34ch]">
-            Real-world England and Scotland street geometry, enterable procedural interiors, and living city sectors.
-          </p>
-          {!GAME_BRAND.licensedRightsConfirmed && (
-            <p className="mt-2 text-[11px] leading-snug text-[#8F8A7F]" data-testid="licensing-gate-notice">
-              {GAME_BRAND.prototypeNotice}
+      <main>
+        <section className="menu-hero-section relative flex min-h-[calc(100svh-68px)] items-center px-6 sm:px-10 lg:px-14 xl:px-[8vw]">
+          <div className="menu-copy-layer relative z-10 w-full max-w-[650px] pb-16 pt-14 sm:pt-10">
+            <div className="menu-eyebrow flex items-center gap-3 text-[9px] sm:text-[10px] uppercase tracking-[0.26em] text-white/48">
+              <span className="inline-block h-px w-7 bg-[#C6A667]" />
+              <span>Licensed universe not represented · Original prototype</span>
+            </div>
+
+            <h1 className="menu-title mt-8 sm:mt-10" aria-label="James Bond">
+              <span className="menu-title-line">JAMES</span>
+              <span className="menu-title-line menu-title-second">BOND<span className="menu-title-period">.</span></span>
+            </h1>
+
+            <div className="menu-title-rule mt-7 flex items-center gap-4">
+              <span className="h-px w-16 bg-[#C6A667]/90" />
+              <span className="text-[9px] uppercase tracking-[0.24em] text-white/36">The world is your cover</span>
+            </div>
+
+            <p className="mt-5 max-w-[39ch] text-[13px] sm:text-[14px] leading-[1.85] text-[#D1D0CA]/72">
+              Move unseen through living streets, enter the places behind the map, and uncover the stories hidden in plain sight.
             </p>
-          )}
 
-          {/* Primary actions */}
-          <div className="mt-8 flex flex-col gap-2.5">
-            <button
-              type="button"
-              data-start="true"
-              onClick={onNewGame}
-              className="group flex items-center justify-between w-full px-5 py-3.5 bg-[#C6A667] text-[#08090B] text-sm font-semibold tracking-wide transition-colors hover:bg-[#DFC389] cursor-pointer whitespace-nowrap"
-            >
-              <span>New Game</span>
-              <span aria-hidden="true" className="text-xs transition-transform group-hover:translate-x-1">
-                →
-              </span>
-            </button>
+            {!GAME_BRAND.licensedRightsConfirmed && (
+              <p className="mt-3 max-w-[47ch] text-[9px] sm:text-[10px] leading-relaxed text-white/35" data-testid="licensing-gate-notice">
+                {GAME_BRAND.prototypeNotice}
+              </p>
+            )}
 
-            <button
-              type="button"
-              onClick={onContinue}
-              disabled={!latestSave}
-              className={`flex items-center justify-between w-full px-5 py-3 text-sm font-medium border transition-colors whitespace-nowrap ${
-                latestSave
-                  ? 'border-[#F1ECE2]/28 bg-[#101216]/90 text-[#F1ECE2] hover:border-[#C6A667] cursor-pointer'
-                  : 'border-[#F1ECE2]/12 bg-[#101216]/55 text-[#8F8A7F] cursor-not-allowed'
-              }`}
-            >
-              <span>Continue</span>
-              <span className="text-xs text-[#CFC7B8] tabular-nums">
-                {latestSave ? `${latestSave.label} · ${formatGameClock(latestSave.gameTimeMinutes)}` : 'No save yet'}
-              </span>
-            </button>
+            <div className="menu-primary-actions mt-8 flex flex-col sm:flex-row gap-2.5 sm:gap-3">
+              <button
+                type="button"
+                data-start="true"
+                onClick={onNewGame}
+                onPointerMove={handleMagneticMove}
+                onPointerLeave={clearMagnet}
+                className="menu-magnetic-button menu-primary-button group flex min-h-[54px] min-w-[205px] items-center justify-between gap-8 px-5 sm:px-6 text-left text-[11px] font-semibold uppercase tracking-[0.17em] cursor-pointer"
+              >
+                <span>New game</span>
+                <span aria-hidden="true" className="menu-button-arrow text-lg font-light">↗</span>
+              </button>
+              <button
+                type="button"
+                onClick={onContinue}
+                disabled={!latestSave}
+                className={`menu-secondary-button flex min-h-[54px] min-w-[205px] items-center justify-between gap-6 px-5 sm:px-6 text-left text-[11px] font-medium uppercase tracking-[0.15em] border transition-all duration-300 ${
+                  latestSave
+                    ? 'border-white/22 text-white/85 hover:border-white/65 hover:bg-white/[0.045] cursor-pointer'
+                    : 'border-white/10 text-white/30 cursor-not-allowed'
+                }`}
+              >
+                <span>Continue</span>
+                <span className="max-w-[135px] truncate text-[9px] normal-case tracking-normal text-white/42 tabular-nums">
+                  {latestSave ? `${latestSave.label} · ${formatGameClock(latestSave.gameTimeMinutes)}` : 'No save yet'}
+                </span>
+              </button>
+            </div>
+
+            <div className="mt-8 flex flex-wrap items-center gap-x-5 gap-y-2 text-[9px] uppercase tracking-[0.16em] text-white/34">
+              <span>WASD move</span>
+              <span>Mouse look</span>
+              <span>Shift run</span>
+              <span>E interact</span>
+              <span>V camera</span>
+              <span>Tab map</span>
+            </div>
           </div>
 
-          {/* Secondary editorial navigation */}
-          <nav aria-label="Main menu" className="mt-7 border-t border-[#F1ECE2]/14 pt-4">
-            <ul className="flex flex-col">
-              {secondaryLinks.map((item) => (
-                <li key={item.screen}>
-                  <button
-                    type="button"
-                    onClick={() => onNavigate(item.screen)}
-                    className="flex items-center justify-between w-full py-2 text-left text-sm text-[#CFC7B8] hover:text-[#F1ECE2] transition-colors cursor-pointer group"
-                  >
-                    <span className="group-hover:translate-x-1 transition-transform">{item.label}</span>
-                    {item.meta && (
-                      <span className="text-xs text-[#C6A667] whitespace-nowrap">{item.meta}</span>
-                    )}
-                  </button>
-                </li>
-              ))}
-            </ul>
-          </nav>
-        </div>
-      </main>
+          <div className="menu-stage-label absolute right-7 sm:right-10 lg:right-14 top-1/2 z-10 hidden md:flex -translate-y-1/2 flex-col items-end gap-2 text-right pointer-events-none">
+            <span className="text-[9px] uppercase tracking-[0.24em] text-white/45">Field vehicle / GT-01</span>
+            <span className="h-px w-14 bg-white/28" />
+            <span className="text-[8px] uppercase tracking-[0.18em] text-white/28">PMREM studio reflections</span>
+          </div>
 
-      {/* Bottom quiet attribution & control hint */}
-      <footer className="relative z-10 flex flex-wrap items-center justify-between gap-4 px-6 sm:px-12 pb-6 pt-3 text-xs text-[#8F8A7F]">
-        <span>WASD Move · Mouse Drag Look · Shift Run · E Interact · V Camera · Tab Map</span>
-        <span>
-          ©{' '}
-          <a
-            href="https://www.openstreetmap.org/copyright"
-            target="_blank"
-            rel="noreferrer"
-            className="text-[#CFC7B8] hover:text-[#DFC389] underline underline-offset-2"
-          >
-            OpenStreetMap contributors
-          </a>
-        </span>
-      </footer>
+          <div className="menu-scroll-cue absolute bottom-7 sm:bottom-9 right-6 sm:right-10 lg:right-14 flex items-center gap-3 text-[8px] uppercase tracking-[0.24em] text-white/44">
+            <span>Scroll to disassemble</span>
+            <span className="menu-scroll-line" aria-hidden="true" />
+            <span className="menu-scroll-arrow" aria-hidden="true">↓</span>
+          </div>
+          <div className="menu-frame-index absolute bottom-8 left-6 sm:left-10 lg:left-14 hidden sm:flex items-center gap-3 text-[8px] uppercase tracking-[0.22em] text-white/30">
+            <span>01</span><span className="h-px w-8 bg-white/20" /><span>Briefing</span>
+          </div>
+        </section>
+
+        <section className="menu-dossier-section relative min-h-[88svh] px-6 sm:px-10 lg:px-14 xl:px-[8vw] py-20 sm:py-24">
+          <div className="mx-auto max-w-[1380px]">
+            <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-5 border-b border-white/14 pb-7">
+              <div>
+                <div className="menu-eyebrow flex items-center gap-3 text-[9px] uppercase tracking-[0.26em] text-white/42">
+                  <span className="h-px w-7 bg-[#C6A667]" /> Field index / 07
+                </div>
+                <h2 className="mt-4 font-serif text-[clamp(2.5rem,5vw,5.25rem)] leading-[0.9] tracking-[-0.035em] text-[#E9E7E0]">
+                  OPEN THE DOSSIER
+                </h2>
+              </div>
+              <p className="max-w-[34ch] text-[11px] leading-relaxed text-white/43">
+                Intelligence, locations and field records. Every route starts with a decision.
+              </p>
+            </div>
+
+            <nav aria-label="Main menu" className="menu-index-grid mt-8 grid grid-cols-1 md:grid-cols-2">
+              {secondaryLinks.map((item) => (
+                <button
+                  key={item.screen}
+                  type="button"
+                  onClick={() => onNavigate(item.screen)}
+                  className="menu-index-item group flex items-center justify-between gap-6 border-b border-white/12 py-5 sm:py-6 text-left cursor-pointer"
+                >
+                  <span className="flex items-center gap-5 sm:gap-7 min-w-0">
+                    <span className="menu-index-number tabular-nums text-[10px] text-[#C6A667]/76">{item.number}</span>
+                    <span className="min-w-0">
+                      <span className="block text-[17px] sm:text-[19px] font-light tracking-[0.015em] text-white/82 group-hover:text-white transition-colors">
+                        {item.label}
+                      </span>
+                      <span className="mt-1 block text-[9px] uppercase tracking-[0.16em] text-white/34">{item.meta}</span>
+                    </span>
+                  </span>
+                  <span aria-hidden="true" className="menu-index-arrow shrink-0 text-xl text-white/35 transition-colors">↗</span>
+                </button>
+              ))}
+            </nav>
+
+            <footer className="mt-14 flex flex-col sm:flex-row sm:items-center justify-between gap-4 text-[9px] uppercase tracking-[0.15em] text-white/34">
+              <span>Prototype build · England & Scotland · 3D world in development</span>
+              <a
+                href="https://www.openstreetmap.org/copyright"
+                target="_blank"
+                rel="noreferrer"
+                className="text-white/48 hover:text-white underline underline-offset-4 decoration-white/25 transition-colors"
+              >
+                © OpenStreetMap contributors
+              </a>
+            </footer>
+          </div>
+        </section>
+      </main>
     </div>
   );
 }
