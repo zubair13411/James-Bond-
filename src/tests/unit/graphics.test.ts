@@ -712,6 +712,7 @@ test('humanoid bone rig blends locomotion, conversational gestures, gaze and fac
 });
 
 test('Settings clamping and save migration preserve AUTO, viewDistance, cloudy, and mist', () => {
+  assert.equal(DEFAULT_SETTINGS.graphicsPreset, 'AUTO', 'new installs should enable adaptive performance by default');
   const migrated = migrateSavePayload({
     schemaVersion: '0.9.0',
     slotNumber: 2,
