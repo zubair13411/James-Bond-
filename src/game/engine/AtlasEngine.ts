@@ -51,7 +51,7 @@ import { createCityIrradianceVolume, type CityIrradianceVolume } from './ProbeIr
 import { buildBuildingsForChunk, selectNearestBuildingVisualRecords, type BuildingVisualRecord } from '../world/buildingGenerator';
 import { buildStreetEnvironmentForChunk, updateStreetSteam, updateStreetPuddles, updateStreetTrafficSignals, type StreetSteamSystem } from '../world/streetEnvironment';
 import { buildTerrainForChunk } from '../world/terrainGenerator';
-import { advanceGameTimeMinutes, computeAtmosphereState, resolveEffectiveGraphics } from '../world/graphicsConfig';
+import { advanceGameTimeMinutes, computeAtmosphereState, resolveAutoGraphicsPreset, resolveEffectiveGraphics } from '../world/graphicsConfig';
 import { getCityNpcName } from '../world/cityIdentity';
 import { AssetPipeline } from '../assets/assetPipeline';
 import {
