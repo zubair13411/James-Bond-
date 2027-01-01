@@ -389,7 +389,7 @@ function makeMaterials() {
         shader.uniforms.uLondonRiverTime = waterWaveTime;
         shader.vertexShader = shader.vertexShader.replace(
           '#include <common>',
-          '#include <common>\\nuniform float uLondonRiverTime;'
+          '#include <common>\nuniform float uLondonRiverTime;'
         );
         shader.vertexShader = shader.vertexShader.replace(
           '#include <begin_vertex>',
