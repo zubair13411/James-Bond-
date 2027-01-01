@@ -133,6 +133,7 @@ cinematicUrl.searchParams.set('debugPlayer', '1');
 const diagnostics = {
   checkedAt: new Date().toISOString(),
   browser: null,
+  titleMenu: null,
   directRender: null,
   cinematicRender: null,
   consoleErrors: [],
@@ -171,6 +172,100 @@ function attachDiagnostics(page, mode) {
       error: request.failure()?.errorText || 'unknown',
     });
   });
+}
+
+async function runTitleMenuCase(url) {
+  const page = await browser.newPage({
+    viewport: { width: 1440, height: 900 },
+    deviceScaleFactor: 1,
+  });
+  attachDiagnostics(page, 'title-menu');
+  const titleUrl = new URL(url);
+  titleUrl.searchParams.delete('autostart');
+  titleUrl.searchParams.delete('cinematic');
+  titleUrl.searchParams.delete('debugPlayer');
+
+  let response = null;
+  let menuState = null;
+  try {
+    response = await page.goto(titleUrl.toString(), {
+      waitUntil: 'domcontentloaded',
+      timeout: 45000,
+    });
+    await page.getByRole('heading', { name: 'James Bond' }).waitFor({ state: 'visible', timeout: 90000 });
+    await page.getByRole('button', { name: /New game/i }).waitFor({ state: 'visible', timeout: 30000 });
+
+    menuState = await page.evaluate(() => {
+      const shell = document.querySelector('.main-menu-shell');
+      const canvas = document.querySelector('[data-testid="atlas-3d-canvas"] canvas');
+      const gl = canvas?.getContext('webgl2');
+      return {
+        title: document.querySelector('h1')?.getAttribute('aria-label') || document.querySelector('h1')?.innerText || '',
+        hasNewGame: [...document.querySelectorAll('button')].some((button) => /new game/i.test(button.textContent || '')),
+        dossierHeading: [...document.querySelectorAll('h2')].some((heading) => /open the dossier/i.test(heading.textContent || '')),
+        navigationItems: document.querySelectorAll('.menu-index-item').length,
+        hasCanvas: Boolean(canvas),
+        webgl2: Boolean(gl && gl instanceof WebGL2RenderingContext),
+        contextLost: gl ? gl.isContextLost() : null,
+        scrollHeight: shell?.scrollHeight ?? 0,
+        clientHeight: shell?.clientHeight ?? 0,
+        staticHeroImageCount: document.querySelectorAll('img[src*="atlas_london_twilight"]').length,
+      };
+    });
+
+    await page.screenshot({
+      path: 'artifacts/title-menu-preview.png',
+      fullPage: false,
+      animations: 'disabled',
+      caret: 'hide',
+      timeout: 60000,
+    });
+
+    await page.locator('.main-menu-shell').evaluate((element) => {
+      element.scrollTop = element.scrollHeight;
+    });
+    await page.waitForTimeout(650);
+    const scrollState = await page.locator('.main-menu-shell').evaluate((element) => ({
+      scrollTop: element.scrollTop,
+      scrollHeight: element.scrollHeight,
+      progress: Number.parseFloat(getComputedStyle(element).getPropertyValue('--menu-scroll-progress')) || 0,
+    }));
+    await page.screenshot({
+      path: 'artifacts/title-menu-dossier-preview.png',
+      fullPage: false,
+      animations: 'disabled',
+      caret: 'hide',
+      timeout: 60000,
+    });
+
+    const menuPassed = Boolean(
+      response?.status() === 200 &&
+      menuState?.hasNewGame &&
+      menuState?.dossierHeading &&
+      menuState?.navigationItems >= 7 &&
+      menuState?.hasCanvas &&
+      menuState?.webgl2 &&
+      menuState?.contextLost === false &&
+      menuState?.staticHeroImageCount === 0 &&
+      scrollState.scrollTop > 0 &&
+      scrollState.progress > 0.85
+    );
+    return {
+      httpStatus: response?.status() ?? null,
+      menuState,
+      scrollState,
+      menuPassed,
+    };
+  } catch (error) {
+    return {
+      httpStatus: response?.status() ?? null,
+      menuState,
+      error: String(error).slice(0, 1400),
+      menuPassed: false,
+    };
+  } finally {
+    await page.close();
+  }
 }
 
 async function runCase(url, mode, forceSoftwareGpuAcceptance) {
@@ -257,6 +352,8 @@ async function persistDiagnostics() {
 
 try {
   diagnostics.browser = await browser.version();
+  diagnostics.titleMenu = await runTitleMenuCase(previewUrl);
+  await persistDiagnostics();
   diagnostics.directRender = await runCase(directUrl, 'direct', false);
   await persistDiagnostics();
   diagnostics.cinematicRender = await runCase(cinematicUrl, 'cinematic', true);
@@ -278,7 +375,11 @@ try {
 
   diagnostics.shaderOrRuntimeErrors = shaderOrRuntimeErrors;
   diagnostics.result =
-    directPassed && cinematicPassed && shaderOrRuntimeErrors.length === 0 && diagnostics.pageErrors.length === 0
+    diagnostics.titleMenu?.menuPassed === true &&
+    directPassed &&
+    cinematicPassed &&
+    shaderOrRuntimeErrors.length === 0 &&
+    diagnostics.pageErrors.length === 0
       ? 'PASS'
       : 'FAIL';
 
