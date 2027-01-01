@@ -148,6 +148,7 @@ interface ActiveNpc {
   walkPhase: number;
   visualRoot?: THREE.Group;
   populationVisible?: boolean;
+  animationUpdateAccum?: number;
 }
 
 export interface AtlasEngineCallbacks {
@@ -264,6 +265,12 @@ export class AtlasEngine {
     entries: Array<{ record: BuildingVisualRecord; visual: THREE.Group | null }>;
   }> = [];
   private buildingLodAccum = 0;
+  private npcSimulationAccum = 0;
+  private trafficSimulationAccum = 0;
+  private streetSignalAccum = 0;
+  private steamUpdateAccum = 0;
+  private vehicleEffectsAccum = 0;
+  private currentEffectiveGraphicsPreset: Exclude<GraphicsPreset, 'AUTO'> = 'LOW';
   private farVehicleVisuals = new Map<string, THREE.Group>();
   private skyDome: SkyDomeController;
   private londonEnvironment: LondonEnvironmentController | null = null;
@@ -468,7 +475,7 @@ export class AtlasEngine {
     );
 
     this.renderer = new THREE.WebGLRenderer({
-      antialias: !this.isSoftwareGl,
+      antialias: !this.isSoftwareGl && initialSettings.graphicsPreset !== 'AUTO' && initialSettings.graphicsPreset !== 'LOW' && initialSettings.graphicsPreset !== 'MEDIUM',
       powerPreference: 'high-performance',
     });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -4007,6 +4014,7 @@ export class AtlasEngine {
       this.capabilities.maxAnisotropy || 1
     );
 
+    this.currentEffectiveGraphicsPreset = resolved.effectivePreset;
     this.materials.setAnisotropy(resolved.anisotropyTarget);
     this.renderer.toneMappingExposure = resolved.exposure;
     this.postProcessing?.setQuality(resolved.effectivePreset);
@@ -4353,13 +4361,22 @@ export class AtlasEngine {
       hourForSteam >= 1260;
     const steamIntensity =
       !this.activeInterior && this.settings.weatherEffectsEnabled && coldStreetAtmosphere ? 0.9 : 0;
+    this.streetSignalAccum += dt;
+    const updateSignals = this.streetSignalAccum >= 0.1;
+    if (updateSignals) this.streetSignalAccum = 0;
+    this.steamUpdateAccum += dt;
+    const updateSteam = this.steamUpdateAccum >= 1 / 30;
+    const steamDt = updateSteam ? Math.min(0.1, this.steamUpdateAccum) : 0;
+    if (updateSteam) this.steamUpdateAccum = 0;
     for (const batch of this.streetVisualBatches) {
       if (!batch.chunkGroup.parent) {
         if (batch.steam) batch.steam.points.visible = false;
         continue;
       }
-      updateStreetTrafficSignals(batch.streetGroup, this.elapsedSec);
-      if (batch.steam) updateStreetSteam(batch.steam, dt, steamIntensity);
+      // Signal meshes are nested deeply; 10 Hz is visually sufficient and
+      // avoids traversing every street object on every rendered frame.
+      if (updateSignals) updateStreetTrafficSignals(batch.streetGroup, this.elapsedSec);
+      if (batch.steam && updateSteam) updateStreetSteam(batch.steam, steamDt, steamIntensity);
     }
 
     this.smokeSourceAccum += dt;
@@ -4383,8 +4400,12 @@ export class AtlasEngine {
 
     // Living-city NPC AI simulation + 3-tier LOD + smooth animation blending
     if (!this.activeInterior) {
-      this.npcSim.step({
-        dt,
+      this.npcSimulationAccum += dt;
+      if (this.npcSimulationAccum >= 1 / 30) {
+        const npcStepDt = Math.min(0.1, this.npcSimulationAccum);
+        this.npcSimulationAccum = 0;
+        this.npcSim.step({
+        dt: npcStepDt,
         gameTimeMinutes: this.settings.gameTimeMinutes,
         weather: this.settings.weather,
         playerX: this.player.x,
@@ -4404,7 +4425,8 @@ export class AtlasEngine {
         eventBus: this.npcEventBus,
         memoryStore: this.npcMemoryStore,
         maxPathfindsPerTick: 2,
-      });
+        });
+      }
 
       this.npcPopCheckAccum += dt;
       if (this.npcPopCheckAccum >= 3.0) {
@@ -4442,7 +4464,12 @@ export class AtlasEngine {
               entity.animation === 'sit' ? 'sit' :
               entity.animation === 'greet' ? 'greet' :
               entity.animation === 'converse' ? 'talk' : 'idle';
-            this.updateFarCharacterAnimation(npc.id, importedState, dt);
+            npc.animationUpdateAccum = (npc.animationUpdateAccum ?? 0) + dt;
+            if (npc.animationUpdateAccum >= 1 / 20) {
+              const animationDt = Math.min(0.1, npc.animationUpdateAccum);
+              npc.animationUpdateAccum = 0;
+              this.updateFarCharacterAnimation(npc.id, importedState, animationDt);
+            }
             continue;
           }
 
@@ -4453,6 +4480,11 @@ export class AtlasEngine {
           );
           npc.rig.root.rotation.y = npc.yaw;
 
+          npc.animationUpdateAccum = (npc.animationUpdateAccum ?? 0) + dt;
+          const animationInterval = entity.lod === 'NEAR' ? 1 / 45 : 1 / 30;
+          if (npc.animationUpdateAccum < animationInterval) continue;
+          const animationDt = Math.min(0.1, npc.animationUpdateAccum);
+          npc.animationUpdateAccum = 0;
           const animationState: HumanAnimationState =
             entity.animation === 'run' ? 'run' :
             entity.animation === 'walk' || entity.animation === 'turn' ? 'walk' :
@@ -4477,7 +4509,7 @@ export class AtlasEngine {
                 ? THREE.MathUtils.clamp(entity.speed / 1.45, 0.82, 1.3)
                 : 1,
             time: this.elapsedSec + npc.rig.blinkOffset,
-            deltaSeconds: dt,
+            deltaSeconds: animationDt,
             talkIntensity: isSpeaking ? 0.55 : 0,
             viseme: this.dialogueSpeechNpcId === npc.id ? this.getDialogueViseme() : 'rest',
             gazeYaw,
@@ -4490,7 +4522,11 @@ export class AtlasEngine {
         }
       }
 
-      // Interior fallback breathing / pose
+      // Interior fallback breathing / pose is also updated at 30 Hz.
+      npc.animationUpdateAccum = (npc.animationUpdateAccum ?? 0) + dt;
+      if (npc.animationUpdateAccum < 1 / 30) continue;
+      const animationDt = Math.min(0.1, npc.animationUpdateAccum);
+      npc.animationUpdateAccum = 0;
       const block = npc.profileId
         ? resolveScheduleBlock(this.getNpcScheduleBlocks(npc.profileId, this.activeChunk.chunkId), this.settings.gameTimeMinutes)
         : null;
@@ -4500,7 +4536,7 @@ export class AtlasEngine {
       updateHumanRigAnimation(npc.rig, {
         state: npc.pose === 'sit' ? 'sit' : 'idle',
         time: this.elapsedSec + npc.rig.blinkOffset,
-        deltaSeconds: dt,
+        deltaSeconds: animationDt,
         talkIntensity: isSpeaking ? 0.55 : 0,
         viseme: this.dialogueSpeechNpcId === npc.id ? this.getDialogueViseme() : 'rest',
         gazeYaw: this.activeDialogueNpcId === npc.id ? -npc.yaw : 0,
@@ -4559,8 +4595,12 @@ export class AtlasEngine {
     }
 
     if (!this.activeInterior) {
-      this.trafficController.stepTraffic({
-        dt,
+      this.trafficSimulationAccum += dt;
+      if (this.trafficSimulationAccum >= 1 / 30) {
+        const trafficStepDt = Math.min(0.1, this.trafficSimulationAccum);
+        this.trafficSimulationAccum = 0;
+        this.trafficController.stepTraffic({
+        dt: trafficStepDt,
         gameTimeMinutes: this.settings.gameTimeMinutes,
         weather: this.settings.weather,
         playerX: this.player.x,
@@ -4572,7 +4612,8 @@ export class AtlasEngine {
         waterAreas: this.streamedSurfaceWaterAreas,
         roads: this.streamedSurfaceRoads,
         worldIndex: this.vehicleWorldIndex,
-      });
+        });
+      }
     }
     if (!this.activeInterior) {
       this.parkedTrafficRefreshAccum += dt;
@@ -4755,7 +4796,12 @@ export class AtlasEngine {
       rig.root.visible = true;
       syncVehicleRigVisuals(rig, v, blinkOn);
     }
-    this.vehicleSurfaceEffects?.update(dt, this.vehicleRegistry.getAllVehicles(), this.settings.weather, this.camera.position);
+    this.vehicleEffectsAccum += dt;
+    if (this.vehicleEffectsAccum >= 1 / 45) {
+      const effectsDt = Math.min(0.1, this.vehicleEffectsAccum);
+      this.vehicleEffectsAccum = 0;
+      this.vehicleSurfaceEffects?.update(effectsDt, this.vehicleRegistry.getAllVehicles(), this.settings.weather, this.camera.position);
+    }
 
     // Player-centered streaming evaluation (throttled ~4Hz for zero frame jitter)
     if (!this.activeInterior) {
@@ -5200,6 +5246,21 @@ export class AtlasEngine {
         loadedChunks: Math.max(1, this.loadedChunkIds.size),
         activeNpcs: (this.activeInterior ? this.interiorNpcs : this.exteriorNpcs).length,
       });
+      // AUTO quality changes only at the telemetry boundary, never mid-frame.
+      // The 80/100 FPS hysteresis prevents rapid quality oscillation around 90.
+      if (this.settings.graphicsPreset === 'AUTO') {
+        const nextProfile = resolveAutoGraphicsPreset({
+          isSoftwareGl: this.capabilities.isSoftwareGl,
+          maxTextureSize: this.capabilities.maxTextureSize,
+          devicePixelRatio: window.devicePixelRatio || 1,
+          viewportWidth: this.container.clientWidth || 1280,
+          viewportHeight: this.container.clientHeight || 720,
+          observedFps: this.lastFps,
+        });
+        if (nextProfile !== this.currentEffectiveGraphicsPreset) {
+          this.applyGraphicsSettings(this.settings);
+        }
+      }
       this.frameCounter = 0;
       this.fpsAccum = 0;
       this.telemetryAccum = 0;
