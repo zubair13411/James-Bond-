@@ -164,17 +164,17 @@ function createSpyGrandTourer(): { root: THREE.Group; parts: ExplodedPart[] } {
   const parts = root.userData.explodedParts as ExplodedPart[];
 
   const bodyMaterial = new THREE.MeshPhysicalMaterial({
-    color: 0x65717a,
+    color: 0x8b959c,
     metalness: 0.9,
-    roughness: 0.17,
+    roughness: 0.18,
     clearcoat: 1,
     clearcoatRoughness: 0.12,
     envMapIntensity: 1.65,
   });
   const panelMaterial = new THREE.MeshPhysicalMaterial({
-    color: 0x87929a,
+    color: 0xa3adb3,
     metalness: 0.88,
-    roughness: 0.18,
+    roughness: 0.19,
     clearcoat: 1,
     clearcoatRoughness: 0.14,
     envMapIntensity: 1.7,
@@ -383,13 +383,13 @@ export function createTitleHeroScene(): TitleHeroScene {
   });
   actor.root.name = 'title-spy-character';
   actor.root.position.set(-2.12, 0.035, 0.68);
-  actor.root.rotation.y = -0.13;
+  actor.root.rotation.y = Math.PI - 0.13;
   actor.root.scale.setScalar(1.28);
   root.add(actor.root);
 
   const car = createSpyGrandTourer();
   car.root.position.set(2.12, 0.02, -0.2);
-  car.root.rotation.y = -0.12;
+  car.root.rotation.y = Math.PI - 0.12;
   root.add(car.root);
 
   const stageRimGeometry = new THREE.CylinderGeometry(6.4, 6.6, 0.12, 64, 1, false);
@@ -426,13 +426,13 @@ export function createTitleHeroScene(): TitleHeroScene {
       const explode = THREE.MathUtils.smoothstep(scroll, 0.12, 0.86);
       root.rotation.y = THREE.MathUtils.lerp(-0.025, 0.055, (pointerX + 1) * 0.5);
       root.rotation.x = THREE.MathUtils.lerp(0.018, -0.018, (pointerY + 1) * 0.5);
-      actor.root.rotation.y = -0.13 + pointerX * 0.08;
+      actor.root.rotation.y = Math.PI - 0.13 + pointerX * 0.08;
       actor.root.position.y = 0.035 + Math.sin(elapsedSeconds * 1.2) * 0.012;
       if (depthWordmark) {
         depthWordmark.position.x = 0.65 - pointerX * 0.24;
         depthWordmark.position.y = 3.45 - scroll * 0.18 + pointerY * 0.12;
       }
-      car.root.rotation.y = -0.12 + Math.sin(elapsedSeconds * 0.23) * 0.045;
+      car.root.rotation.y = Math.PI - 0.12 + Math.sin(elapsedSeconds * 0.23) * 0.045;
 
       for (const part of car.parts) {
         part.object.position.copy(part.basePosition).addScaledVector(part.offset, explode);
