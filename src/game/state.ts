@@ -25,7 +25,7 @@ export const DEFAULT_KEY_BINDINGS: KeyBindings = {
 };
 
 export const DEFAULT_SETTINGS: GameSettings = {
-  graphicsPreset: 'HIGH',
+  graphicsPreset: 'AUTO',
   shadowQuality: 'medium',
   renderScale: 1.0,
   textureQuality: 'high',
@@ -302,12 +302,25 @@ export function loadLocalSettings(): GameSettings {
       typeof parsed.viewDistance === 'number' && Number.isFinite(parsed.viewDistance)
         ? Math.max(240, Math.min(850, parsed.viewDistance))
         : DEFAULT_SETTINGS.viewDistance;
-    const validPreset =
-      parsed.graphicsPreset === 'AUTO' ||
-      parsed.graphicsPreset === 'LOW' ||
-      parsed.graphicsPreset === 'MEDIUM' ||
-      parsed.graphicsPreset === 'HIGH' ||
-      parsed.graphicsPreset === 'ULTRA'
+    // Earlier releases defaulted to HIGH with the exact values below.
+    // Migrate that legacy default profile to AUTO so existing installations
+    // also receive the new frame-rate-aware 90 FPS quality controller.
+    const legacyHighDefault =
+      parsed.graphicsPreset === 'HIGH' &&
+      (parsed.shadowQuality === undefined || parsed.shadowQuality === 'medium') &&
+      (parsed.renderScale === undefined || parsed.renderScale === 1.0) &&
+      (parsed.textureQuality === undefined || parsed.textureQuality === 'high') &&
+      (parsed.antialiasing === undefined || parsed.antialiasing === true) &&
+      (parsed.viewDistance === undefined || parsed.viewDistance === 600) &&
+      (parsed.environmentDetail === undefined || parsed.environmentDetail === 'high') &&
+      (parsed.lightingQuality === undefined || parsed.lightingQuality === 'high');
+    const validPreset = legacyHighDefault
+      ? 'AUTO'
+      : parsed.graphicsPreset === 'AUTO' ||
+          parsed.graphicsPreset === 'LOW' ||
+          parsed.graphicsPreset === 'MEDIUM' ||
+          parsed.graphicsPreset === 'HIGH' ||
+          parsed.graphicsPreset === 'ULTRA'
         ? parsed.graphicsPreset
         : DEFAULT_SETTINGS.graphicsPreset;
     const validWeather =
