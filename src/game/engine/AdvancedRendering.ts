@@ -91,6 +91,8 @@ export class ScreenSpaceRaymarchPass extends Pass {
       fragmentShader: `
         precision highp float;
         precision highp int;
+        // GLSL ES does not define a default precision for sampler3D.
+        precision highp sampler3D;
         in vec2 vUv;
         out vec4 outColor;
         uniform sampler2D tColor;
