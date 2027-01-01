@@ -384,7 +384,7 @@ export function createTitleHeroScene(): TitleHeroScene {
   actor.root.name = 'title-spy-character';
   actor.root.position.set(-2.12, 0.035, 0.68);
   actor.root.rotation.y = -0.13;
-  actor.root.scale.setScalar(1.12);
+  actor.root.scale.setScalar(1.28);
   root.add(actor.root);
 
   const car = createSpyGrandTourer();
@@ -397,10 +397,22 @@ export function createTitleHeroScene(): TitleHeroScene {
     color: 0x141a20, metalness: 0.72, roughness: 0.38,
   });
   const stageRim = new THREE.Mesh(stageRimGeometry, stageRimMaterial);
-  stageRim.position.set(0.05, -0.12, 0.1);
+  stageRim.position.set(0.05, -0.02, 0.1);
   stageRim.scale.set(1, 1, 0.58);
   stageRim.receiveShadow = true;
   root.add(stageRim);
+  const stageRingGeometry = new THREE.TorusGeometry(6.38, 0.035, 8, 96);
+  const stageRingMaterial = new THREE.MeshStandardMaterial({
+    color: 0x6f7c84,
+    metalness: 0.92,
+    roughness: 0.24,
+    emissive: 0x151c22,
+    emissiveIntensity: 0.18,
+  });
+  const stageRing = new THREE.Mesh(stageRingGeometry, stageRingMaterial);
+  stageRing.rotation.x = -Math.PI / 2;
+  stageRing.position.set(0.05, 0.045, 0.1);
+  root.add(stageRing);
 
   root.userData.actor = actor;
   root.userData.car = car.root;
@@ -469,6 +481,8 @@ export function createTitleHeroScene(): TitleHeroScene {
       for (const resource of resources) resource.dispose();
       stageRimGeometry.dispose();
       stageRimMaterial.dispose();
+      stageRingGeometry.dispose();
+      stageRingMaterial.dispose();
     },
   };
 }
