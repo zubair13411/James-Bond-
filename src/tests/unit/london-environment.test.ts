@@ -102,14 +102,14 @@ describe('London showcase environment', () => {
     assert.ok(riverMaterial.normalMap.repeat.x >= 7 && riverMaterial.normalMap.repeat.y >= 7);
     const shader = {
       uniforms: {} as Record<string, { value: unknown }>,
-      vertexShader: '#include <common>\\n#include <begin_vertex>',
+      vertexShader: '#include <common>\n#include <begin_vertex>',
       fragmentShader: '',
     };
     riverMaterial.onBeforeCompile(shader as never, {} as never);
     assert.ok(shader.uniforms.uLondonRiverTime, 'Thames shader should bind its animation clock uniform');
     assert.match(
       shader.vertexShader,
-      /#include <common>\\n?uniform float uLondonRiverTime;/,
+      /#include <common>\n?uniform float uLondonRiverTime;/,
       'Thames shader must declare its wave-time uniform on a separate GLSL line',
     );
     assert.match(shader.vertexShader, /thamesLongWave/, 'Thames vertex shader should retain wave displacement');
