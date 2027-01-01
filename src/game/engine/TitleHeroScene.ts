@@ -339,10 +339,11 @@ export function createTitleHeroScene(): TitleHeroScene {
   car.root.rotation.y = -0.12;
   root.add(car.root);
 
-  const stageRim = new THREE.Mesh(
-    new THREE.CylinderGeometry(6.4, 6.6, 0.12, 64, 1, false),
-    new THREE.MeshStandardMaterial({ color: 0x141a20, metalness: 0.72, roughness: 0.38 })
-  );
+  const stageRimGeometry = new THREE.CylinderGeometry(6.4, 6.6, 0.12, 64, 1, false);
+  const stageRimMaterial = new THREE.MeshStandardMaterial({
+    color: 0x141a20, metalness: 0.72, roughness: 0.38,
+  });
+  const stageRim = new THREE.Mesh(stageRimGeometry, stageRimMaterial);
   stageRim.position.set(0.05, -0.12, 0.1);
   stageRim.scale.set(1, 1, 0.58);
   stageRim.receiveShadow = true;
@@ -403,6 +404,8 @@ export function createTitleHeroScene(): TitleHeroScene {
         materials.forEach((material) => resources.add(material));
       });
       for (const resource of resources) resource.dispose();
+      stageRimGeometry.dispose();
+      stageRimMaterial.dispose();
     },
   };
 }
