@@ -4601,16 +4601,16 @@ export class AtlasEngine {
         this.titlePointer.y
       );
       const narrow = this.container.clientWidth < 760;
-      const cameraX = narrow ? 7.1 : 7.8;
+      const cameraX = narrow ? 7.0 : 7.65;
       this.camera.position.set(
-        this.player.x + cameraX + this.titlePointer.x * 0.48,
-        (narrow ? 6.8 : 7.25) - this.titlePointer.y * 0.24,
-        this.player.z + (narrow ? 19.5 : 17.8)
+        this.player.x + cameraX + this.titlePointer.x * 0.42,
+        (narrow ? 5.85 : 6.15) - this.titlePointer.y * 0.2,
+        this.player.z + (narrow ? 16.2 : 14.6)
       );
       this.camera.lookAt(
-        this.player.x + (narrow ? 6.35 : 6.6) + this.titlePointer.x * 0.22,
-        1.3 - this.titlePointer.y * 0.08,
-        this.player.z - 1.25
+        this.player.x + (narrow ? 6.35 : 6.55) + this.titlePointer.x * 0.2,
+        1.15 - this.titlePointer.y * 0.07,
+        this.player.z - 1.15
       );
       return;
     }
