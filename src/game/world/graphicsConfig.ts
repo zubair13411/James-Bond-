@@ -84,17 +84,16 @@ export function resolveAutoGraphicsPreset(profile: GraphicsHardwareProfile): Exc
   if (profile.isSoftwareGl) return 'LOW';
   const pixels = Math.max(1, profile.viewportWidth * profile.viewportHeight);
   const fps = profile.observedFps;
+  // Do not infer a powerful GPU from MAX_TEXTURE_SIZE alone: integrated GPUs
+  // often expose large texture limits while struggling with a dense 3D scene.
+  // Start conservatively until real frame-rate telemetry is available.
   if (typeof fps === 'number' && Number.isFinite(fps) && fps > 0) {
-    if (fps < 24) return 'LOW';
-    if (fps < 40) return 'MEDIUM';
-  }
-  if (profile.maxTextureSize >= 8192 && pixels <= 2560 * 1600 && profile.devicePixelRatio >= 1) {
-    return 'HIGH';
-  }
-  if (profile.maxTextureSize >= 4096) {
+    if (fps < 28) return 'LOW';
+    if (fps < 52) return 'MEDIUM';
+    if (fps >= 52 && profile.maxTextureSize >= 8192 && pixels <= 2560 * 1600) return 'HIGH';
     return 'MEDIUM';
   }
-  return 'LOW';
+  return profile.maxTextureSize >= 2048 ? 'MEDIUM' : 'LOW';
 }
 
 export function getPresetDefaults(
@@ -117,8 +116,8 @@ export function getPresetDefaults(
       return {
         shadowQuality: 'low',
         textureQuality: 'medium',
-        renderScale: 0.9,
-        viewDistance: 440,
+        renderScale: 0.82,
+        viewDistance: 380,
         environmentDetail: 'medium',
         lightingQuality: 'medium',
       };
