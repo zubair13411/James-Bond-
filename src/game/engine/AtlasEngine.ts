@@ -4333,7 +4333,7 @@ export class AtlasEngine {
     this.weatherUpdateAccum += dt;
     if (this.weatherUpdateAccum >= 1 / 60) {
       const weatherDt = Math.min(0.1, this.weatherUpdateAccum);
-      this.weatherUpdateAccum = 0;
+      this.weatherUpdateAccum %= 1 / 60;
       if (this.rainLines && this.rainLines.visible && this.rainVelocities) {
         const attr = this.rainLines.geometry.attributes.position as THREE.BufferAttribute;
         for (let i = 0; i < this.rainVelocities.length; i++) {
