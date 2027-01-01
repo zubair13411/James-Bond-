@@ -270,6 +270,8 @@ export class AtlasEngine {
   private streetSignalAccum = 0;
   private steamUpdateAccum = 0;
   private vehicleEffectsAccum = 0;
+  private weatherUpdateAccum = 0;
+  private interactionRefreshAccum = 0;
   private currentEffectiveGraphicsPreset: Exclude<GraphicsPreset, 'AUTO'> = 'LOW';
   private farVehicleVisuals = new Map<string, THREE.Group>();
   private skyDome: SkyDomeController;
@@ -4318,34 +4320,40 @@ export class AtlasEngine {
       }
     }
 
-    // Animate rain streaks & drifting mist around player
-    if (this.rainLines && this.rainLines.visible && this.rainVelocities) {
-      const attr = this.rainLines.geometry.attributes.position as THREE.BufferAttribute;
-      for (let i = 0; i < this.rainVelocities.length; i++) {
-        const o = i * 2;
-        const dy = this.rainVelocities[i] * dt;
-        const streakLen = attr.getY(o) - attr.getY(o + 1);
-        let yTop = attr.getY(o) - dy;
-        let xTop = attr.getX(o) - dy * 0.12;
-        if (yTop < 0) {
-          yTop = 26;
-          xTop = (Math.random() - 0.5) * 76;
+    // Particle buffers do not need to be rewritten at the full render rate.
+    // 60 Hz keeps rain/mist fluid while leaving CPU time for 90 Hz rendering.
+    this.weatherUpdateAccum += dt;
+    if (this.weatherUpdateAccum >= 1 / 60) {
+      const weatherDt = Math.min(0.1, this.weatherUpdateAccum);
+      this.weatherUpdateAccum = 0;
+      if (this.rainLines && this.rainLines.visible && this.rainVelocities) {
+        const attr = this.rainLines.geometry.attributes.position as THREE.BufferAttribute;
+        for (let i = 0; i < this.rainVelocities.length; i++) {
+          const o = i * 2;
+          const dy = this.rainVelocities[i] * weatherDt;
+          const streakLen = attr.getY(o) - attr.getY(o + 1);
+          let yTop = attr.getY(o) - dy;
+          let xTop = attr.getX(o) - dy * 0.12;
+          if (yTop < 0) {
+            yTop = 26;
+            xTop = (Math.random() - 0.5) * 76;
+          }
+          attr.setXY(o, xTop, yTop);
+          attr.setXY(o + 1, xTop - 0.14, yTop - streakLen);
         }
-        attr.setXY(o, xTop, yTop);
-        attr.setXY(o + 1, xTop - 0.14, yTop - streakLen);
+        attr.needsUpdate = true;
+        this.rainLines.position.set(this.player.x, 0, this.player.z);
       }
-      attr.needsUpdate = true;
-      this.rainLines.position.set(this.player.x, 0, this.player.z);
-    }
-    if (this.weatherPoints && this.weatherPoints.visible) {
-      const attr = this.weatherPoints.geometry.attributes.position as THREE.BufferAttribute;
-      for (let i = 0; i < attr.count; i++) {
-        let py = attr.getY(i) - 1.1 * dt;
-        if (py < 0) py = 12;
-        attr.setY(i, py);
+      if (this.weatherPoints && this.weatherPoints.visible) {
+        const attr = this.weatherPoints.geometry.attributes.position as THREE.BufferAttribute;
+        for (let i = 0; i < attr.count; i++) {
+          let py = attr.getY(i) - 1.1 * weatherDt;
+          if (py < 0) py = 12;
+          attr.setY(i, py);
+        }
+        attr.needsUpdate = true;
+        this.weatherPoints.position.set(this.player.x, 0, this.player.z);
       }
-      attr.needsUpdate = true;
-      this.weatherPoints.position.set(this.player.x, 0, this.player.z);
     }
 
     if (this.activeInterior) updateInteriorElevators(this.interiorGroup, dt);
@@ -4813,12 +4821,17 @@ export class AtlasEngine {
       }
     }
 
-    // Update contextual interaction detection and flush HUD immediately if prompt changes
-    this.detectInteraction();
-    const interactKey = this.currentInteraction ? `${this.currentInteraction.type}:${this.currentInteraction.id}` : '';
-    if (interactKey !== this.lastEmittedInteractKey) {
-      this.lastEmittedInteractKey = interactKey;
-      this.emitHudSnapshot();
+    // Nearby interaction search scans streamed world entities; 10 Hz is
+    // responsive for prompts without repeating that search on every frame.
+    this.interactionRefreshAccum += dt;
+    if (this.interactionRefreshAccum >= 0.1) {
+      this.interactionRefreshAccum %= 0.1;
+      this.detectInteraction();
+      const interactKey = this.currentInteraction ? `${this.currentInteraction.type}:${this.currentInteraction.id}` : '';
+      if (interactKey !== this.lastEmittedInteractKey) {
+        this.lastEmittedInteractKey = interactKey;
+        this.emitHudSnapshot();
+      }
     }
 
     // Update camera (Vehicle Chase / Far Chase / Hood OR On-Foot 1P / 3P) with obstruction pull-in
