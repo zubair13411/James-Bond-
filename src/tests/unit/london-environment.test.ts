@@ -100,6 +100,19 @@ describe('London showcase environment', () => {
     const riverMaterial = river.material as THREE.MeshPhysicalMaterial;
     assert.ok(riverMaterial.normalMap instanceof THREE.DataTexture, 'Thames water should use a generated tiled normal map');
     assert.ok(riverMaterial.normalMap.repeat.x >= 7 && riverMaterial.normalMap.repeat.y >= 7);
+    const shader = {
+      uniforms: {} as Record<string, { value: unknown }>,
+      vertexShader: '#include <common>\\n#include <begin_vertex>',
+      fragmentShader: '',
+    };
+    riverMaterial.onBeforeCompile(shader as never, {} as never);
+    assert.ok(shader.uniforms.uLondonRiverTime, 'Thames shader should bind its animation clock uniform');
+    assert.match(
+      shader.vertexShader,
+      /#include <common>\\n?uniform float uLondonRiverTime;/,
+      'Thames shader must declare its wave-time uniform on a separate GLSL line',
+    );
+    assert.match(shader.vertexShader, /thamesLongWave/, 'Thames vertex shader should retain wave displacement');
     let waterTextureDisposed = false;
     riverMaterial.normalMap.addEventListener('dispose', () => {
       waterTextureDisposed = true;
