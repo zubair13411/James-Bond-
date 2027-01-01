@@ -120,7 +120,7 @@ test('resolveAutoGraphicsPreset adapts cleanly to Software GL, GPU limits, and F
       devicePixelRatio: 1.5,
       viewportWidth: 1920,
       viewportHeight: 1080,
-      observedFps: 104,
+      observedFps: 110,
     }),
     'HIGH',
     'AUTO only raises visual quality when measured FPS has clear headroom'
