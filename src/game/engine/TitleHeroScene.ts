@@ -164,17 +164,17 @@ function createSpyGrandTourer(): { root: THREE.Group; parts: ExplodedPart[] } {
   const parts = root.userData.explodedParts as ExplodedPart[];
 
   const bodyMaterial = new THREE.MeshPhysicalMaterial({
-    color: 0x252d34,
-    metalness: 0.82,
-    roughness: 0.2,
+    color: 0x65717a,
+    metalness: 0.9,
+    roughness: 0.17,
     clearcoat: 1,
     clearcoatRoughness: 0.12,
     envMapIntensity: 1.65,
   });
   const panelMaterial = new THREE.MeshPhysicalMaterial({
-    color: 0x303940,
-    metalness: 0.78,
-    roughness: 0.22,
+    color: 0x87929a,
+    metalness: 0.88,
+    roughness: 0.18,
     clearcoat: 1,
     clearcoatRoughness: 0.14,
     envMapIntensity: 1.7,
@@ -343,12 +343,26 @@ function createSpyGrandTourer(): { root: THREE.Group; parts: ExplodedPart[] } {
   root.add(groundReflection);
 
   const lights: THREE.Light[] = [
-    new THREE.PointLight(0xd8e7f1, 7.5, 18, 2),
-    new THREE.PointLight(0xf1d0a0, 5.5, 15, 2),
+    new THREE.PointLight(0xd8e7f1, 11, 20, 1.8),
+    new THREE.PointLight(0xf1d0a0, 7.5, 17, 1.8),
+    new THREE.PointLight(0xe7edf2, 8.5, 12, 2),
   ];
   lights[0]!.position.set(-3.5, 4.2, -0.7);
   lights[1]!.position.set(3.4, 2.2, 2.5);
-  root.add(...lights);
+  // Front fill lifts the dark-suited figure and reveals the vehicle's brushed
+  // steel panels without flattening the dramatic monochrome silhouette.
+  lights[2]!.position.set(-1.6, 3.4, 5.4);
+
+  const keyLight = new THREE.DirectionalLight(0xdce7ef, 2.15);
+  keyLight.position.set(-5.5, 8, 7.5);
+  keyLight.target.position.set(0, 0.9, -0.35);
+  keyLight.castShadow = false;
+
+  const rimLight = new THREE.DirectionalLight(0x9fb7c8, 2.8);
+  rimLight.position.set(5.5, 5.2, -5.5);
+  rimLight.target.position.set(0, 1.1, 0);
+  rimLight.castShadow = false;
+  root.add(...lights, keyLight, keyLight.target, rimLight, rimLight.target);
 
   return { root, parts };
 }
@@ -360,9 +374,9 @@ export function createTitleHeroScene(): TitleHeroScene {
   if (depthWordmark) root.add(depthWordmark);
 
   const actor: ArticulatedHuman = createHumanRig({
-    coatColor: 0x090d12,
-    trouserColor: 0x11151a,
-    skinColor: 0xb98f72,
+    coatColor: 0x1c2329,
+    trouserColor: 0x11161b,
+    skinColor: 0xc89f83,
     hairColor: 0x17191c,
     accentColor: 0xc6a667,
     isProtagonist: true,
