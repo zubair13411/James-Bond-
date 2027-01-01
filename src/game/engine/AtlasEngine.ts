@@ -272,6 +272,7 @@ export class AtlasEngine {
   private vehicleEffectsAccum = 0;
   private weatherUpdateAccum = 0;
   private interactionRefreshAccum = 0;
+  private atmosphereUpdateAccum = 0;
   private currentEffectiveGraphicsPreset: Exclude<GraphicsPreset, 'AUTO'> = 'LOW';
   private farVehicleVisuals = new Map<string, THREE.Group>();
   private skyDome: SkyDomeController;
@@ -4316,7 +4317,14 @@ export class AtlasEngine {
       }
       this.settings.gameTimeMinutes = nextTime;
       if (!this.activeInterior) {
-        this.updateAtmosphere(nextTime, this.settings.weather);
+        // Atmosphere application traverses streamed puddles and updates shared
+        // materials/lights. The game clock advances slowly, so 4 Hz is visually
+        // smooth and avoids doing scene-wide work on every render frame.
+        this.atmosphereUpdateAccum += dt;
+        if (this.atmosphereUpdateAccum >= 0.25) {
+          this.atmosphereUpdateAccum %= 0.25;
+          this.updateAtmosphere(nextTime, this.settings.weather);
+        }
       }
     }
 
