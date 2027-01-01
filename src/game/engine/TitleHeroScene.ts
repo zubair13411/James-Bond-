@@ -120,6 +120,43 @@ function createWheel(
   return wheel;
 }
 
+function createDepthWordmark(): THREE.Mesh | null {
+  if (typeof document === 'undefined') return null;
+  const canvas = document.createElement('canvas');
+  canvas.width = 2048;
+  canvas.height = 768;
+  const context = canvas.getContext('2d');
+  if (!context) return null;
+
+  context.clearRect(0, 0, canvas.width, canvas.height);
+  context.textBaseline = 'middle';
+  context.shadowColor = 'rgba(178, 194, 204, 0.26)';
+  context.shadowBlur = 32;
+  context.font = '500 258px "Cormorant Garamond", Georgia, serif';
+  context.fillStyle = 'rgba(235, 237, 232, 0.54)';
+  context.fillText('JAMES', 80, 250);
+  context.font = '500 278px "Cormorant Garamond", Georgia, serif';
+  context.fillStyle = 'rgba(188, 195, 197, 0.48)';
+  context.fillText('BOND', 84, 555);
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.minFilter = THREE.LinearMipmapLinearFilter;
+  texture.magFilter = THREE.LinearFilter;
+  const material = new THREE.MeshBasicMaterial({
+    map: texture,
+    transparent: true,
+    depthWrite: false,
+    depthTest: true,
+    side: THREE.DoubleSide,
+    toneMapped: false,
+  });
+  const plane = new THREE.Mesh(new THREE.PlaneGeometry(10.2, 3.85), material);
+  plane.name = 'depth-wordmark-behind-vehicle';
+  plane.position.set(0.65, 3.45, -3.25);
+  return plane;
+}
+
 function createSpyGrandTourer(): { root: THREE.Group; parts: ExplodedPart[] } {
   const root = new THREE.Group();
   root.name = 'title-hero-grand-tourer';
@@ -319,6 +356,8 @@ function createSpyGrandTourer(): { root: THREE.Group; parts: ExplodedPart[] } {
 export function createTitleHeroScene(): TitleHeroScene {
   const root = new THREE.Group();
   root.name = 'title-hero-stage';
+  const depthWordmark = createDepthWordmark();
+  if (depthWordmark) root.add(depthWordmark);
 
   const actor: ArticulatedHuman = createHumanRig({
     coatColor: 0x090d12,
@@ -363,6 +402,10 @@ export function createTitleHeroScene(): TitleHeroScene {
       root.rotation.x = THREE.MathUtils.lerp(0.018, -0.018, (pointerY + 1) * 0.5);
       actor.root.rotation.y = -0.13 + pointerX * 0.08;
       actor.root.position.y = 0.035 + Math.sin(elapsedSeconds * 1.2) * 0.012;
+      if (depthWordmark) {
+        depthWordmark.position.x = 0.65 - pointerX * 0.24;
+        depthWordmark.position.y = 3.45 - scroll * 0.18 + pointerY * 0.12;
+      }
       car.root.rotation.y = -0.12 + Math.sin(elapsedSeconds * 0.23) * 0.045;
 
       for (const part of car.parts) {
@@ -395,6 +438,12 @@ export function createTitleHeroScene(): TitleHeroScene {
     },
     dispose() {
       disposeHumanRig(actor);
+      if (depthWordmark) {
+        const wordmarkMaterial = depthWordmark.material as THREE.MeshBasicMaterial;
+        wordmarkMaterial.map?.dispose();
+        depthWordmark.geometry.dispose();
+        wordmarkMaterial.dispose();
+      }
       const resources = new Set<THREE.BufferGeometry | THREE.Material>();
       car.root.traverse((object) => {
         const mesh = object as THREE.Mesh;
