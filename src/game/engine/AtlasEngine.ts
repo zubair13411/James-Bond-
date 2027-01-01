@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { bindMocapClipsToHumanRig, retarget100StyleBvhClip, retarget100StyleWavingClip } from '../animation/mocapPipeline';
 import { CinematicPostProcessing, DynamicReflectionProbe, shouldEnableCinematicPostProcessing } from './CinematicRenderPipeline';
+import { createTitleHeroScene, type TitleHeroScene } from './TitleHeroScene';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { clone as cloneSkinnedScene } from 'three/addons/utils/SkeletonUtils.js';
 import type {
@@ -391,6 +392,9 @@ export class AtlasEngine {
   private camPos = new THREE.Vector3(0, 6, 12);
   private camLook = new THREE.Vector3(0, 1.5, 0);
   private mode: 'title' | 'playing' | 'paused' = 'title';
+  private titleHeroScene: TitleHeroScene;
+  private titleMenuProgress = 0;
+  private readonly titlePointer = new THREE.Vector2();
   private settings: GameSettings;
   private npcProfiles: NpcProfile[];
 
@@ -505,6 +509,11 @@ export class AtlasEngine {
     this.fog = new THREE.FogExp2(0x161b24, 0.0065);
     this.scene.fog = this.fog;
     this.scene.background = new THREE.Color(0x161b24);
+
+    // The title-stage spy and grand tourer share the existing WebGL scene and
+    // PMREM environment; no second renderer or duplicate GPU context is created.
+    this.titleHeroScene = createTitleHeroScene();
+    this.scene.add(this.titleHeroScene.root);
 
     // Mandatory studio environment map for metallic/glass PBR fidelity (tracked for disposal)
     const pmrem = new THREE.PMREMGenerator(this.renderer);
@@ -635,6 +644,8 @@ export class AtlasEngine {
 
     this.buildRainSystem();
     this.loadChunk(initialChunk);
+    this.titleHeroScene.root.position.set(this.player.x + 6.5, 0, this.player.z - 1.1);
+    this.titleHeroScene.root.visible = true;
     this.applyGraphicsSettings(initialSettings);
     this.updateAtmosphere(initialSettings.gameTimeMinutes, initialSettings.weather);
 
@@ -2704,8 +2715,13 @@ export class AtlasEngine {
     this.interiorLightB.intensity = 0;
   }
 
+  public setTitleMenuProgress(progress: number): void {
+    this.titleMenuProgress = THREE.MathUtils.clamp(Number.isFinite(progress) ? progress : 0, 0, 1);
+  }
+
   public setMode(mode: 'title' | 'playing' | 'paused'): void {
     this.mode = mode;
+    this.titleHeroScene.root.visible = mode === 'title';
     this.input.setActive(mode === 'playing');
     if (mode !== 'playing') {
       this.audio.updateVehicleAudio(false, 0, 0, false);
@@ -4219,6 +4235,7 @@ export class AtlasEngine {
 
   private bindEvents(): void {
     window.addEventListener('resize', this.handleResize, { passive: true });
+    window.addEventListener('pointermove', this.handleTitlePointerMove, { passive: true });
     if (typeof ResizeObserver !== 'undefined') {
       this.resizeObserver = new ResizeObserver(() => this.handleResize());
       this.resizeObserver.observe(this.container);
@@ -4227,6 +4244,17 @@ export class AtlasEngine {
     canvas.addEventListener('webglcontextlost', this.handleContextLost);
     canvas.addEventListener('webglcontextrestored', this.handleContextRestored);
   }
+
+  private handleTitlePointerMove = (event: PointerEvent): void => {
+    if (this.mode !== 'title') return;
+    const rect = this.container.getBoundingClientRect();
+    const width = Math.max(1, rect.width);
+    const height = Math.max(1, rect.height);
+    this.titlePointer.set(
+      THREE.MathUtils.clamp(((event.clientX - rect.left) / width) * 2 - 1, -1, 1),
+      THREE.MathUtils.clamp(1 - ((event.clientY - rect.top) / height) * 2, -1, 1)
+    );
+  };
 
   private handleResize = (): void => {
     if (this.disposed) return;
@@ -4561,16 +4589,29 @@ export class AtlasEngine {
     }
 
     if (this.mode === 'title') {
-      // Smooth cinematic flyover tour over Whitehall / Royal Mile
-      this.titleTourTime += dt * 0.14;
-      const radius = 34;
-      const angle = this.titleTourTime;
-      this.camera.position.set(
-        this.player.x + Math.sin(angle) * radius,
-        14 + Math.sin(angle * 0.7) * 3,
-        this.player.z + Math.cos(angle) * radius
+      // An editorial three-quarter composition keeps the 3D spy and grand
+      // tourer on the right while the HTML menu owns the left negative space.
+      // Pointer movement adds a restrained camera parallax; page scroll drives
+      // the same car's exploded-view animation through setTitleMenuProgress().
+      this.titleHeroScene.update(
+        this.elapsedSec,
+        dt,
+        this.titleMenuProgress,
+        this.titlePointer.x,
+        this.titlePointer.y
       );
-      this.camera.lookAt(this.player.x, 6.5, this.player.z);
+      const narrow = this.container.clientWidth < 760;
+      const cameraX = narrow ? 7.1 : 7.8;
+      this.camera.position.set(
+        this.player.x + cameraX + this.titlePointer.x * 0.48,
+        (narrow ? 6.8 : 7.25) - this.titlePointer.y * 0.24,
+        this.player.z + (narrow ? 19.5 : 17.8)
+      );
+      this.camera.lookAt(
+        this.player.x + (narrow ? 6.35 : 6.6) + this.titlePointer.x * 0.22,
+        1.3 - this.titlePointer.y * 0.08,
+        this.player.z - 1.25
+      );
       return;
     }
 
@@ -5307,6 +5348,9 @@ export class AtlasEngine {
     cancelAnimationFrame(this.frameId);
     clearTimeout(this.frameId);
     window.removeEventListener('resize', this.handleResize);
+    window.removeEventListener('pointermove', this.handleTitlePointerMove);
+    this.titleHeroScene.dispose();
+    this.scene.remove(this.titleHeroScene.root);
     this.resizeObserver?.disconnect();
     this.resizeObserver = null;
     this.input.dispose();
